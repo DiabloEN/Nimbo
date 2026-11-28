@@ -1,6 +1,6 @@
 # nimbo.
 
-[![Скачать Nimbo для Windows x64 · 0.3.60](windows-client/updates/download-windows.svg)](https://github.com/DiabloEN/Nimbo/releases/download/desktop-v0.3.60/Nimbo-0.3.60-Setup.exe)
+[![Скачать Nimbo для Windows x64 · 0.3.61](windows-client/updates/download-windows.svg)](https://github.com/DiabloEN/Nimbo/releases/download/desktop-v0.3.61/Nimbo-0.3.61-Setup.exe)
 
 [Релизы и история изменений](CHANGELOG.md)
 

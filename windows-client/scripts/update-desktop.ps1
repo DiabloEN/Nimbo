@@ -21,31 +21,6 @@ $oldMoved = $false
 $newInstalled = $false
 $originalTarget = $target
 $canRestart = $false
-$progressWindow = $null
-function Set-UpdateProgress([int]$value,[string]$text) {
-    if (!$ReadyFile) { return }
-    if (!$script:progressWindow) {
-        Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-        $script:progressWindow=New-Object Windows.Forms.Form
-        $script:progressWindow.Text='Nimbo'
-        $script:progressWindow.ClientSize=New-Object Drawing.Size(360,88)
-        $script:progressWindow.StartPosition='CenterScreen'
-        $script:progressWindow.FormBorderStyle='FixedDialog'
-        $script:progressWindow.ControlBox=$false
-        $script:progressWindow.BackColor=[Drawing.Color]::FromArgb(16,16,16)
-        $script:progressLabel=New-Object Windows.Forms.Label
-        $script:progressLabel.SetBounds(20,16,320,26)
-        $script:progressLabel.ForeColor=[Drawing.Color]::FromArgb(237,237,237)
-        $script:progressWindow.Controls.Add($script:progressLabel)
-        $script:progressBar=New-Object Windows.Forms.ProgressBar
-        $script:progressBar.SetBounds(20,52,320,6)
-        $script:progressWindow.Controls.Add($script:progressBar)
-        $script:progressWindow.Show()
-    }
-    $script:progressLabel.Text=$text
-    $script:progressBar.Value=$value
-    [Windows.Forms.Application]::DoEvents()
-}
 function Start-Client {
     $entry=Join-Path $target 'Nimbo.exe'
     if (!(Test-Path -LiteralPath $entry -PathType Leaf)) { $entry=Join-Path $target 'NimboDesktop.exe' }
@@ -153,7 +128,6 @@ try {
     }
     if ($parent -and !$parent.WaitForExit(20000)) { throw 'Close Nimbo before updating.' }
     $canRestart = $true
-    Set-UpdateProgress 35 $(if($env:NIMBO_UPDATE_LANGUAGE -eq 'en'){'Installing update…'}else{'Устанавливаем обновление…'})
     if ($installed) {
         $profilePath = [IO.Path]::GetFullPath($ProfileDir).TrimEnd('\')
         if ($profilePath.StartsWith($target+'\',[StringComparison]::OrdinalIgnoreCase) -or $profilePath -eq $target) {
@@ -178,9 +152,14 @@ try {
     if($registeredHere -and $target -ne $originalTarget){
         Set-ItemProperty -LiteralPath $installKey -Name InstallDir -Value $target
     }
-    Set-UpdateProgress 75 $(if($env:NIMBO_UPDATE_LANGUAGE -eq 'en'){'Starting Nimbo…'}else{'Запускаем Nimbo…'})
     $client = Start-Client
-    if ($client.WaitForExit(5000)) { throw 'The updated client exited during startup.' }
+    if ($client.WaitForExit(5000)) {
+        $exitCode=$client.ExitCode
+        if ($env:NIMBO_UPDATE_LANGUAGE -eq 'ru') {
+            throw "WIN_UPDATE_STARTUP_EXIT: Новый Nimbo закрылся при запуске. Код завершения процесса: $exitCode."
+        }
+        throw "WIN_UPDATE_STARTUP_EXIT: Nimbo closed during startup. Process exit code: $exitCode."
+    }
     $runningExe = $client.MainModule.FileName
     if ($runningExe -ne (Join-Path $target 'Nimbo.exe') -or
         (Get-FileHash -LiteralPath $runningExe -Algorithm SHA256).Hash -ne $expectedExeHash) {
@@ -196,7 +175,6 @@ try {
         # Cleanup failure must never roll back a running, verified new release.
         try { Remove-PristineBackup } catch { Write-Warning $_.Exception.Message }
     }
-    Set-UpdateProgress 100 $(if($env:NIMBO_UPDATE_LANGUAGE -eq 'en'){'Update installed'}else{'Обновление установлено'})
 } catch {
     $reason = $_.Exception.Message
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'failed'),$reason)
@@ -209,6 +187,4 @@ try {
     Add-Type -AssemblyName PresentationFramework
     [System.Windows.MessageBox]::Show($reason,'Nimbo. — обновление') | Out-Null
     exit 1
-} finally {
-    if ($progressWindow) { $progressWindow.Close();$progressWindow.Dispose() }
 }

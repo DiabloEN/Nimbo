@@ -21,7 +21,13 @@ export function useAccess() {
   let renewal: Promise<boolean> | undefined;
   let controller: AbortController | undefined;
   let generation = 0;
-  async function restore({ background = false, savedKey = '', profileOnly = false } = {}) {
+  async function restore({
+    background = false,
+    savedKey = '',
+    profileOnly = false,
+    cookieMemberId = '',
+    legacyCookieName = '',
+  } = {}) {
     const origin = activeServer.value;
     const current = ++generation;
     controller?.abort();
@@ -41,6 +47,7 @@ export function useAccess() {
       }
       const signal = requestController.signal;
       let response: Response | undefined;
+      let verifiedKey = savedKey;
       const profileRequest = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -50,8 +57,27 @@ export function useAccess() {
       if (!remoteServer()) {
         if (savedKey) {
           response = await serverFetch(origin, '/api/session/profile', profileRequest);
-        } else if (!profileOnly) {
-          response = await serverFetch(origin, '/api/session', { signal });
+        } else if (!profileOnly || cookieMemberId || legacyCookieName) {
+          // A standalone key from an older client may belong to a different
+          // profile. Retain it only when the server confirms this very cookie.
+          if (
+            !background &&
+            !profileOnly &&
+            !cookieMemberId &&
+            !legacyCookieName &&
+            profileKey.value
+          ) {
+            const candidate = profileKey.value;
+            const verified = await serverFetch(origin, '/api/session/profile', {
+              ...profileRequest,
+              body: JSON.stringify({ profileKey: candidate }),
+            });
+            if (verified.ok) {
+              response = verified;
+              verifiedKey = candidate;
+            }
+          }
+          response ??= await serverFetch(origin, '/api/session', { signal });
         }
         if (current !== generation || activeServer.value !== origin) return false;
       }
@@ -79,13 +105,18 @@ export function useAccess() {
         typeof result.member?.name !== 'string'
       )
         throw new Error('Некорректный ответ сервера при восстановлении сессии.');
-      if (background && member.value?.id && member.value.id !== result.member.id) {
+      if (
+        (background && member.value?.id && member.value.id !== result.member.id) ||
+        (cookieMemberId && result.member.id !== cookieMemberId) ||
+        (legacyCookieName && result.member.name !== legacyCookieName)
+      ) {
         restoreFailed.value = false;
         error.value = 'Текущая сессия принадлежит другому профилю.';
         return false;
       }
       session.value = result.session;
       member.value = result.member;
+      if (!background) profileKey.value = verifiedKey;
       authenticated.value = true;
       restoreFailed.value = false;
       return true;

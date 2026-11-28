@@ -113,6 +113,39 @@ it('revokes a remote device with its bearer before clearing local access', async
 });
 
 const validSession = () => Response.json({ session: 'verified', member: { name: 'Tester' } });
+
+it('restores a bound cookie only for its original member, including identical nicknames', async () => {
+  const session = (id: string) =>
+    Response.json({ session: 'verified', member: { id, name: 'Tester' } });
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(session('other'))
+    .mockResolvedValueOnce(session('selected'));
+  vi.stubGlobal('fetch', fetcher);
+  const access = useAccess();
+  const options = { profileOnly: true, cookieMemberId: 'selected' };
+  expect(await access.restore(options)).toBe(false);
+  expect(access.authenticated.value).toBe(false);
+  expect(await access.restore(options)).toBe(true);
+  expect(access.member.value?.id).toBe('selected');
+  expect(access.profileKey.value).toBe('');
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/session', '/api/session']);
+});
+
+it('discards a standalone legacy key when the cookie does not verify it', async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    .mockResolvedValueOnce(
+      Response.json({ session: 'cookie', member: { id: 'actual', name: 'Tester' } }),
+    );
+  vi.stubGlobal('fetch', fetcher);
+  const access = useAccess();
+  access.profileKey.value = 'a'.repeat(43);
+  expect(await access.restore()).toBe(true);
+  expect(access.profileKey.value).toBe('');
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual(['/api/session/profile', '/api/session']);
+});
 const denied = (status = 401) => Response.json({ error: 'Доступ отозван' }, { status });
 
 it('only tries the saved server key when the cookie is missing', async () => {

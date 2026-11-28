@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useProfileLibrary } from './profileLibrary';
-import { blankProfile, serverProfileUrl, type ProfileFile } from './profileFile';
+import { blankProfile, parseProfile, serverProfileUrl, type ProfileFile } from './profileFile';
 const dev = {
   url: 'https://dev.example.com',
   name: 'Dev',
@@ -64,3 +64,38 @@ it('restores language from a backup when missing and keeps a local language choi
   library.select(other);
   expect(useProfileLibrary().current()?.language).toBe('system');
 });
+
+it.each(['nimbo-profile-library', 'nimbo-profile-file'])(
+  'recovers 0.5.23 from %s without accepting an invalid imported file',
+  (storage) => {
+    vi.stubGlobal('location', { origin: dev.url });
+    const old = { ...profile([{ ...dev, profileKey: '' }, prod]), language: 'ru' };
+    localStorage.setItem(
+      storage,
+      JSON.stringify(
+        storage === 'nimbo-profile-file'
+          ? old
+          : { entries: [{ id: 'old', profile: old }], activeId: 'old' },
+      ),
+    );
+    expect(() => parseProfile(JSON.stringify(old))).toThrow();
+    const library = useProfileLibrary();
+    const originalId = library.activeId.value;
+    expect(library.current()).toMatchObject({ language: 'ru', servers: [prod] });
+    expect(library.currentEntry()?.legacyCookieName).toBe(old.name);
+    const isolated = { ...profile([]), language: 'ru' as const };
+    const cookie = { origin: dev.url, memberId: 'verified-id' };
+    library.separateLegacyCookie(isolated, cookie);
+    library.save({ ...isolated, language: 'en' });
+    const reopened = useProfileLibrary();
+    expect(reopened.currentEntry()).toMatchObject({
+      cookie,
+      profile: { servers: [], language: 'en' },
+    });
+    expect(reopened.add(reopened.current()!)).not.toBe(reopened.activeId.value);
+    reopened.select(originalId);
+    expect(reopened.current()).toMatchObject({ language: 'ru', servers: [prod] });
+    expect(reopened.currentEntry()?.cookie).toBeUndefined();
+    expect(reopened.currentEntry()?.legacyCookieName).toBeUndefined();
+  },
+);

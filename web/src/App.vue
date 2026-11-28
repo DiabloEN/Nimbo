@@ -735,11 +735,11 @@ function rememberProfile(addServer = false) {
     profileKey: profileKey.value,
     ...(self.value?.role ? { role: self.value.role } : {}),
   };
-  const servers = previous
-    ? personal.value.servers.map((s) => (s.url === entry.url ? entry : s))
-    : addServer
-      ? [...personal.value.servers, entry]
-      : personal.value.servers;
+  let servers = personal.value.servers;
+  if (entry.profileKey) {
+    if (previous) servers = servers.map((s) => (s.url === entry.url ? entry : s));
+    else if (addServer) servers = [...servers, entry];
+  }
   personal.value = {
     ...personal.value,
     format: 'nimbo-profile',
@@ -749,7 +749,11 @@ function rememberProfile(addServer = false) {
     servers,
   };
   try {
-    profileLibrary.save(personal.value);
+    const cookie =
+      !profileKey.value && activeServer.value === clientOrigin && access.member.value?.id
+        ? { origin: clientOrigin, memberId: access.member.value.id }
+        : undefined;
+    profileLibrary.save(personal.value, cookie);
     localStorage.setItem('nimbo-name', form.name);
   } catch {
     transferNote.value = 'Профиль не сохранился в браузере. Скачайте его файл.';
@@ -1507,8 +1511,13 @@ async function restoreSignIn() {
   const origin = activeServer.value;
   const linked = signInTarget.value === origin;
   const ownEntry = personal.value.servers.find((s) => s.url === origin);
+  const local = origin === clientOrigin ? profileLibrary.currentEntry() : undefined;
+  const cookieMemberId = !ownEntry && local?.cookie?.origin === origin ? local.cookie.memberId : '';
+  const legacyCookieName = !ownEntry && !cookieMemberId ? local?.legacyCookieName : '';
   const ok = await access.restore({
     savedKey: ownEntry?.profileKey,
+    cookieMemberId,
+    legacyCookieName,
     // A return link proves the selected profile's membership. A cookie alone
     // may belong to another profile used in this browser.
     profileOnly: !!personal.value.name && (linked || !ownEntry),
@@ -1516,6 +1525,29 @@ async function restoreSignIn() {
   if (run !== restoreRun || origin !== activeServer.value) return;
   resolvingEntry.value = false;
   if (ok) {
+    if (legacyCookieName && personal.value.servers.length) {
+      // 0.5.23 recorded only a nickname for this cookie. Its holder cannot
+      // inherit another server's transferable credentials, even with the same name.
+      const member = access.member.value;
+      if (!member?.id) {
+        access.reset();
+        return;
+      }
+      const cookieProfile = {
+        ...blankProfile(),
+        name: member.name,
+        avatar: member.avatar || '',
+        language: personal.value.language,
+      };
+      try {
+        profileLibrary.separateLegacyCookie(cookieProfile, { origin, memberId: member.id });
+        applyPersonal(cookieProfile);
+      } catch (e) {
+        access.reset();
+        transferNote.value = e instanceof Error ? e.message : 'Профиль не сохранился в браузере. Скачайте его файл.';
+        return;
+      }
+    }
     restoreAttempts = 0;
     finishSignIn();
   } else if (restoreFailed.value) {

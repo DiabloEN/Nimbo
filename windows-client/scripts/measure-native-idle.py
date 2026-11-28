@@ -225,7 +225,7 @@ def main():
                 send("POST", "/api/channels", {"kind": "text", "section": "text", "name": label})
                 room = next(c for c in send("GET", "/api/workspace")["channels"] if c["name"] == label)
                 path = "/api/channels/" + room["id"] + "/files"
-                send("PATCH", path, {"enabled": True, "scan": False})
+                send("PATCH", path, {"enabled": True})
                 return path
 
             def post_files(path, message, attachments):
@@ -247,7 +247,7 @@ def main():
                 env.update(NIMBO_QA_AUDIO_PHOTO="1",NIMBO_QA_VERIFY_PLAYBACK="1",NIMBO_QA_PLAYER_SMOKE="1")
                 channel=next(c["id"] for c in send("GET","/api/workspace")["channels"] if c["name"]=="общий")
                 path="/api/channels/"+channel+"/files"
-                send("PATCH",path,{"enabled":True,"scan":False})
+                send("PATCH",path,{"enabled":True})
                 post_files(path,"Клип", [("flower.mp4","video/mp4",(ROOT/"artifacts/oct30-qa/preview-flower.mp4").read_bytes())])
                 page=create_channel("YouTube")
                 import re

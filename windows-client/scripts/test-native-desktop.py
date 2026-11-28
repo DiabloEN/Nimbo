@@ -19,6 +19,7 @@ ROOT=Path(__file__).resolve().parents[1]
 # These scenarios each exercise a fresh owner's first sign-in. The bootstrap
 # invitation is single use and the main workspace scenario claims its own.
 OWNER_SCENARIOS={
+    "attachmentCompatibility":("",),
     "serverLinksLive":("", "2"),
     "voiceMoveCaptureCycles":("",),
     "recoverStalledVoiceOutput":("",),
@@ -112,7 +113,7 @@ def main():
             results=[]
             logs=[]
             if args.settings_shots:
-                functions=["scrolledAntivirusUpdate","settingsParity"]
+                functions=["generalSettingsNavigation","settingsParity"]
             else:
                 listing=subprocess.check_output([binary,"-functions"],env=env,text=True)
                 functions=[name for name in re.findall(r"^(\w+)\(\)\s*$",listing,re.MULTILINE) if name not in OWNER_SCENARIOS]

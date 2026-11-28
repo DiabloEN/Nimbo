@@ -26,10 +26,6 @@ void DesktopWindow::renderAdmin(QVBoxLayout* body,const QString& section){
         if(!channels->count()){panel->hide();delete channels;return;}
         form->addWidget(channels);
         auto* enabled=new Ui::CheckBox(UiText::AllowFilesUpTo20Mb(),13);form->addWidget(enabled);
-        auto* scan=Ui::text("","font-size:12px;color:#aaa");scan->setWordWrap(true);scan->setTextFormat(Qt::RichText);
-        scan->setTextInteractionFlags(Qt::TextBrowserInteraction);form->addWidget(scan);
-        connect(scan,&QLabel::linkActivated,scan,[this]{openView("general");});
-        auto* hint=Ui::text("","font-size:12px;color:#aaa");hint->setWordWrap(true);form->addWidget(hint);
         auto* submit=new QPushButton(UiText::Save());form->addWidget(submit,0,Qt::AlignLeft);
         auto* error=Ui::text("","font-size:12px;color:#efa5a5");error->setWordWrap(true);form->addWidget(error);error->hide();
         auto busy=[=](bool loading){channels->setEnabled(!loading);enabled->setEnabled(!loading);submit->setEnabled(!loading);};
@@ -41,9 +37,9 @@ void DesktopWindow::renderAdmin(QVBoxLayout* body,const QString& section){
                 if(data.contains("maxBatchBytes")){panel->hide();return;}
                 panel->show();busy(false);
                 if(!issue.isEmpty()){submit->setEnabled(false);enabled->setEnabled(false);error->setText(issue);error->show();return;}
-                auto policy=data["policy"].toObject();bool scanning=policy["scan"].toBool();submit->setProperty("scan",scanning);enabled->setChecked(policy["enabled"].toBool());
-                scan->setText(QString(UiText::Antivirus1AStyleColorAaaHref()).arg(scanning?UiText::ScanningEnabled():UiText::ScanningDisabled()));
-                hint->setText(!scanning?UiText::FilesWillBeAvailableWithoutAntivirusScanning():data["scannerConfigured"].toBool()?UiText::FilesAppearOnlyAfterTheAntivirusResponds():UiText::ClamavIsNotConfiguredOnThisHost());
+                const auto policy=data["policy"].toObject();
+                submit->setProperty("filePolicy",policy);
+                enabled->setChecked(policy["enabled"].toBool());
             });
         };
         connect(channels,&QComboBox::currentIndexChanged,channels,load);load();
@@ -51,8 +47,10 @@ void DesktopWindow::renderAdmin(QVBoxLayout* body,const QString& section){
             auto guard=QPointer<QWidget>(panel);
             if(submit->hasFocus())submit->clearFocus();
             busy(true);error->hide();submit->setText(UiText::Saving());
+            auto policy=submit->property("filePolicy").toJsonObject();
+            policy["enabled"]=enabled->isChecked();
             api.request("PATCH","/api/channels/"+pathId(channels->currentData().toString())+"/files",
-                        {{"enabled",enabled->isChecked()},{"scan",submit->property("scan").toBool()}},[=](auto,QString issue){
+                        policy,[=](auto,QString issue){
                 if(!guard)return;busy(false);submit->setText(UiText::Save());error->setText(issue);error->setVisible(!issue.isEmpty());
             });
         });

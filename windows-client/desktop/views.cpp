@@ -8,7 +8,6 @@
 #include "desktop_updates.h"
 #include "link_card.h"
 #include "server_updates_panel.h"
-#include "antivirus_settings.h"
 #include "effect_card.h"
 #include "workspace_identity.h"
 #include "invitation_settings.h"
@@ -154,7 +153,7 @@ void DesktopWindow::renderView(){
             language->addItem(UiText::English(),"en");
             language->setCurrentIndex(qMax(0,language->findData(profile["language"].toString())));
             body->addWidget(language);
-            if(self["role"]=="owner"){body->addSpacing(22);body->addWidget(new StorageSettings(api));body->addSpacing(14);body->addWidget(new AntivirusSettings(api));}
+            if(self["role"]=="owner"){body->addSpacing(22);body->addWidget(new StorageSettings(api));}
             body->addSpacing(14);auto* panel=new ServerUpdatesPanel(api,*updates,self["role"]=="owner",scroll->viewport(),serverOffer,
                 [this](const QJsonObject& data){recordServerOffer(data);return serverOffer;},
                 [this](const QString& desktop,const QString& server){markOffersRead(desktop,server);});
@@ -170,8 +169,6 @@ void DesktopWindow::renderView(){
                 updateSettingsTitle(UiText::General());
                 if(auto* storage=section->findChild<QWidget*>("storageSettings"))
                     static_cast<StorageSettings*>(storage)->languageChanged();
-                if(auto* antivirus=section->findChild<QWidget*>("antivirusSettings"))
-                    static_cast<AntivirusSettings*>(antivirus)->languageChanged();
                 panel->languageChanged();
                 refreshDock();
                 layoutForWidth();

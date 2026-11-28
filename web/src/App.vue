@@ -24,7 +24,6 @@ import EnrollmentPage from './components/EnrollmentPage.vue';
 import MemberServerLink from './components/MemberServerLink.vue';
 import { openedServerLink, readServerLink } from './composables/serverLinks';
 import ServerSwitcher from './components/ServerSwitcher.vue';
-import AntivirusSettings from './components/AntivirusSettings.vue';
 import ServerUpdates from './components/ServerUpdates.vue';
 import { useUpdateNotice } from './composables/useUpdateNotice';
 import StorageSettings from './components/StorageSettings.vue';
@@ -2122,10 +2121,6 @@ onBeforeUnmount(() => {
                 :key="activeServer"
                 v-if="section === 'general' && self?.role === 'owner'"
                 :request="workspace.mutate"
-              /><AntivirusSettings
-                :key="activeServer"
-                v-if="section === 'general' && self?.role === 'owner'"
-                :request="workspace.request"
               /><ServerUpdates
                 :key="updateNoticeKey"
                 v-if="section === 'general' && updateNoticeKey"

@@ -60,7 +60,6 @@ type chatMessage struct {
 	ClientID      string              `json:"clientId"`
 }
 type workspaceData struct {
-	AntivirusScan    *bool                        `json:"antivirusScan,omitempty"`
 	FilesByDefault   bool                         `json:"filesByDefault,omitempty"`
 	Files            map[string]filePolicy        `json:"files,omitempty"`
 	OwnerBootstrap   *ownerBootstrap              `json:"ownerBootstrap,omitempty"`

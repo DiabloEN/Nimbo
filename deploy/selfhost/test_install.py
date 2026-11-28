@@ -21,29 +21,7 @@ GIB = 1024**3
 
 
 class InstallerTests(unittest.TestCase):
-    def choose(self, *args, **kwargs):
-        with contextlib.redirect_stdout(io.StringIO()):
-            return installer.select_antivirus(*args, **kwargs)
-
-    def test_four_gib_defaults_on_without_prompt(self):
-        self.assertTrue(self.choose("auto", 4 * GIB, interactive=False))
-
-    def test_low_or_unknown_memory_requires_explicit_unattended_choice(self):
-        for ram in (None, 2 * GIB, 4 * GIB - 1):
-            with self.assertRaisesRegex(ValueError, "--antivirus"):
-                self.choose("auto", ram, interactive=False)
-
-    def test_low_memory_choice_has_no_implicit_default(self):
-        answers = iter(["", "maybe", "да"])
-        self.assertTrue(self.choose("auto", 2 * GIB, interactive=True, ask=lambda _: next(answers)))
-        self.assertFalse(self.choose("auto", 2 * GIB, interactive=True, ask=lambda _: "нет"))
-
-    def test_explicit_flags(self):
-        for ram in (None, 2 * GIB, 8 * GIB):
-            self.assertTrue(self.choose("on", ram, interactive=False))
-            self.assertFalse(self.choose("off", ram, interactive=False))
-
-    def config(self, enabled):
+    def config(self):
         argv = [
             "install.py",
             "--domain",
@@ -59,39 +37,13 @@ class InstallerTests(unittest.TestCase):
         ]
         with patch.object(sys, "argv", argv):
             args = installer.arguments()
-        args.antivirus_enabled = enabled
         args.project = "nimbo-8443"
         with patch.object(host, "free_port", return_value=True):
             host.allocate_ports(args, {})
         return installer.configuration(args)
 
-    def test_scanner_isolation(self):
-        env, _, _, compose, _ = self.config(True)
-        scanner = compose["services"]["antivirus"]
-        for field in ("ports", "network_mode", "privileged", "env_file"):
-            self.assertNotIn(field, scanner)
-        self.assertEqual(scanner["user"], "65532:65532")
-        self.assertTrue(scanner["read_only"])
-        self.assertEqual(scanner["cap_drop"], ["ALL"])
-        self.assertEqual(
-            scanner["volumes"],
-            [
-                host.bind("./storage/antivirus-db", "/var/lib/clamav"),
-                "./antivirus/run:/run/nimbo-antivirus",
-            ],
-        )
-        self.assertIn("NIMBO_CLAMD_ADDRESS=unix:", env)
-        self.assertIn("NIMBO_ANTIVIRUS_MANAGER_SOCKET=", env)
-        self.assertIn(
-            "./antivirus/run:/run/nimbo-antivirus:ro", compose["services"]["nimbo"]["volumes"]
-        )
-        self.assertIn("healthcheck", scanner)
-
-    def test_opt_out_has_no_phantom_scanner(self):
-        env, _, _, compose, _ = self.config(False)
-        self.assertNotIn("antivirus", compose["services"])
-        self.assertNotIn("NIMBO_CLAMD", env)
-        self.assertNotIn("NIMBO_ANTIVIRUS_MANAGER", env)
+    def test_api_mounts(self):
+        _, _, _, compose, _ = self.config()
         self.assertEqual(
             compose["services"]["nimbo"]["volumes"], [host.bind("./storage/data", "/var/lib/nimbo"),host.bind("./updates","/run/nimbo-updates",True),host.bind("./updates/requests","/run/nimbo-updates/requests"),host.bind("/etc/ssl/certs/ca-certificates.crt","/etc/ssl/certs/ca-certificates.crt",True)]
         )
@@ -122,45 +74,6 @@ class ReadinessTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.control.ROOT = Path(self.temp.name)
         self.settings = self.control.ROOT / "installation.json"
-        self.settings.write_text('{"antivirus":true}')
-
-    def test_no_scanner_skips_wait(self):
-        self.settings.write_text('{"antivirus":false}')
-        with patch.object(self.control, "compose") as compose:
-            self.control.antivirus_ready()
-            compose.assert_not_called()
-
-    def test_waits_for_health_not_just_running_container(self):
-        for body in ('[{"Health":"healthy"}]', '{"Health":"healthy"}\n'):
-            with (
-                patch.object(self.control, "compose") as compose,
-                patch.object(self.control.time, "sleep") as sleep,
-                contextlib.redirect_stdout(io.StringIO()),
-            ):
-                compose.side_effect = [
-                    types.SimpleNamespace(stdout='{"Health":"starting"}'),
-                    types.SimpleNamespace(stdout=body),
-                ]
-                self.control.antivirus_ready()
-                self.assertEqual(compose.call_count, 2)
-                sleep.assert_called_once_with(5)
-
-    def test_unavailable_scanner_fails_without_mutating_policy(self):
-        with (
-            patch.object(self.control, "compose") as compose,
-            patch.object(self.control.time, "sleep"),
-            contextlib.redirect_stdout(io.StringIO()),
-        ):
-            compose.return_value.stdout = '{"Health":"unhealthy"}'
-            with self.assertRaisesRegex(ValueError, "НЕ отключена"):
-                self.control.antivirus_ready()
-            self.assertEqual(compose.call_count, 120)
-            self.assertTrue(
-                all(
-                    call.args == ("ps", "--format", "json", "antivirus")
-                    for call in compose.call_args_list
-                )
-            )
 
     def test_https_waits_for_proxy_startup(self):
         self.settings.write_text('{"origin":"https://chat.example.org:8443"}')
@@ -195,7 +108,6 @@ class HostTests(unittest.TestCase):
             memory_mib=1536,
             cpus=2.0,
             storage_gib=10,
-            antivirus_enabled=False,
             certificate_directory=None,
             firewall="manual",
         )
@@ -267,7 +179,7 @@ class HostTests(unittest.TestCase):
             set(records["first"]["udp"]).isdisjoint({second.rtc_udp_port, second.turn_udp_port})
         )
 
-    def test_memory_budgets_include_scanner_other_instances_and_os(self):
+    def test_memory_budgets_include_other_instances_and_os(self):
         with (
             patch.object(host.os, "cpu_count", return_value=8),
             patch.object(
@@ -277,7 +189,7 @@ class HostTests(unittest.TestCase):
         ):
             host.resource_preflight(self.args(), {}, 4 * GIB)
             with self.assertRaisesRegex(ValueError, "ОЗУ"):
-                host.resource_preflight(self.args(antivirus_enabled=True), {}, 4 * GIB)
+                host.resource_preflight(self.args(), {}, GIB)
             with self.assertRaisesRegex(ValueError, "ОЗУ"):
                 host.resource_preflight(
                     self.args(),
@@ -302,17 +214,16 @@ class HostTests(unittest.TestCase):
                 host.resource_preflight(self.args(storage_gib=10), {}, 8 * GIB)
 
     def test_composed_limits_sum_to_selected_budget_and_no_swap(self):
-        for enabled in (False, True):
-            env, livekit, caddy, compose, origin = InstallerTests().config(enabled)
-            services = compose["services"]
-            self.assertAlmostEqual(sum(s["cpus"] for s in services.values()), 2)
-            for s in services.values():
-                self.assertEqual(s["mem_limit"], s["memswap_limit"])
-            self.assertEqual(origin, "https://chat.example.org:8443")
-            self.assertFalse(livekit["turn"]["external_tls"])
-            self.assertEqual(caddy["apps"]["http"]["servers"]["nimbo"]["listen"], [":8443"])
-            self.assertTrue(caddy["apps"]["http"]["servers"]["nimbo"]["automatic_https"]["disable"])
-            self.assertFalse(services["nimbo"]["volumes"][0]["bind"]["create_host_path"])
+        env, livekit, caddy, compose, origin = InstallerTests().config()
+        services = compose["services"]
+        self.assertAlmostEqual(sum(s["cpus"] for s in services.values()), 2)
+        for s in services.values():
+            self.assertEqual(s["mem_limit"], s["memswap_limit"])
+        self.assertEqual(origin, "https://chat.example.org:8443")
+        self.assertFalse(livekit["turn"]["external_tls"])
+        self.assertEqual(caddy["apps"]["http"]["servers"]["nimbo"]["listen"], [":8443"])
+        self.assertTrue(caddy["apps"]["http"]["servers"]["nimbo"]["automatic_https"]["disable"])
+        self.assertFalse(services["nimbo"]["volumes"][0]["bind"]["create_host_path"])
 
     def test_acme_uses_private_state_and_webroot_without_shell(self):
         settings = {

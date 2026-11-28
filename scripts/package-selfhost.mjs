@@ -67,7 +67,7 @@ run(
 );
 for (const name of [
   'install.py',
-  'host.py', 'server_update.py',
+  'host.py', 'server_update.py', 'retire_scanner.py',
   'nimbo_cli.py',
   'not_found.py',
   '404.html',
@@ -76,9 +76,6 @@ for (const name of [
   'README.md',
 ])
   cpSync(join(root, 'deploy/selfhost', name), join(bundle, name));
-mkdirSync(join(bundle, 'antivirus'));
-for (const name of ['Dockerfile', 'manager.py', 'healthcheck.py', 'clamd.conf', 'freshclam.conf'])
-  cpSync(join(root, 'deploy/antivirus', name), join(bundle, 'antivirus', name));
 const notices = join(bundle, 'licenses');
 cpSync(join(root, 'LICENSE'), join(bundle, 'LICENSE'));
 const exportNotice = join(root, 'scripts/export-docs/THIRD_PARTY.md');
@@ -124,7 +121,7 @@ run(
     '-C',
     bundle,
     'install.py',
-    'host.py', 'server_update.py',
+    'host.py', 'server_update.py', 'retire_scanner.py',
     'nimbo_cli.py',
     'not_found.py',
     '404.html',
@@ -133,7 +130,6 @@ run(
     'README.md',
     'nimbo-server',
     'SHA256SUMS',
-    'antivirus',
     'LICENSE',
     'THIRD_PARTY.md',
     'licenses',

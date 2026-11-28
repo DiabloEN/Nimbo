@@ -120,7 +120,7 @@ def reserve(a, records):
         "directory": str(a.directory),
         "tcp": [a.https_port, a.api_port, a.signal_port, a.rtc_tcp_port, a.turn_tls_port],
         "udp": [a.rtc_udp_port, a.turn_udp_port],
-        "memoryMiB": a.memory_mib + (3072 if a.antivirus_enabled else 0),
+        "memoryMiB": a.memory_mib,
         "cpus": a.cpus,
         "storageGiB": a.storage_gib,
     }
@@ -137,11 +137,11 @@ def resource_preflight(a, records, ram):
         raise ValueError("Каталог уже зарезервирован другой установкой.")
     if a.memory_mib < 768 or not math.isfinite(a.cpus) or a.cpus < 0.5 or a.storage_gib < 2:
         raise ValueError("Минимум: --memory-mib 768, --cpus 0.5, --storage-gib 2.")
-    memory = a.memory_mib + (3072 if a.antivirus_enabled else 0)
+    memory = a.memory_mib
     claimed = sum(r["memoryMiB"] for r in records.values())
     if ram is None or (memory + claimed + 512) * 1024**2 > ram:
         raise ValueError(
-            "Недостаточно ОЗУ под лимиты установок и запас 512 MiB для ОС. Уменьшите лимит, выберите --antivirus off или увеличьте RAM."
+            "Недостаточно ОЗУ под лимиты установок и запас 512 MiB для ОС. Уменьшите лимит или увеличьте RAM."
         )
     if a.cpus + sum(r["cpus"] for r in records.values()) > (os.cpu_count() or 1):
         raise ValueError("Сумма --cpus превышает число CPU хоста. Выберите меньший бюджет.")
@@ -190,9 +190,8 @@ def prepare_storage(root, gib):
         )
     run("systemctl", "daemon-reload")
     run("systemctl", "enable", "--now", unit)
-    for name in ("data", "antivirus-db"):
-        (mount / name).mkdir(mode=0o700)
-        os.chown(mount / name, 65532, 65532)
+    (mount / "data").mkdir(mode=0o700)
+    os.chown(mount / "data", 65532, 65532)
     (root / "data").symlink_to(mount / "data", target_is_directory=True)
     return unit
 

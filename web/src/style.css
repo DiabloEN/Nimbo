@@ -3032,7 +3032,6 @@ textarea:focus-visible {
 .general-settings > .storage-settings {
   margin-top: 32px;
 }
-.general-settings > .antivirus-settings,
 .general-settings > .server-updates {
   margin-top: 32px;
   min-height: 0;

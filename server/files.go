@@ -1,14 +1,9 @@
 package main
 
 import (
-	"archive/zip"
-	"bufio"
-	"context"
-	"encoding/binary"
 	"encoding/json"
 	"io"
 	"mime"
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -18,32 +13,24 @@ import (
 	"unicode/utf8"
 )
 
-const scanLimit = 80 * mib
-const archiveExpandedLimit = scanLimit
-
 var fileSlots = make(chan struct{}, 2)
 
 type filePolicy struct {
 	Enabled bool `json:"enabled"`
-	Scan    bool `json:"scan"`
 }
 type fileAttachment struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Size    int64  `json:"size"`
-	Scanned bool   `json:"scanned"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
 }
 
 func policyForFiles(d *workspaceData, ch string) filePolicy {
 	p, ok := d.Files[ch]
 	if !ok {
-		p = filePolicy{Enabled: d.FilesByDefault, Scan: true}
+		p = filePolicy{Enabled: d.FilesByDefault}
 	}
 	if d.Storage.MaxFileBytes != 0 {
-		p = filePolicy{Enabled: true, Scan: true}
-	}
-	if d.AntivirusScan != nil {
-		p.Scan = *d.AntivirusScan
+		p = filePolicy{Enabled: true}
 	}
 	return p
 }
@@ -106,7 +93,6 @@ func fileAccess(d *workspaceData, actor, ch string, write bool) error {
 	return nil
 }
 func (s *workspaceStore) registerFiles(handle func(string, func(http.ResponseWriter, *http.Request, string))) {
-	s.registerAntivirus(handle)
 	handle("POST /api/media-cache/sync", s.syncMediaCache)
 	handle("GET /api/channels/{id}/files", func(w http.ResponseWriter, r *http.Request, actor string) {
 		s.mu.Lock()
@@ -116,13 +102,17 @@ func (s *workspaceStore) registerFiles(handle func(string, func(http.ResponseWri
 			return
 		}
 		storage := s.policyFor(&s.data)
-		jsonReply(w, 200, map[string]any{"policy": policyForFiles(&s.data, r.PathValue("id")), "scannerConfigured": os.Getenv("NIMBO_CLAMD_ADDRESS") != "", "maxBytes": storage.MaxFileBytes, "maxBatchBytes": maxUploadBytes(storage.LimitBytes)})
+		jsonReply(w, 200, map[string]any{"policy": policyForFiles(&s.data, r.PathValue("id")), "maxBytes": storage.MaxFileBytes, "maxBatchBytes": maxUploadBytes(storage.LimitBytes)})
 	})
 	handle("PATCH /api/channels/{id}/files", func(w http.ResponseWriter, r *http.Request, actor string) {
-		var p filePolicy
-		if !decodeRequest(w, r, &p) {
+		var request struct {
+			filePolicy
+			LegacyScan *bool `json:"scan"`
+		}
+		if !decodeRequest(w, r, &request) {
 			return
 		}
+		p := request.filePolicy
 		err := s.update(func(d *workspaceData) error {
 			if err := requireManager(d, actor, true); err != nil {
 				return err
@@ -135,12 +125,6 @@ func (s *workspaceStore) registerFiles(handle func(string, func(http.ResponseWri
 			}
 			if p.Enabled && s.path == "" {
 				return fail(503, "Файловое хранилище не настроено")
-			}
-			if d.AntivirusScan != nil {
-				p.Scan = *d.AntivirusScan
-			}
-			if p.Enabled && p.Scan && os.Getenv("NIMBO_CLAMD_ADDRESS") == "" {
-				return fail(409, "Антивирус не настроен. Администратор хоста должен подключить ClamAV.")
 			}
 			if d.Files == nil {
 				d.Files = map[string]filePolicy{}
@@ -172,7 +156,6 @@ func (s *workspaceStore) uploadFile(w http.ResponseWriter, r *http.Request, acto
 	ch := r.PathValue("id")
 	s.mu.Lock()
 	err := fileAccess(&s.data, actor, ch, true)
-	policy := policyForFiles(&s.data, ch)
 	storage := s.policyFor(&s.data)
 	batchLimit := maxUploadBytes(storage.LimitBytes)
 	s.mu.Unlock()
@@ -180,7 +163,7 @@ func (s *workspaceStore) uploadFile(w http.ResponseWriter, r *http.Request, acto
 		report(w, err)
 		return
 	}
-	// Upload/scan need longer deadlines than ordinary small API requests.
+	// Uploads need longer deadlines than ordinary small API requests.
 	rc := http.NewResponseController(w)
 	_ = rc.SetReadDeadline(time.Now().Add(time.Hour))
 	_ = rc.SetWriteDeadline(time.Now().Add(time.Hour + 5*time.Minute))
@@ -309,21 +292,6 @@ func (s *workspaceStore) uploadFile(w http.ResponseWriter, r *http.Request, acto
 		report(w, formatErr)
 		return
 	}
-	if policy.Scan {
-		scanContext, cancelScan := context.WithTimeout(r.Context(), 4*time.Minute)
-		defer cancelScan()
-		for i := range pending {
-			f := &pending[i]
-			if f.attachment.Size > scanLimit {
-				continue
-			}
-			if e = scanFile(scanContext, f.path); e != nil {
-				report(w, e)
-				return
-			}
-			f.attachment.Scanned = true
-		}
-	}
 	attachments := make([]fileAttachment, 0, len(pending))
 	for i := range pending {
 		f := &pending[i]
@@ -362,9 +330,6 @@ func (s *workspaceStore) uploadFile(w http.ResponseWriter, r *http.Request, acto
 		for _, a := range attachments {
 			if a.Size > current.MaxFileBytes || size > maxUploadBytes(current.LimitBytes) {
 				return fail(413, "Лимит вложений изменился")
-			}
-			if policyForFiles(d, ch).Scan && a.Size <= scanLimit && !a.Scanned {
-				return fail(409, "Владелец включил проверку. Загрузите файл ещё раз.")
 			}
 		}
 		// Do not silently evict history to make room for an upload.
@@ -463,129 +428,4 @@ func copyUpload(dst *os.File, src io.Reader) (int64, error) {
 			return total, err
 		}
 	}
-}
-
-// Stream to a local clamd. Never shell out using a user's filename, or send files
-// to a third-party scanning service. Only an exact OK verdict permits publication.
-func scanFile(ctx context.Context, path string) error {
-	if err := checkArchiveLimits(path); err != nil {
-		return err
-	}
-	address := os.Getenv("NIMBO_CLAMD_ADDRESS")
-	network := "tcp"
-	if strings.HasPrefix(address, "unix:") {
-		network = "unix"
-		address = strings.TrimPrefix(address, "unix:")
-	} else {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil || !net.ParseIP(host).IsLoopback() {
-			return fail(503, "Нужен локальный адрес ClamAV")
-		}
-	}
-	conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(ctx, network, address)
-	if err != nil {
-		return fail(503, "Антивирус недоступен. Файл не опубликован.")
-	}
-	defer conn.Close()
-	stopCancel := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	defer stopCancel()
-	deadline := time.Now().Add(2 * time.Minute)
-	if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-		deadline = d
-	}
-	_ = conn.SetDeadline(deadline)
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	writer := bufio.NewWriter(conn)
-	_, err = writer.WriteString("zINSTREAM\x00")
-	buf := make([]byte, 32*1024)
-	for err == nil {
-		n, e := f.Read(buf)
-		if n > 0 {
-			err = binary.Write(writer, binary.BigEndian, uint32(n))
-			if err == nil {
-				_, err = writer.Write(buf[:n])
-			}
-		}
-		if e == io.EOF {
-			break
-		}
-		if e != nil {
-			err = e
-			break
-		}
-		if ctx.Err() != nil {
-			err = ctx.Err()
-			break
-		}
-	}
-	if err == nil {
-		err = binary.Write(writer, binary.BigEndian, uint32(0))
-	}
-	if err == nil {
-		err = writer.Flush()
-	}
-	if err != nil {
-		return fail(503, "Проверка файла не завершена")
-	}
-	verdict, err := bufio.NewReader(io.LimitReader(conn, 4096)).ReadString(0)
-	if err != nil {
-		return fail(503, "Проверка файла не завершена")
-	}
-	verdict = strings.TrimSuffix(verdict, "\x00")
-	if verdict == "stream: OK" {
-		return nil
-	}
-	if strings.Contains(verdict, "Heuristics.Limits.Exceeded.") {
-		return fail(422, "Антивирус не успел полностью проверить файл или достиг лимита. Файл не опубликован. Попробуйте разделить пакет.")
-	}
-	if strings.HasSuffix(verdict, " FOUND") {
-		return fail(422, "Антивирус обнаружил угрозу. Файл не опубликован.")
-	}
-	return fail(503, "Антивирус не смог проверить файл")
-}
-
-// Inspect ZIP's directory, never extract files or execute archive contents.
-// ClamAV can skip oversized entries while returning OK; enforce our own limits.
-func checkArchiveLimits(path string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	var header [4]byte
-	_, _ = f.ReadAt(header[:], 0)
-	if header != [4]byte{'P', 'K', 3, 4} && header != [4]byte{'P', 'K', 5, 6} && header != [4]byte{'P', 'K', 7, 8} {
-		return nil
-	}
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	z, err := zip.NewReader(f, info.Size())
-	if err != nil {
-		return fail(422, "Архив не удалось проверить. Файл не опубликован.")
-	}
-	if len(z.File) > 1000 {
-		return fail(422, "В архиве слишком много файлов.")
-	}
-	var total uint64
-	for _, entry := range z.File {
-		if entry.Flags&1 != 0 {
-			return fail(422, "Зашифрованный архив нельзя проверить антивирусом.")
-		}
-		if entry.UncompressedSize64 > uint64(archiveExpandedLimit) || entry.UncompressedSize64 > uint64(archiveExpandedLimit)-total {
-			return fail(422, "Распакованный архив превышает лимит 80 МБ.")
-		}
-		total += entry.UncompressedSize64
-		ext := strings.ToLower(filepath.Ext(entry.Name))
-		switch ext {
-		case ".zip", ".rar", ".7z", ".gz", ".bz2", ".xz", ".tar", ".tgz":
-			return fail(422, "Вложенные архивы не поддерживаются при антивирусной проверке.")
-		}
-	}
-	return nil
 }

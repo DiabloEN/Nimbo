@@ -71,7 +71,7 @@ python3 migrate.py --help
 sudo python3 install.py --directory /opt/nimbo-new --project nimbo-new \
   --domain chat.example.org --rtc-domain rtc.example.org --turn-domain turn.example.org \
   --public-ip 203.0.113.10 --https-port 443 --storage-gib 20 \
-  --certificate-directory /root/nimbo-certificates --antivirus on --prepare-only
+  --certificate-directory /root/nimbo-certificates --prepare-only
 ```
 
 Каталог сертификатов содержит пары `app.crt/app.key`, `rtc.crt/rtc.key`,

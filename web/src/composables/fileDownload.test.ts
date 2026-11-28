@@ -18,7 +18,6 @@ const file: Attachment = {
   id: 'safe-file',
   name: 'file.bin',
   size: 1500 * 1024 ** 2,
-  scanned: false,
 };
 
 it('starts a first-party browser download during the click without fetching or buffering', async () => {

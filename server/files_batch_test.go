@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"io"
 	"mime/multipart"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,46 +12,6 @@ import (
 	"strings"
 	"testing"
 )
-
-func TestBatchFilesScannerRejectsEntireMessage(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
-	t.Setenv("NIMBO_CLAMD_ADDRESS", listener.Addr().String())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for _, verdict := range []string{"stream: OK\x00", "stream: TestSignature FOUND\x00"} {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			buf := make([]byte, 4096)
-			_, _ = conn.Read(buf)
-			_, _ = io.WriteString(conn, verdict)
-			conn.Close()
-		}
-	}()
-	s, err := openWorkspace(filepath.Join(t.TempDir(), "workspace.json"), "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	h := newWorkspaceHandler(testConfig(), s, nil)
-	owner, token, _ := appLogin(t, h, "Owner", "")
-	if err = s.assignOwner(owner.ID, false); err != nil {
-		t.Fatal(err)
-	}
-	mustStatus(t, apiCall(h, "PATCH", "/api/channels/general/files", token, filePolicy{Enabled: true, Scan: true}), 200)
-	mustStatus(t, batchFileRequest(t, h, token, randomKey(), []string{"first clean file", "second blocked file"}), 422)
-	listener.Close()
-	<-done
-	entries, _ := os.ReadDir(filepath.Dir(s.filePath("x")))
-	if len(entries) != 0 || len(s.data.Messages["general"]) != 0 {
-		t.Fatal("scanner rejection published a partial batch")
-	}
-}
 
 func batchFileRequest(t *testing.T, h http.Handler, token, client string, contents []string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -75,7 +34,6 @@ func batchFileRequest(t *testing.T, h http.Handler, token, client string, conten
 }
 
 func TestBatchFilesAtomicRetryPersistenceAndDeletion(t *testing.T) {
-	t.Setenv("NIMBO_CLAMD_ADDRESS", "")
 	s, e := openWorkspace(filepath.Join(t.TempDir(), "workspace.json"), "")
 	if e != nil {
 		t.Fatal(e)

@@ -67,14 +67,14 @@ def arguments():
         "--memory-mib",
         type=int,
         default=1536,
-        help="Total API/media/proxy RAM cap; scanner adds 3072 MiB",
+        help="Total API/media/proxy RAM cap",
     )
-    p.add_argument("--cpus", type=float, default=2.0, help="Total CPU ceiling including scanner")
+    p.add_argument("--cpus", type=float, default=2.0, help="Total CPU ceiling")
     p.add_argument(
         "--storage-gib",
         type=int,
         default=10,
-        help="Preallocated ext4 volume for messages, files and scanner database",
+        help="Preallocated ext4 volume for messages and files",
     )
     p.add_argument("--firewall", choices=("manual", "ufw"), default="manual")
     p.add_argument(
@@ -98,12 +98,6 @@ def arguments():
         help="Write configuration, but do not build, initialize or start containers",
     )
     p.add_argument(
-        "--antivirus",
-        choices=("auto", "on", "off"),
-        default="auto",
-        help="auto: install ClamAV by default; below 4 GiB RAM ask explicitly. Use on/off for unattended installs.",
-    )
-    p.add_argument(
         "--skip-dns-check", action="store_true", help="Only for preconfigured NAT/DNS environments"
     )
     return p.parse_args()
@@ -125,43 +119,6 @@ def memory_bytes():
     except (OSError, ValueError, subprocess.CalledProcessError):
         pass
     return min(values) if values else None
-
-
-def select_antivirus(mode, ram, interactive=None, ask=input):
-    small = ram is None or ram < 4 * 1024**3
-    print("Nimbo с ClamAV: ориентир от 4 ГБ ОЗУ и 2 vCPU; для запаса рекомендуем 6–8 ГБ ОЗУ.")
-    print("ClamAV использует значительную память; обновление баз и звонки тоже требуют ресурсов.")
-    if ram is not None:
-        print(f"Обнаружено ОЗУ: {ram / 1024**3:.2f} GiB (без swap).")
-    if mode == "off":
-        print(
-            "ClamAV не устанавливается. Проверка вложений не будет доступна без отдельного сканера."
-        )
-        return False
-    if mode == "on":
-        if small:
-            print(
-                "Вы явно выбрали ClamAV при недостаточной или неизвестной памяти. Возможны остановки из-за нехватки ОЗУ."
-            )
-        return True
-    if not small:
-        return True
-    print("Меньше 4 GiB ОЗУ или объём неизвестен: требуется выбрать установку антивируса.")
-    if interactive is None:
-        interactive = sys.stdin.isatty()
-    if not interactive:
-        raise ValueError(
-            "Повторите с --antivirus on или --antivirus off. Автоматического отключения защиты нет."
-        )
-    while True:
-        try:
-            answer = ask("Установить ClamAV? [да/нет]: ").strip().lower()
-        except EOFError:
-            raise ValueError("Выбор не получен. Используйте --antivirus on или off.") from None
-        if answer in ("yes", "y", "да", "д"):
-            return True
-        if answer in ("no", "n", "нет", "н"):
-            return False
 
 
 def configuration(a):
@@ -354,44 +311,9 @@ def configuration(a):
         compose["services"][name]["mem_limit"] = f"{ram}m"
         compose["services"][name]["memswap_limit"] = f"{ram}m"
     # Fractions sum to the chosen per-installation CPU budget, not per-service.
-    shares = {"nimbo": 0.125, "caddy": 0.125, "livekit": 0.5 if a.antivirus_enabled else 0.75}
+    shares = {"nimbo": 0.125, "caddy": 0.125, "livekit": 0.75}
     for name, fraction in shares.items():
         compose["services"][name]["cpus"] = round(a.cpus * fraction, 4)
-    if a.antivirus_enabled:
-        env += (
-            "NIMBO_CLAMD_ADDRESS=unix:/run/nimbo-antivirus/clamd.sock\n"
-            "NIMBO_ANTIVIRUS_MANAGER_SOCKET=/run/nimbo-antivirus/control.sock\n"
-        )
-        compose["services"]["nimbo"]["volumes"].append("./antivirus/run:/run/nimbo-antivirus:ro")
-        # Separate network, no published ports, no access to chat data or API secrets.
-        compose["services"]["antivirus"] = {
-            "build": {"context": "./antivirus", "dockerfile": "Dockerfile"},
-            "image": f"{a.project}-antivirus:local",
-            "user": "65532:65532",
-            "init": True,
-            "restart": "unless-stopped",
-            "read_only": True,
-            "cap_drop": ["ALL"],
-            "security_opt": ["no-new-privileges:true"],
-            "volumes": [
-                host.bind("./storage/antivirus-db", "/var/lib/clamav"),
-                "./antivirus/run:/run/nimbo-antivirus",
-            ],
-            "tmpfs": ["/tmp:size=384m,mode=1777"],
-            "mem_limit": "3g",
-            "memswap_limit": "3g",
-            "cpus": round(a.cpus * 0.25, 4),
-            "pids_limit": 64,
-            "stop_grace_period": "30s",
-            "logging": common["logging"],
-            "healthcheck": {
-                "test": ["CMD", "python3", "/opt/antivirus/healthcheck.py"],
-                "interval": "15s",
-                "timeout": "5s",
-                "retries": 4,
-                "start_period": "300s",
-            },
-        }
     return env, livekit, caddy, compose, origin
 
 
@@ -527,12 +449,7 @@ def install(a, records):
     bundle = Path(__file__).resolve().parent
     preflight(a, bundle)
     ram = memory_bytes()
-    a.antivirus_enabled = select_antivirus(a.antivirus, ram)
     host.resource_preflight(a, records, ram)
-    if a.antivirus_enabled:
-        for name in ("Dockerfile", "manager.py", "clamd.conf", "freshclam.conf", "healthcheck.py"):
-            if not (bundle / "antivirus" / name).is_file():
-                raise ValueError(f"Missing antivirus release file: {name}")
     os.umask(0o077)
     root = a.directory
     root.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -544,14 +461,6 @@ def install(a, records):
         shutil.copyfile(bundle / filename, root / filename)
     (root / "nimbo").chmod(0o700)
     (root / "nimbo-server").chmod(0o755)
-    if a.antivirus_enabled:
-        scanner = root / "antivirus"
-        scanner.mkdir(mode=0o700)
-        for name in ("Dockerfile", "manager.py", "clamd.conf", "freshclam.conf", "healthcheck.py"):
-            shutil.copyfile(bundle / "antivirus" / name, scanner / name)
-        for name in ("run",):
-            (scanner / name).mkdir(mode=0o700)
-            os.chown(scanner / name, 65532, 65532)
     if a.certificate_directory:
         dest = root / "private/certificates"
         dest.mkdir(mode=0o700)
@@ -581,7 +490,6 @@ def install(a, records):
                 "boundedStorage": True,
                 "publicPorts": host.public_ports(a),
                 "webPreview": a.web_preview,
-                "antivirus": a.antivirus_enabled,
             },
             indent=2,
         )

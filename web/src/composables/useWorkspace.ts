@@ -49,7 +49,7 @@ export type VoicePerson = {
   reconnecting?: boolean;
 };
 export type VoicePresence = { since: number; people: VoicePerson[] };
-export type Attachment = { id: string; name: string; size: number; scanned: boolean };
+export type Attachment = { id: string; name: string; size: number };
 export type PendingMessage = {
   format?: string;
   id: string;

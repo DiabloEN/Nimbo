@@ -13,7 +13,6 @@ const props = defineProps<{
   load?: () => Promise<Blob>;
   draft?: boolean;
   size?: number;
-  scanned?: boolean;
   downloading?: boolean;
 }>();
 const emit = defineEmits<{ download: [index?: number] }>();
@@ -319,18 +318,11 @@ function failed() {
           @click="emit('download')"
         >
           <AppIcon name="download" :size="20" /><span
-            >{{ name
-            }}<small
-              >{{ sizeLabel() }} ·
-              {{ scanned ? 'Проверен антивирусом' : 'Без антивирусной проверки' }}</small
-            ></span
+            >{{ name }}<small>{{ sizeLabel() }}</small></span
           ><small>{{ downloading ? 'Загрузка…' : 'Скачать' }}</small>
         </button>
         <p v-if="error" class="field-help">{{ error }}</p>
       </template>
-      <small v-if="(size ?? 0) > 80 * 1024 ** 2 && !scanned && media && !error" class="field-help"
-        >Без проверки антивирусом</small
-      >
     </template>
   </div>
   <Teleport to="body"

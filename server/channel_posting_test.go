@@ -42,7 +42,7 @@ func TestChannelPostingEnforcedAndPersistent(t *testing.T) {
 	send(adminToken, 403)
 	send(ownerToken, 200)
 	mustStatus(t, apiCall(h, "GET", "/api/messages?channel=general", memberToken, nil), 200)
-	mustStatus(t, apiCall(h, "PATCH", "/api/channels/general/files", ownerToken, filePolicy{Enabled: true, Scan: false}), 200)
+	mustStatus(t, apiCall(h, "PATCH", "/api/channels/general/files", ownerToken, filePolicy{Enabled: true}), 200)
 	mustStatus(t, batchFileRequest(t, h, memberToken, randomKey(), []string{"blocked"}), 403)
 	if err = s.update(func(d *workspaceData) error { findMember(d, member.ID).RoleIDs = []string{role.ID}; return nil }); err != nil {
 		t.Fatal(err)

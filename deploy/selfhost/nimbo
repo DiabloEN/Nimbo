@@ -57,31 +57,6 @@ def healthy():
     raise ValueError("API health check failed. Inspect nimbo logs; data is preserved.")
 
 
-def antivirus_ready():
-    settings = json.loads((ROOT / "installation.json").read_text())
-    if not settings.get("antivirus"):
-        return
-    print("Ожидаем ClamAV и базы сигнатур (при первой установке — до 10 минут)…", flush=True)
-    for _ in range(120):
-        result = compose("ps", "--format", "json", "antivirus", capture=True).stdout.strip()
-        try:
-            # Compose v2 has used both a JSON array and newline-delimited objects.
-            rows = (
-                json.loads(result)
-                if result.startswith("[")
-                else [json.loads(line) for line in result.splitlines()]
-            )
-            if any(row.get("Health") == "healthy" for row in rows):
-                print("ClamAV готов к проверке вложений.")
-                return
-        except (ValueError, TypeError):
-            pass
-        time.sleep(5)
-    raise ValueError(
-        "ClamAV не готов. Проверьте nimbo logs. Проверка НЕ отключена; непроверенные вложения блокируются."
-    )
-
-
 def network_check():
     settings = json.loads((ROOT / "installation.json").read_text())
     # API may become ready before the TLS proxy has finished starting.
@@ -161,7 +136,6 @@ def main():
             ready()
             compose("up", "-d")
             healthy()
-            antivirus_ready()
             network_check()
             server_update.prepare(ROOT, settings["project"])
             if settings.get("managedCertificates"):
@@ -174,7 +148,6 @@ def main():
                 host.renewal_timer(ROOT, settings["project"])
             compose("up", "-d")
             healthy()
-            antivirus_ready()
         elif command == "stop":
             compose("stop")
         elif command == "status":

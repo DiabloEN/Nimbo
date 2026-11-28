@@ -1,6 +1,6 @@
 export const TRANSFER_TIMEOUT_MS = 65 * 60 * 1000;
 
-/** Progress describes transfer; 100% means the server is still validating/scanning. */
+/** Progress describes transfer; 100% means the server is still saving the message. */
 export function uploadForm(
   url: string,
   body: FormData,

@@ -679,7 +679,6 @@ function time(value: number) {
                 :src="remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(file.id)"
                 :name="file.name"
                 :size="file.size"
-                :scanned="file.scanned"
                 :load="loadFile ? () => loadFile!(file) : undefined"
                 :downloading="downloading === file.id"
                 @download="
@@ -694,7 +693,6 @@ function time(value: number) {
                 :src="remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(file.id)"
                 :name="file.name"
                 :size="file.size"
-                :scanned="file.scanned"
                 :load="loadFile ? () => loadFile!(file) : undefined"
                 :downloading="downloading === file.id"
                 @download="download(file)"
@@ -794,7 +792,7 @@ function time(value: number) {
                 pending.status === 'failed'
                   ? 'Не отправлено'
                   : pending.status === 'checking'
-                    ? 'На проверке…'
+                    ? 'Сохранение…'
                     : 'Загрузка · ' + pending.progress + '%'
               }}</span
               ><template v-if="pending.status === 'failed'"

@@ -207,7 +207,7 @@ void DesktopWindow::attachmentActions(QVBoxLayout* list,const QJsonObject& file,
         auto* content=new QHBoxLayout(open);content->setContentsMargins(12,8,12,8);content->setSpacing(12);
         auto* mark=Ui::text("");mark->setPixmap(Ui::icon("download").pixmap(18,18));content->addWidget(mark);
         auto* meta=new QVBoxLayout;meta->setSpacing(3);meta->setAlignment(Qt::AlignVCenter);content->addLayout(meta,1);
-        meta->addWidget(Ui::text(name,"font-weight:500;font-size:13px"));meta->addWidget(Ui::text(QString::number(file["size"].toDouble()/1024.,'f',1)+UiText::Kb2()+(file["scanned"].toBool()?UiText::ScannedForViruses():UiText::NotScannedForViruses()),"font-size:10px;color:#999"));
+        meta->addWidget(Ui::text(name,"font-weight:500;font-size:13px"));meta->addWidget(Ui::text(QString::number(file["size"].toDouble()/1024.,'f',1)+' '+QString::fromUtf8(UiText::Kb()),"font-size:10px;color:#999"));
         content->addWidget(Ui::text(UiText::Download2(),"font-size:10px;color:#8fc4f5"));connect(open,&QPushButton::clicked,open,save);return;
     }
     auto* dl=Ui::action("download",UiText::DownloadAttachment());

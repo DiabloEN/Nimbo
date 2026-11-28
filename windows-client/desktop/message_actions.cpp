@@ -268,7 +268,7 @@ void DesktopWindow::uploadPending(QString key){
             auto item=outbox.find(key);if(item==outbox.end())return;
             item->percent=percent;
             if(auto* status=messages->findChild<QLabel*>("upload-"+key))
-                status->setText(percent==100?UiText::Scanning():QString(UiText::Uploading1()).arg(percent));
+                status->setText(QString(UiText::Uploading1()).arg(percent));
         });
 }
 
@@ -286,7 +286,7 @@ void DesktopWindow::appendPendingRows(){
         meta->addWidget(Ui::text(self["name"].toString(),"font-weight:500"));meta->addWidget(Ui::text(UiText::OnlyVisibleToYou(),"font-size:11px;color:#999"));meta->addStretch();stack->addLayout(meta);
         const auto text=pending.fields["text"].toString();if(!text.isEmpty())stack->addWidget(Ui::text(text));
         for(const auto& path:pending.files){QFileInfo file(path);stack->addWidget(Ui::text(file.fileName()+"   "+fileSize(file.size())));}
-        auto* status=Ui::text(pending.error.isEmpty()?(pending.percent==100?UiText::Scanning():QString(UiText::Uploading1()).arg(pending.percent)):UiText::NotSent());
+        auto* status=Ui::text(pending.error.isEmpty()?QString(UiText::Uploading1()).arg(pending.percent):UiText::NotSent());
         status->setObjectName("upload-"+key);stack->addWidget(status);
         if(pending.error.isEmpty() && sending){
             auto* cancel=new QPushButton(UiText::Cancel());stack->addWidget(cancel,0,Qt::AlignLeft);

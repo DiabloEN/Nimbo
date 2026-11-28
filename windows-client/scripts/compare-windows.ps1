@@ -1372,14 +1372,6 @@ try{
         Press 'Добавить канал: Текстовые';$field=Find-Control 'Название нового канала'
         $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Временный канал');Shot 'channel-new'
         Press 'Отменить изменения канала';$null=Find-Control 'Изменить общий'
-        $check=Find-Control 'Разрешить файлы до 20 МБ';$toggle=$check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-        if($toggle.Current.ToggleState -ne [Windows.Automation.ToggleState]::Off){throw 'Unexpected fixture file policy'}
-        Click-SettingsControl $check;Click-SettingsControl (Find-Control 'Сохранить' ([Windows.Automation.ControlType]::Button))
-        $null=Find-Control 'Антивирус не настроен. Администратор хоста должен подключить ClamAV.'
-        Shot 'files-rejected';Click-SettingsControl $check;Click-SettingsControl (Find-Control 'Сохранить' ([Windows.Automation.ControlType]::Button));Press 'Видео';Press 'Каналы'
-        $check=Find-Control 'Разрешить файлы до 20 МБ'
-        for($i=0;$i -lt 50 -and !$check.Current.IsEnabled;$i++){Start-Sleep -Milliseconds 100}
-        if($check.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -ne [Windows.Automation.ToggleState]::Off){throw 'Invalid policy persisted'}
 
       }
       if($pair[1] -eq 'video'){
@@ -1453,7 +1445,7 @@ try{
         $p0=New-Object NimboWindowQA+Point;$p0.x=850;$p0.y=620;$null=[NimboWindowQA]::ClientToScreen($hw,[ref]$p0)
         [Windows.Forms.Cursor]::Position=[Drawing.Point]::new($p0.x,$p0.y)
         for($j=0;$j -lt 12;$j++){[NimboWindowQA]::mouse_event(0x800,0,0,4294967176,[UIntPtr]::Zero)}
-        Start-Sleep -Milliseconds 260;Shot 'antivirus-card'
+        Start-Sleep -Milliseconds 260
         $field=Find-Control 'Лимит хранения, ГБ' ([Windows.Automation.ControlType]::Edit)
         $value=$field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
         for($i=0;$i -lt 40 -and !$field.Current.IsEnabled;$i++){Start-Sleep -Milliseconds 100}

@@ -133,7 +133,7 @@ private:
     }
     static void fileActions(DesktopWindow& win){
         bool ready=false;QString error;
-        win.api.request("PATCH","/api/channels/"+win.selected+"/files",{{"enabled",true},{"scan",false}},[&](auto,QString result){error=result;ready=true;});
+        win.api.request("PATCH","/api/channels/"+win.selected+"/files",{{"enabled",true}},[&](auto,QString result){error=result;ready=true;});
         QTRY_VERIFY_WITH_TIMEOUT(ready,5000);QVERIFY2(error.isEmpty(),qPrintable(error));
         // Cancel before the server can commit a large attachment; the outbox keeps the draft.
         QTemporaryDir largeDir;QFile large(largeDir.filePath("cancel-upload.bin"));
@@ -618,13 +618,6 @@ private:
             QVERIFY(rollback);QTRY_VERIFY_WITH_TIMEOUT(rollback->isEnabled(),6500);rollback->click();
             QTRY_VERIFY(request.exists());QVERIFY(request.open(QIODevice::ReadOnly));QCOMPARE(request.readAll(),QByteArray("rollback:server-v1.2.2"));request.close();QVERIFY(QFile::remove(inbox+"/install"));
         }
-        auto* card=win.detailPage->findChild<QWidget*>("antivirusSettings");QVERIFY(card);
-        auto* policy=card->findChild<QCheckBox*>();QTRY_VERIFY(policy && policy->isVisible());
-        auto has=[&](QString value){for(auto* label:card->findChildren<QLabel*>())if(label->isVisible()&&label->text().contains(value))return true;return false;};
-        QVERIFY(has("Версия ClamAV · нет данных"));QVERIFY(policy->isChecked());
-        policy->click();QTRY_VERIFY(has("Изменение сохранено"));QVERIFY(!policy->isChecked());
-        QVERIFY(has("ClamAV не настроен на этом сервере"));QVERIFY(!policy->isEnabled());
-        auto* update=card->findChild<QPushButton*>();QVERIFY(update);QVERIFY(!update->isEnabled());
         win.openView("room");
     }
 public:
@@ -2944,9 +2937,9 @@ private slots:
         peer.leaveCall();QTRY_VERIFY(!peer.inCall);
         restored.media->stop();QTRY_VERIFY(!restored.inCall);
     }
-    void scrolledAntivirusUpdate(){
+    void generalSettingsNavigation(){
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost));
-        bool updating=false;QPointer<QTcpSocket> pending;
+        QStringList requests;
         auto reply=[](QTcpSocket* socket,QJsonObject data){
             const auto body=QJsonDocument(data).toJson(QJsonDocument::Compact);
             socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "+QByteArray::number(body.size())+"\r\n\r\n"+body);
@@ -2957,14 +2950,11 @@ private slots:
             connect(socket,&QTcpSocket::readyRead,socket,[&,socket]{
                 if(!socket->peek(socket->bytesAvailable()).contains("\r\n\r\n"))return;
                 const auto request=socket->readAll();
-                if(request.startsWith("POST /api/antivirus/update ")){pending=socket;return;}
+                requests.append(QString::fromLatin1(request.split(' ').value(1)));
                 if(request.startsWith("GET /api/server-update ")){
                     reply(socket,{{"phase","current"},{"installed","server-v1.2.3"}});return;
                 }
-                if(request.startsWith("GET /api/antivirus ")){
-                    reply(socket,{{"enabled",true},{"version","ClamAV 1.5.4"},{"scanLimitBytes",80*1048576},
-                        {"updateConfigured",true},{"updater",QJsonObject{{"busy",updating}}}});
-                }else reply(socket,{});
+                reply(socket,{});
             });
         });
         QTemporaryDir directory;DesktopWindow win(directory.path());
@@ -2983,25 +2973,12 @@ private slots:
         QVERIFY(!releaseText().contains(UiText::YouHaveTheLatestVersion()));
         auto* scroll=win.detailPage->findChild<QScrollArea*>("settingsScroll");
         auto* nav=win.detailPage->findChild<QWidget*>("settingsNavPanel");
-        auto* antivirus=win.detailPage->findChild<QWidget*>("antivirusSettings");
-        QVERIFY(scroll && nav && antivirus);
-        auto* button=antivirus->findChild<QPushButton*>();auto* status=antivirus->findChild<QLabel*>("antivirusFeedback");
-        QVERIFY(button && status);QTRY_VERIFY(button->isEnabled());
+        QVERIFY(scroll && nav);
+        QVERIFY(!win.detailPage->findChild<QWidget*>("antivirusSettings"));
+        QVERIFY(!requests.contains("/api/antivirus"));
         auto* bar=scroll->verticalScrollBar();QTRY_VERIFY(bar->maximum()>0);
         const auto navAt=nav->mapTo(&win,QPoint());bar->setValue(bar->maximum());
         QCoreApplication::processEvents();QCOMPARE(nav->mapTo(&win,QPoint()),navAt);
-        const auto buttonAt=button->mapTo(&win,QPoint());const int range=bar->maximum();
-        QVERIFY(!button->visibleRegion().isEmpty());QTest::mouseClick(button,Qt::LeftButton);
-        QTRY_VERIFY(pending);QVERIFY(status->isVisible() && !button->isEnabled());
-        QVERIFY(status->mapTo(&win,QPoint()).x()>=buttonAt.x()+button->width());
-        QCOMPARE(button->mapTo(&win,QPoint()),buttonAt);QCOMPARE(bar->maximum(),range);
-        updating=true;reply(pending,{{"busy",true}});QTest::qWait(200);
-        QCOMPARE(nav->mapTo(&win,QPoint()),navAt);QVERIFY(!button->isEnabled());
-        const auto output=qEnvironmentVariable("NIMBO_SETTINGS_SHOTS");
-        if(!output.isEmpty()){QDir().mkpath(output);QVERIFY(win.grab().save(output+"/scrolled-antivirus.png"));}
-        updating=false;QTRY_VERIFY_WITH_TIMEOUT(button->isEnabled(),12000);
-        QVERIFY(!status->isVisible());QCOMPARE(bar->maximum(),range);
-        QCOMPARE(button->mapTo(&win,QPoint()),buttonAt);QCOMPARE(nav->mapTo(&win,QPoint()),navAt);
         for(auto* tab:nav->findChildren<QPushButton*>())QVERIFY(!tab->visibleRegion().isEmpty());
         win.resize(730,600);QTRY_VERIFY(scroll->isAncestorOf(nav));
         win.resize(1150,600);QTRY_VERIFY(!scroll->isAncestorOf(nav));
@@ -3030,6 +3007,71 @@ private slots:
             QVERIFY(!peer.detailPage->findChild<QWidget*>("antivirusSettings"));QVERIFY(!peer.detailPage->findChild<QWidget*>("storageMeter"));
             QVERIFY(peer.grab().save(out+QString("/member-general-%1.png").arg(width)));
         }
+    }
+    void attachmentCompatibility(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(url.isEmpty())QSKIP("Requires an isolated API");
+        QTemporaryDir directory;QVERIFY(directory.isValid());
+        DesktopWindow win(directory.path());win.setAttribute(Qt::WA_DontShowOnScreen);win.show();
+        win.findChild<QLineEdit*>("serverAddress")->setText(url);
+        win.findChild<QLineEdit*>("nickname")->setText("Fixture");
+        win.findChild<QLineEdit*>("accessCode")->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        win.findChild<QPushButton*>("primary")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!win.selected.isEmpty() && !win.api.token.isEmpty(),10000);
+        auto selectTextChannel=[&]{
+            for(int i=0;i<win.channels->count();++i){
+                const auto room=win.channels->item(i)->data(Qt::UserRole).toJsonObject();
+                if(room["kind"]=="text"){win.channels->setCurrentRow(i);return win.selected==room["id"].toString();}
+            }
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(selectTextChannel(),5000);
+        const QString route="/api/channels/"+win.selected+"/files";
+        bool done=false;QString error;
+        win.api.request("PATCH",route,{{"enabled",true}},[&](auto,QString err){error=err;done=true;});
+        QTRY_VERIFY_WITH_TIMEOUT(done,5000);QVERIFY2(error.isEmpty(),qPrintable(error));
+
+        QFile archive(directory.filePath("example.zip"));QVERIFY(archive.open(QIODevice::WriteOnly));
+        // Store-only ZIP containing hello.txt.
+        archive.write(QByteArray::fromBase64("UEsDBBQAAAAAAAAAIVj3v4nfGQAAABkAAAAJAAAAaGVsbG8udHh0TmltYm8gYXR0YWNobWVudCBmaXh0dXJlClBLAQIUABQAAAAAAAAAIVj3v4nfGQAAABkAAAAJAAAAAAAAAAAAAACAAQAAAABoZWxsby50eHRQSwUGAAAAAAEAAQA3AAAAQAAAAAAA"));archive.close();
+        const auto imagePath=directory.filePath("example.png");
+        QImage image(32,24,QImage::Format_RGB32);image.fill(Qt::blue);QVERIFY(image.save(imagePath));
+        const QStringList inputs{archive.fileName(),imagePath};
+        win.attachFiles(inputs);QTRY_COMPARE(win.fileDrafts[win.selected].size(),2);
+        win.sendButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!win.lastMessages.isEmpty() &&
+            win.lastMessages.last().toObject()["attachments"].toArray().size()==2,10000);
+        const auto files=win.lastMessages.last().toObject()["attachments"].toArray();
+        for(int i=0;i<inputs.size();++i){
+            const auto file=files.at(i).toObject();
+            QCOMPARE(file["name"].toString(),QFileInfo(inputs[i]).fileName());
+            QCOMPARE(file["size"].toInteger(),QFileInfo(inputs[i]).size());
+            const QString dest=directory.filePath(QString("download-%1").arg(i));
+            done=false;
+            win.api.download("/api/files/"+file["id"].toString(),dest,[&](QString err){error=err;done=true;});
+            QTRY_VERIFY_WITH_TIMEOUT(done,5000);QVERIFY2(error.isEmpty(),qPrintable(error));
+            QFile actual(dest),original(inputs[i]);QVERIFY(actual.open(QIODevice::ReadOnly));
+            QVERIFY(original.open(QIODevice::ReadOnly));QCOMPARE(actual.readAll(),original.readAll());
+        }
+        const auto renderLabels=[&](QJsonObject file){
+            QWidget row;auto* layout=new QVBoxLayout(&row);win.attachmentActions(layout,file,{file});
+            QStringList labels;for(auto* label:row.findChildren<QLabel*>())labels.append(label->text());
+            return labels;
+        };
+        auto historical=files.first().toObject();historical.remove("scanned");
+        const auto labels=renderLabels(historical);
+        QVERIFY(labels.contains("example.zip"));QVERIFY(labels.contains("0.1 "+QString::fromUtf8(UiText::Kb())));
+        for(bool flag:{true,false}){historical["scanned"]=flag;QCOMPARE(renderLabels(historical),labels);}
+        win.viewAttachments({files.at(1)},0);
+        auto hasImage=[&]{
+            if(!win.attachmentViewer)return false;
+            for(auto* label:win.attachmentViewer->findChildren<QLabel*>()){
+                auto pix=label->pixmap();
+                if(!pix.isNull() && pix.toImage().pixelColor(pix.width()/2,pix.height()/2)==QColor(Qt::blue))return true;
+            }
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(hasImage(),6000);
     }
     void realWorkspace() {
         auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");

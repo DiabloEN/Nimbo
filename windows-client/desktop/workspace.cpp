@@ -1098,7 +1098,7 @@ void DesktopWindow::showSwitchNotice(QString message,bool busy){
     switchMessage->setFixedWidth(qBound(50,switchMessage->fontMetrics().horizontalAdvance(message)+2,qMax(50,width()-160)));
     switchNotice->adjustSize();switchNotice->move((width()-switchNotice->width())/2,16);switchNotice->show();switchNotice->raise();
 }
-void DesktopWindow::finishServerSwitch(const QString& error,bool denied){
+void DesktopWindow::finishServerSwitch(const QString& error,bool denied,int httpStatus){
     if(denied){deniedOrigin=QUrl(switchTarget);deniedProfile=localId;}
     pendingUpdateView={};
     if(switchProbe){
@@ -1117,7 +1117,10 @@ void DesktopWindow::finishServerSwitch(const QString& error,bool denied){
             QSettings(dataPath+"/desktop.ini",QSettings::IniFormat).setValue("resumeProfile",QString());
             note(error);
         }else{
-            authRestoreStatus->setText(error);authRestoreStatus->show();authRestoreRetry->show();
+            const int delayMs=qBound(1000,authRestoreTimer->interval()*2,15000);
+            const QString reason=httpStatus==503?QString::fromUtf8(UiText::ServerTemporarilyUnavailable()):error;
+            authRestoreStatus->setText(reason+"\n"+QString(UiText::AutomaticRetryInSeconds()).arg(delayMs/1000));
+            authRestoreTimer->start(delayMs);
         }
         return;
     }
@@ -1179,7 +1182,7 @@ void DesktopWindow::prepareServer(QJsonObject entry,bool enroll,const QString& c
     }
     auto* probe=new ServerApi(this);probe->server=target;state.probe=probe;
     if(switchTarget==target.toString())switchProbe=probe;
-    auto finish=[this,target,probe,key,enroll](QString error,bool denied=false){
+    auto finish=[this,target,probe,key,enroll](QString error,int httpStatus=0){
         auto it=preparedServers.find(target);
         if(it==preparedServers.end() || it->probe!=probe)return;
         it->probe=nullptr;
@@ -1189,12 +1192,13 @@ void DesktopWindow::prepareServer(QJsonObject entry,bool enroll,const QString& c
         probe->reset();probe->deleteLater();
         if(requested && !error.isEmpty()){
             const auto servers=profile["servers"].toArray();
-            const bool known=denied && !enroll && std::any_of(servers.begin(),servers.end(),[&](auto value){
+            const bool known=(httpStatus==401 || httpStatus==403) && !enroll && std::any_of(servers.begin(),servers.end(),[&](auto value){
                 const auto saved=value.toObject();
                 return DesktopProfile::origin(saved["url"].toString())==target && saved["profileKey"].toString()==key;
             });
-            qWarning("WIN_AUTH_SWITCH_%s",known?"DENIED":"RETRY");
-            finishServerSwitch(error,known);
+            if(known || !authRestoreTimer || authRestoreTimer->interval()==0)
+                qWarning("WIN_AUTH_SWITCH_%s http=%d",known?"DENIED":"RETRY",httpStatus);
+            finishServerSwitch(error,known,httpStatus);
         }
     };
     QTimer::singleShot(15000,probe,[finish]{finish(UiText::TheServerDidNotRespondInTime2());});
@@ -1211,7 +1215,7 @@ void DesktopWindow::prepareServer(QJsonObject entry,bool enroll,const QString& c
             }
             if(error.isEmpty() && (!data["channels"].isArray() || !data["members"].isArray() || data["selfId"]!=member))
                 error=UiText::InvalidServerWorkspace();
-            if(!error.isEmpty()){finish(error,status==401 || status==403);return;}
+            if(!error.isEmpty()){finish(error,status);return;}
             it->token=probe->token;it->member=member;it->key=saved["profileKey"].toString();
             it->workspace=data;it->received.start();
             const bool requested=switchProbe==probe;
@@ -1229,7 +1233,7 @@ void DesktopWindow::prepareServer(QJsonObject entry,bool enroll,const QString& c
     auto accept=[probe,entry,workspaceRequest,finish](QJsonObject auth,QString error,int status) mutable {
         const auto member=auth["member"].toObject()["id"].toString();
         if(!error.isEmpty() || member.isEmpty() || auth["session"].toString().isEmpty()){
-            finish(error.isEmpty()?QString::fromUtf8(UiText::NoServerSessionReceived()):error,status==401 || status==403);return;
+            finish(error.isEmpty()?QString::fromUtf8(UiText::NoServerSessionReceived()):error,status);return;
         }
         probe->token=auth["session"].toString();
         entry["profileKey"]=auth["profileKey"].toString(entry["profileKey"].toString());

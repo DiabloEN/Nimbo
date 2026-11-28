@@ -169,24 +169,31 @@ void DesktopWindow::startAuthRestore(QJsonObject entry,QJsonObject route){
         column->addWidget(brand,0,Qt::AlignCenter);
         authRestoreStatus=label({},"font-size:12px;color:#a0a0a0");authRestoreStatus->setObjectName("authRestoreStatus");
         authRestoreStatus->setTextFormat(Qt::PlainText);column->addWidget(authRestoreStatus,0,Qt::AlignCenter);
-        authRestoreRetry=new QPushButton(UiText::Retry());authRestoreRetry->setObjectName("authRestoreRetry");Ui::compactButton(authRestoreRetry);
-        column->addWidget(authRestoreRetry,0,Qt::AlignCenter);
+        authRestoreTimer=new QTimer(authRestorePage);
+        authRestoreTimer->setSingleShot(true);
+        connect(authRestoreTimer,&QTimer::timeout,this,[this]{
+            if(closingWindow || pages->currentWidget()!=authRestorePage)return;
+            authRestoreStatus->setText(UiText::Reconnecting());
+            pendingUpdateView=authRestoreRoute;
+            switchServer(authRestoreEntry);
+        });
         auto* back=new QPushButton(UiText::OpenProfile());back->setObjectName("authRestoreProfile");Ui::compactButton(back);column->addWidget(back,0,Qt::AlignCenter);
         connect(back,&QPushButton::clicked,this,[this]{
             finishServerSwitch();QSettings(dataPath+"/desktop.ini",QSettings::IniFormat).setValue("resumeProfile",QString());
             openLocalHome();clearAuthRestore();
         });
-        connect(authRestoreRetry,&QPushButton::clicked,this,[this]{startAuthRestore(authRestoreEntry,authRestoreRoute);});
         pages->addWidget(authRestorePage);
     }
     authRestoreEntry=entry;authRestoreRoute=route;pendingUpdateView=route;
-    authRestoreRetry->hide();authRestoreStatus->hide();pages->setCurrentWidget(authRestorePage);
+    authRestoreTimer->stop();authRestoreTimer->setInterval(0);
+    authRestoreStatus->setText(UiText::Connecting());pages->setCurrentWidget(authRestorePage);
     switchServer(entry);
 }
 void DesktopWindow::clearAuthRestore(){
+    if(authRestoreTimer)authRestoreTimer->stop();
     authRestoreEntry={};authRestoreRoute={};
     if(auto* page=std::exchange(authRestorePage,nullptr)){pages->removeWidget(page);page->deleteLater();}
-    authRestoreStatus=nullptr;authRestoreRetry=nullptr;
+    authRestoreStatus=nullptr;authRestoreTimer=nullptr;
 }
 void DesktopWindow::rememberActiveServer(){
     QSettings prefs(dataPath+"/desktop.ini",QSettings::IniFormat);
@@ -254,6 +261,7 @@ void DesktopWindow::styleCaption(){
     DwmSetWindowAttribute(handle,DWMWA_BORDER_COLOR,&border,sizeof(border));
 }
 void DesktopWindow::closeEvent(QCloseEvent* event) {
+    if(authRestorePage){finishServerSwitch();clearAuthRestore();}
     api.stopMemberPresence();timer.stop();
     if(forceClose || (!joining && !inCall && !pendingVoiceDepartures && !leavingVoice)){
         closingWindow=true;

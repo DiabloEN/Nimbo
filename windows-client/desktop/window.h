@@ -41,7 +41,7 @@ private:
     void rememberActiveServer();
     QWidget* authRestorePage=nullptr;
     QLabel* authRestoreStatus=nullptr;
-    QPushButton* authRestoreRetry=nullptr;
+    QTimer* authRestoreTimer=nullptr;
     QJsonObject authRestoreEntry,authRestoreRoute;
     QUrl deniedOrigin;
     QString deniedProfile;
@@ -134,7 +134,7 @@ private:
     QWidget* switchNotice=nullptr;
     QLabel* switchMessage=nullptr;
     QPushButton* switchAction=nullptr;
-    void finishServerSwitch(const QString& error={},bool denied=false);
+    void finishServerSwitch(const QString& error={},bool denied=false,int httpStatus=0);
     void showSwitchNotice(QString text,bool busy);
     void switchServer(const QJsonObject& entry, bool enroll = false, const QString& code = {},QString returnIdentity = {});
     void openView(const QString& view);

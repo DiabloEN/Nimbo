@@ -700,15 +700,27 @@ private slots:
         QTRY_VERIFY(requests>0);QTest::qWait(120);QVERIFY(win.authRestorePage && !win.loginButton->isVisible());
         QTRY_COMPARE(win.selfId,QString("member"));QCOMPARE(loginTransitions,0);QCOMPARE(win.api.server,QUrl(origin));QVERIFY(!win.authRestorePage);
         status=503;win.showLogin();loginTransitions=0;
-        win.password->setText(origin);win.loginButton->click();QTRY_VERIFY(win.authRestoreRetry && win.authRestoreRetry->isVisible());
+        win.startAuthRestore(saved,{{"view","general"},{"channel","text"}});
+        QTRY_VERIFY(win.authRestoreTimer && win.authRestoreTimer->isActive());
+        QVERIFY(win.authRestoreStatus->text().contains(UiText::ServerTemporarilyUnavailable()));
+        QCOMPARE(win.authRestoreTimer->interval(),1000);
+        const int failedOnce=requests;
+        QTRY_VERIFY(requests==failedOnce+1 && win.authRestoreTimer->isActive());
+        QCOMPARE(win.authRestoreTimer->interval(),2000);
         QCOMPARE(loginTransitions,0);QVERIFY(!win.loginButton->isVisible());
-        status=200;win.authRestoreRetry->click();QTRY_COMPARE(win.selfId,QString("member"));QCOMPARE(loginTransitions,0);
+        status=200;QTRY_COMPARE(win.selfId,QString("member"));QCOMPARE(loginTransitions,0);
+        QCOMPARE(win.view,QString("general"));QCOMPARE(win.selected,QString("text"));QVERIFY(!win.authRestoreTimer);
         status=401;win.showLogin();loginTransitions=0;win.password->setText(origin+"/#/server");win.loginButton->click();
         QTest::qWait(100);QVERIFY(!win.loginButton->isVisible());QTRY_VERIFY(win.loginButton->isVisible());
         QCOMPARE(loginTransitions,1);QCOMPARE(win.address->text(),origin);QCOMPARE(win.profile["servers"].toArray().first().toObject()["profileKey"].toString(),key);
-        status=200;win.password->setText(origin);win.loginButton->click();QVERIFY(win.authRestorePage);
+        status=503;win.password->setText(origin);win.loginButton->click();
+        QTRY_VERIFY(win.authRestoreTimer && win.authRestoreTimer->isActive());
         auto* back=win.authRestorePage->findChild<QPushButton*>("authRestoreProfile");QVERIFY(back);back->click();
-        QTest::qWait(440);QCOMPARE(win.pages->currentWidget(),win.localHome);QVERIFY(win.api.token.isEmpty());
+        QVERIFY(!win.authRestoreTimer);status=200;
+        // Opening the profile can prefetch its saved server once.
+        QTest::qWait(500);const int afterOpeningProfile=requests;
+        QTest::qWait(1300);QCOMPARE(requests,afterOpeningProfile);
+        QCOMPARE(win.pages->currentWidget(),win.localHome);QVERIFY(win.api.token.isEmpty());
         {DesktopWindow signedOut(dir.path(),true);QCOMPARE(signedOut.pages->currentWidget(),signedOut.localHome);}
         auto secondEntry=saved;secondEntry["url"]=second;
         win.profile["servers"]=QJsonArray{saved,secondEntry};win.saveLocal();

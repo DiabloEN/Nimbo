@@ -573,6 +573,8 @@ NIMBO_STRING(VideoSourceUnavailable2, "Источник видео недост�
 NIMBO_STRING(CouldNotCaptureAFrameFromThe, "Не удалось получить кадр от выбранного источника.", "Could not capture a frame from the selected source.")
 NIMBO_STRING(CouldNotSendVideo, "Не удалось отправить видео.", "Could not send video.")
 NIMBO_STRING(SystemAudioUnavailable, "Системный звук недоступен.", "System audio unavailable.")
+NIMBO_STRING(ServerTemporarilyUnavailable, "Сервер временно недоступен.", "The server is temporarily unavailable.")
+NIMBO_STRING(AutomaticRetryInSeconds, "Следующая попытка через %1 с.", "Retrying automatically in %1 s.")
 NIMBO_STRING(Reconnecting, "Восстанавливаем соединение…", "Reconnecting…")
 NIMBO_STRING(ConnectionRestored, "Соединение восстановлено", "Connection restored")
 NIMBO_STRING(CouldNotEnableAudioProcessing, "Не удалось включить обработку звука.", "Could not enable audio processing.")

@@ -155,7 +155,7 @@ def configuration(a):
             "proxy_protocol_trusted_cidrs": ["127.0.0.0/8", "::1/128"],
         },
         "keys": {key: secret},
-        "room": {"max_participants": 10},
+        "room": {"max_participants": 100},
         "logging": {"level": "warn"},
     }
 

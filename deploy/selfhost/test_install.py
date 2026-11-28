@@ -42,6 +42,10 @@ class InstallerTests(unittest.TestCase):
             host.allocate_ports(args, {})
         return installer.configuration(args)
 
+    def test_voice_room_capacity(self):
+        _, livekit, _, _, _ = self.config()
+        self.assertEqual(livekit['room']['max_participants'], 100)
+
     def test_api_mounts(self):
         _, _, _, compose, _ = self.config()
         self.assertEqual(

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { spectrumBars } from '../composables/audioSpectrum';
 import AppIcon from './AppIcon.vue';
@@ -120,9 +121,7 @@ onBeforeUnmount(() => {
       type="button"
       class="audio-play"
       :disabled="!src"
-      :aria-label="
-        playing ? 'РџСЂРёРѕСЃС‚Р°РЅРѕРІРёС‚СЊ ' + name : 'Р’РѕСЃРїСЂРѕРёР·РІРµСЃС‚Рё ' + name
-      "
+      :aria-label="playing ? t('WebPause') + ' ' + name : t('WebPlay') + ' ' + name"
       @click="toggle"
     >
       <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -137,8 +136,8 @@ onBeforeUnmount(() => {
           type="button"
           class="audio-download"
           :disabled="downloading"
-          :aria-label="'РЎРєР°С‡Р°С‚СЊ ' + name"
-          :title="downloading ? 'Р—Р°РіСЂСѓР·РєР°вЂ¦' : 'РЎРєР°С‡Р°С‚СЊ'"
+          :aria-label="t('WebDownload') + ' ' + name"
+          :title="downloading ? t('WebLoadingAlt') : t('WebDownload')"
           @click="emit('download')"
         >
           <AppIcon name="download" :size="16" />
@@ -170,16 +169,16 @@ onBeforeUnmount(() => {
           step="0.1"
           :value="position"
           :disabled="!duration"
-          :aria-label="'РџРѕР·РёС†РёСЏ РІРѕСЃРїСЂРѕРёР·РІРµРґРµРЅРёСЏ: ' + name"
-          :aria-valuetext="clock(position) + ' РёР· ' + clock(duration)"
+          :aria-label="t('WebPlaybackPosition') + ' ' + name"
+          :aria-valuetext="clock(position) + ' ' + t('WebOf') + ' ' + clock(duration)"
           @input="seek"
         />
       </div>
       <div class="audio-time">
         <span
           >{{ clock(position)
-          }}<span v-if="waiting" role="status" aria-label="Р‘СѓС„РµСЂРёР·Р°С†РёСЏ">
-            В·В·В·</span
+          }}<span v-if="waiting" role="status" :aria-label="t('WebBuffering')">
+            {{ t('WebEllipsis') }}</span
           ></span
         ><span>{{ clock(duration) }}</span>
       </div>

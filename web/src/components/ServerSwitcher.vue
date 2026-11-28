@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { activeServer } from '../composables/serverConnection';
 import AppIcon from './AppIcon.vue';
@@ -55,8 +56,8 @@ onBeforeUnmount(() => {
     <button
       ref="trigger"
       class="server-switch-trigger"
-      aria-label="Выбрать сервер"
-      title="Выбрать сервер"
+      :aria-label="t('ChooseServer')"
+      :title="t('ChooseServer')"
       :aria-expanded="open"
       @click="open = !open"
     >
@@ -85,7 +86,7 @@ onBeforeUnmount(() => {
       </svg>
     </button>
     <Transition name="server-menu"
-      ><nav v-if="open" class="server-switch-menu" aria-label="Мои серверы">
+      ><nav v-if="open" class="server-switch-menu" :aria-label="t('MyServers2')">
         <div
           ref="list"
           class="server-switch-list"

@@ -1,0 +1,66 @@
+{
+  "WebSharedBrowserTab": [
+    "вкладка",
+    "browser tab"
+  ],
+  "WebSharedWindow": [
+    "окно",
+    "window"
+  ],
+  "WebSharedDisplay": [
+    "экран",
+    "screen"
+  ],
+  "WebSharedStream": [
+    "трансляция",
+    "stream"
+  ],
+  "WebMoveVoiceMembers": [
+    "Перенос участников между голосовыми каналами",
+    "Move members between voice channels"
+  ],
+  "WebPausedStream": [
+    "Трансляция приостановлена",
+    "Stream paused"
+  ],
+  "WebInviteLink": [
+    "Ссылка приглашения",
+    "Invite link"
+  ],
+  "WebCopyServerLink": [
+    "Скопировать ссылку на сервер",
+    "Copy server link"
+  ],
+  "WebServerLinkToCopy": [
+    "Ссылка на сервер для копирования",
+    "Server link to copy"
+  ],
+  "WebServerLink": [
+    "Ссылка на сервер",
+    "Server link"
+  ],
+  "WebBrowserDidNotShareAudio": [
+    "Браузер не передал звук. Запустите показ заново со звуком окна приложения или вкладки",
+    "The browser did not share audio. Start sharing again with audio from the app window or browser tab."
+  ],
+  "WebAddressOrInvite": [
+    "Адрес или ссылка приглашения",
+    "Server address or invite link"
+  ],
+  "WebNimboInviteCard": [
+    "Приглашение в Nimbo.",
+    "Nimbo. invite"
+  ],
+  "WebNimboServerCard": [
+    "Сервер Nimbo.",
+    "Nimbo. server"
+  ],
+  "WebSharedScreenBy": [
+    "Демонстрация: %1",
+    "Screen share: %1"
+  ],
+  "WebExpandSharedScreenBy": [
+    "Развернуть трансляцию: %1",
+    "Expand stream: %1"
+  ]
+}

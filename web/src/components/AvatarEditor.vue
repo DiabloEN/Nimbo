@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { ref } from 'vue';
 import AvatarCropper from './AvatarCropper.vue';
 import AppIcon from './AppIcon.vue';
@@ -18,14 +19,14 @@ function choose(e: Event) {
       type="button"
       class="avatar-upload"
       :disabled="disabled"
-      :aria-label="value ? 'Изменить аватар' : 'Загрузить аватар'"
+      :aria-label="value ? t('EditAvatar') : t('UploadAvatar')"
       @click="input?.click()"
     >
-      <img v-if="value" :src="value" alt="Аватар" /><span v-else class="avatar-fallback"
+      <img v-if="value" :src="value" :alt="t('Avatar')" /><span v-else class="avatar-fallback"
         >{{ fallback }}<b v-if="square">.</b></span
       ><span class="avatar-overlay"
         ><AppIcon name="camera" :size="22" /><small>{{
-          value ? 'Изменить' : 'Загрузить'
+          value ? t('Edit2') : t('Upload')
         }}</small></span
       ></button
     ><input
@@ -35,15 +36,15 @@ function choose(e: Event) {
       :disabled="disabled"
       tabindex="-1"
       class="sr-only"
-      aria-label="Файл аватара"
+      :aria-label="t('WebAvatarFile')"
       @change="choose"
     /><button
       v-if="value"
       type="button"
       class="avatar-remove"
       :disabled="disabled"
-      aria-label="Удалить аватар"
-      title="Удалить аватар"
+      :aria-label="t('DeleteAvatar')"
+      :title="t('DeleteAvatar')"
       @click="emit('remove')"
     >
       <AppIcon name="close" :size="14" />

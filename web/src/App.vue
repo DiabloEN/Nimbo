@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { uiMessage, t, locale } from './i18n';
+import { resolveLanguage, parseLanguage } from './i18n/language';
 import SoftButton from './components/SoftButton.vue';
 import { createVoicePresenceWatch } from './composables/voicePresenceWatch';
 import {
@@ -142,16 +144,16 @@ const avatars = computed(() => ({
     : {}),
 }));
 const networkIndicator = computed(() => {
-  if (workspace.networkError.value) return { color: 'red', label: 'Сервер не отвечает' };
-  if (call.linkQuality.value === 'lost') return { color: 'red', label: 'Потеря связи в звонке' };
+  if (workspace.networkError.value) return { color: 'red', label: t('WebServerNotResponding') };
+  if (call.linkQuality.value === 'lost') return { color: 'red', label: t('CallConnectionLost') };
   if (call.linkQuality.value === 'poor')
-    return { color: 'yellow', label: 'Нестабильная связь в звонке' };
+    return { color: 'yellow', label: t('UnstableCallConnection') };
   const ms = workspace.latency.value;
   if (ms !== undefined && ms > 700)
-    return { color: ms > 2000 ? 'red' : 'yellow', label: ms + ' мс' };
+    return { color: ms > 2000 ? 'red' : 'yellow', label: ms + ' ' + t('Ms') };
   return workspace.ready.value
-    ? { color: 'green', label: 'Соединение в порядке' }
-    : { color: 'yellow', label: 'Проверяем соединение' };
+    ? { color: 'green', label: t('ConnectionIsHealthy') }
+    : { color: 'yellow', label: t('CheckingConnection') };
 });
 const profileLibrary = useProfileLibrary();
 const localProfileOpen = ref(false);
@@ -163,6 +165,32 @@ const initialServerLink = openedServerLink(location.href, initialNavigation?.typ
 if (!location.hash.startsWith('#/connect/') && !initialServerLink) restoreServerOrigin(personal.value.servers);
 const initialEntry = personal.value.servers.find((s) => s.url === activeServer.value);
 if (initialEntry) profileKey.value = initialEntry.profileKey;
+const browserLanguages = ref(navigator.languages);
+function syncBrowserLanguage() {
+  browserLanguages.value = [...navigator.languages];
+}
+watch(
+  [() => personal.value.language, browserLanguages],
+  ([preference, languages]) => {
+    locale.value = resolveLanguage(parseLanguage(preference), languages);
+    document.documentElement.lang = locale.value;
+    document.title = t('WebRoomPageTitle');
+  },
+  { immediate: true, flush: 'sync' },
+);
+onMounted(() => window.addEventListener('languagechange', syncBrowserLanguage));
+onBeforeUnmount(() => window.removeEventListener('languagechange', syncBrowserLanguage));
+const languageError = ref(false);
+function setLanguage(value: string) {
+  const profile = { ...personal.value, language: parseLanguage(value) };
+  try {
+    profileLibrary.save(profile);
+    personal.value = profile;
+    languageError.value = false;
+  } catch {
+    languageError.value = true;
+  }
+}
 const switchingServer = ref(''),
   switchError = ref('');
 let serverSwitchAbort: AbortController | undefined;
@@ -306,7 +334,7 @@ const viewingCall = computed(
   () => !!localVoiceRoom.value && selectedId.value === localVoiceRoom.value,
 );
 const compactDock = computed(() => page.value === '/room' && (isText.value || foreignVoice.value));
-const roomTitle = computed(() => selectedChannel.value?.name || 'Пространство');
+const roomTitle = computed(() => selectedChannel.value?.name || t('WebWorkspace'));
 const invite = ref<HTMLDialogElement | null>(null),
   copied = ref('');
 const currentPath = ref(window.location.hash.slice(1) || '/profile');
@@ -1435,7 +1463,7 @@ async function sendMessage(replyTo = '', mentions: Mention[] = [], files?: File[
   return accepted;
 }
 function timeLabel(value: number) {
-  return new Intl.DateTimeFormat('ru', {
+  return new Intl.DateTimeFormat(locale.value, {
     hour: '2-digit',
     minute: '2-digit',
     day: 'numeric',
@@ -1558,10 +1586,12 @@ onBeforeUnmount(() => {
     role="status"
     :aria-busy="!!switchingServer"
   >
-    <span>{{ switchingServer ? 'Подключаемся: ' + switchingServer : switchError }}</span
+    <span>{{
+      switchingServer ? t('ConnectingTo') + ' ' + switchingServer : uiMessage(switchError)
+    }}</span
     ><button v-if="switchingServer" class="text-button" @click="serverSwitchAbort?.abort()">
-      Отмена</button
-    ><button v-else class="text-button" @click="switchError = ''">Закрыть</button>
+      {{ t('Cancel') }}</button
+    ><button v-else class="text-button" @click="switchError = ''">{{ t('Close') }}</button>
   </div>
   <EnrollmentPage v-if="enrollmentPage" />
   <SessionRecovery
@@ -1571,19 +1601,19 @@ onBeforeUnmount(() => {
     @retry="restoreSignIn"
   />
   <main v-else-if="!authenticated && (resolvingEntry || restoring)" class="auth-page" aria-busy="true">
-    <span class="brand" role="status" aria-label="Загрузка Nimbo.">nimbo<span>.</span></span>
+    <span class="brand" role="status" :aria-label="t('LoadingNimbo')">nimbo<span>.</span></span>
   </main>
   <main v-else-if="!authenticated && localProfileOpen" class="local-profile-home">
     <header>
       <a class="brand" href="#/profile">nimbo.</a
       ><button class="text-button" @click="loginSavedProfile" :disabled="authenticating">
-        Войти на этот сервер
+        {{ t('WebSignInToThisServer') }}
       </button>
     </header>
-    <h1>Профиль</h1>
+    <h1>{{ t('Profile') }}</h1>
     <ProfilePanel
       @open-server="switchServer"
-      name-label="Имя профиля"
+      :name-label="t('ProfileName')"
       :name="personal.name"
       :avatar="personal.avatar"
       :servers="personal.servers"
@@ -1598,7 +1628,7 @@ onBeforeUnmount(() => {
       :export-file="exportProfile"
       @logout="localProfileOpen = false"
     />
-    <p v-if="transferNote" class="field-help" role="status">{{ transferNote }}</p>
+    <p v-if="transferNote" class="field-help" role="status">{{ uiMessage(transferNote) }}</p>
   </main>
   <main v-else-if="!authenticated" class="auth-page">
     <div class="auth-brand">
@@ -1606,23 +1636,24 @@ onBeforeUnmount(() => {
     </div>
     <section class="auth-form" aria-labelledby="login-title">
       <div class="modal-symbol"><AppIcon name="sound" :size="26" /></div>
-      <h1 id="login-title">Войти в Nimbo</h1>
+      <h1 id="login-title">{{ t('SignInToNimbo') }}</h1>
       <p class="modal-intro">
-        Войдите через свой файл .nimbo. Для первого подключения к серверу нужны имя и код
-        приглашения.
+        {{ t('SignInWithYourNimboFileTo') }}
       </p>
       <form @submit.prevent="signIn">
         <label class="file-button restore-profile"
-          >Войти через файл .nimbo<input
+          >{{ t('SignInWithANimboFile')
+          }}<input
             type="file"
             accept=".nimbo,.json,application/json,application/octet-stream"
             :disabled="authenticating || decrypting"
             @change="loadProfile"
         /></label>
         <div v-if="encryptedImport" class="editor-fill">
-          <strong>Защищённый профиль</strong
+          <strong>{{ t('ProtectedProfile') }}</strong
           ><label
-            >Пароль файла<PasswordInput
+            >{{ t('FilePassword')
+            }}<PasswordInput
               v-model="importPassword"
               autocomplete="off"
               maxlength="256"
@@ -1634,34 +1665,35 @@ onBeforeUnmount(() => {
             :disabled="decrypting || !importPassword"
             @click="unlockImport"
           >
-            {{ decrypting ? 'Расшифровываем…' : 'Открыть профиль' }}</button
+            {{ decrypting ? t('Decrypting') : t('OpenProfile') }}</button
           ><button type="button" class="text-button" :disabled="decrypting" @click="cancelImport">
-            Отмена
+            {{ t('Cancel') }}
           </button>
         </div>
         <div v-if="importPreview" class="editor-fill">
           <strong>{{ importPreview.name }}</strong>
           <p class="field-help">
-            Серверов в файле: {{ importPreview.servers.length }}. Профиль сохранится в этом
-            браузере; остальные профили останутся.
+            {{ t('WebServersInTheFile') }} {{ importPreview.servers.length
+            }}{{ t('WebThisProfileWillBeSavedInThisBrowserYour') }}
           </p>
           <button type="button" class="soft-button" @click="acceptImport">
-            Войти с этим профилем</button
+            {{ t('WebSignInWithThisProfile') }}</button
           ><button type="button" class="text-button" @click="importPreview = undefined">
-            Отмена
+            {{ t('Cancel') }}
           </button>
         </div>
-        <p v-if="transferNote" class="field-help" role="status">{{ transferNote }}</p>
-        <p v-if="accessError" class="form-error" role="alert">{{ accessError }}</p>
-        <p class="auth-code-divider">или войдите по коду приглашения</p>
+        <p v-if="transferNote" class="field-help" role="status">{{ uiMessage(transferNote) }}</p>
+        <p v-if="accessError" class="form-error" role="alert">{{ uiMessage(accessError) }}</p>
+        <p class="auth-code-divider">{{ t('OrSignInWithAnInvitationCode') }}</p>
         <label v-if="profileLibrary.entries.value.length"
-          >Сохранённый профиль<select
+          >{{ t('SavedProfile')
+          }}<select
             :value="profileLibrary.activeId.value"
             :disabled="authenticating"
             @change="selectLoginProfile"
           >
             <option v-if="!profileLibrary.activeId.value" value="" disabled>
-              Выберите профиль
+              {{ t('WebChooseAProfile') }}
             </option>
             <option v-for="entry in profileLibrary.entries.value" :key="entry.id" :value="entry.id">
               {{ entry.profile.name }}
@@ -1669,16 +1701,17 @@ onBeforeUnmount(() => {
           </select></label
         >
         <label
-          >Ваше имя<input
+          >{{ t('YourName')
+          }}<input
             v-model="form.name"
             :disabled="authenticating"
             required
             maxlength="40"
             autocomplete="nickname"
-            placeholder="Как к вам обращаться?"
+            :placeholder="t('WhatShouldWeCallYou')"
         /></label>
         <label
-          >Код или ссылка приглашения<input
+          >{{ t('CodeOrInvitationLink') }}<input
             v-model="form.password"
             @paste="pasteLoginLink"
             @input="useLoginLink(($event.target as HTMLInputElement).value)"
@@ -1688,16 +1721,16 @@ onBeforeUnmount(() => {
             minlength="16"
             maxlength="2048"
             autocomplete="current-password"
-            placeholder="Код от организатора"
+            :placeholder="t('CodeFromTheOrganizer')"
         /></label>
-        <p v-if="signInTarget" class="field-help">Сервер: {{ signInTarget }}</p>
+        <p v-if="signInTarget" class="field-help">{{ t('WebTargetServer', signInTarget) }}</p>
         <button type="submit" class="primary wide" :disabled="authenticating">
-          {{ authenticating ? 'Проверяем код…' : 'Войти в Nimbo'
+          {{ authenticating ? t('WebCheckingCode') : t('SignInToNimbo')
           }}<AppIcon name="arrow" :size="18" />
         </button>
       </form>
       <p class="field-help">
-        При подключении к голосовой комнате включится микрофон. Камера включается отдельно.
+        {{ t('YourMicrophoneTurnsOnWhenYouJoin') }}
       </p>
     </section>
   </main>
@@ -1724,12 +1757,12 @@ onBeforeUnmount(() => {
         class="workspace"
         href="#/room"
         @click.prevent="openHome"
-        :aria-label="spaceName + ': открыть первый чат'"
+        :aria-label="spaceName + t('WebOpenTheFirstChat')"
         ><div class="workspace-icon">
           <img
             v-if="workspace.avatar.value"
             :src="workspace.avatar.value"
-            alt="Аватар сервера"
+            :alt="t('WebServerAvatar')"
           /><template v-else
             >{{ Array.from(spaceName.trim())[0]?.toUpperCase() || 'N'
             }}<b aria-hidden="true">.</b></template
@@ -1745,7 +1778,7 @@ onBeforeUnmount(() => {
                 !workspace.networkError.value
               "
               class="network-latency"
-              >{{ workspace.latency.value }} мс</span
+              >{{ workspace.latency.value }} {{ t('Ms') }}</span
             ><span
               class="network-dot"
               :class="networkIndicator.color"
@@ -1754,7 +1787,7 @@ onBeforeUnmount(() => {
               role="status"
             ></span>
           </div>
-          <span>{{ workspace.description.value || 'Место для своих' }}</span
+          <span>{{ workspace.description.value || t('APlaceForFriends') }}</span
           ><span
             v-if="
               workspace.networkError.value ||
@@ -1780,12 +1813,12 @@ onBeforeUnmount(() => {
               <span
                 class="section-kind-icon"
                 role="img"
-                aria-label="Голосовые комнаты"
-                title="Голосовые комнаты"
+                :aria-label="t('WebVoiceRooms')"
+                :title="t('WebVoiceRooms')"
                 ><AppIcon name="sound" :size="12" /></span
               ><span>{{ group.name }}</span>
             </div>
-            <nav class="channels" aria-label="Голосовые комнаты">
+            <nav class="channels" :aria-label="t('WebVoiceRooms')">
               <div
                 v-for="room in voiceRooms.filter((c) => (c.section || c.kind) === group.id)"
                 :key="room.id"
@@ -1800,8 +1833,9 @@ onBeforeUnmount(() => {
                     class="voice-channel-open"
                     :disabled="joining"
                     :aria-label="
-                      (connected && localVoiceRoom === room.id ? 'Открыть ' : 'Подключиться: ') +
-                      room.name
+                      (connected && localVoiceRoom === room.id
+                        ? t('Open') + ' '
+                        : t('WebConnect') + ' ') + room.name
                     "
                     @click="chooseRoom(room.id)"
                   >
@@ -1811,13 +1845,13 @@ onBeforeUnmount(() => {
                   ><span
                     v-if="peopleIn(room.id).length && workspace.duration(room.id)"
                     class="activity-time"
-                    title="Время активности комнаты"
+                    :title="t('RoomActivityTime')"
                     >{{ workspace.duration(room.id) }}</span
                   ><button
                     v-if="locked && localVoiceRoom === room.id"
                     class="voice-channel-exit"
-                    :aria-label="'Выйти из комнаты: ' + room.name"
-                    title="Выйти из комнаты"
+                    :aria-label="t('LeaveRoom') + ' ' + room.name"
+                    :title="t('LeaveRoom2')"
                     @click="leaveRoom"
                   >
                     <AppIcon name="exit" :size="18" />
@@ -1848,9 +1882,13 @@ onBeforeUnmount(() => {
                         >{{ initials(person.name) }}</template
                       ></span
                     ><span
-                      >{{ person.name }}{{ isOwnProfile(person) ? ' · вы' : ''
-                      }}<small v-if="person.pending && showJoinProgress">Подключение…</small
-                      ><small v-else-if="person.reconnecting">Переподключается…</small></span
+                      >{{ person.name }}{{ isOwnProfile(person) ? ' ' + t('You') : ''
+                      }}<small v-if="person.pending && showJoinProgress">{{
+                        t('WebConnecting')
+                      }}</small
+                      ><small v-else-if="person.reconnecting">{{
+                        t('WebReconnecting')
+                      }}</small></span
                     ><span class="person-media-hints"
                       ><AppIcon
                         v-if="person.micKnown && !person.mic"
@@ -1869,8 +1907,8 @@ onBeforeUnmount(() => {
               <span
                 class="section-kind-icon"
                 role="img"
-                aria-label="Текстовые каналы"
-                title="Текстовые каналы"
+                :aria-label="t('WebTextChannels')"
+                :title="t('WebTextChannels')"
                 ><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path
                     d="m9 4-2 16M17 4l-2 16M4 9h16M3 15h16"
@@ -1880,7 +1918,7 @@ onBeforeUnmount(() => {
                   /></svg></span
               ><span>{{ group.name }}</span>
             </div>
-            <nav class="channels" aria-label="Текстовые комнаты">
+            <nav class="channels" :aria-label="t('WebTextRooms')">
               <button
                 v-for="room in textRooms.filter((c) => (c.section || c.kind) === group.id)"
                 :key="room.id"
@@ -1893,23 +1931,23 @@ onBeforeUnmount(() => {
                     v-if="unread.has(room.id)"
                     class="channel-unread-dot"
                     role="img"
-                    aria-label="Есть непрочитанные сообщения"
+                    :aria-label="t('UnreadMessages')"
                   ></span> </span
                 ><span>{{ room.name }}</span
                 ><small
                   v-if="workspace.notifications.value.some((n) => n.channel === room.id)"
                   class="channel-mention"
-                  aria-label="Есть непрочитанные упоминания или ответы"
+                  :aria-label="t('UnreadMentionsOrReplies')"
                 ></small>
               </button></nav
           ></template>
         </div>
-        <p v-if="!rooms.length" class="field-help">Комнат пока нет.</p>
+        <p v-if="!rooms.length" class="field-help">{{ t('WebNoRoomsYet') }}</p>
       </div>
       <div class="sidebar-space"></div>
       <div class="profile-area">
         <div class="profile-row">
-          <button class="profile" aria-label="Мой профиль" @click="navigate('/profile')">
+          <button class="profile" :aria-label="t('MyProfile')" @click="navigate('/profile')">
             <span class="avatar small"
               ><img v-if="profileAvatar" :src="profileAvatar" alt="" /><template v-else>{{
                 initials(form.name)
@@ -1919,9 +1957,9 @@ onBeforeUnmount(() => {
             ></button
           ><button
             class="icon-button"
-            aria-label="Настройки"
-            :aria-description="updateNotice.unread.value ? 'Доступно обновление' : undefined"
-            :title="updateNotice.unread.value ? 'Настройки · Доступно обновление' : 'Настройки'"
+            :aria-label="t('Settings')"
+            :aria-description="updateNotice.unread.value ? t('WebUpdateAvailable') : undefined"
+            :title="updateNotice.unread.value ? t('WebSettingsUpdateAvailable') : t('Settings')"
             @click="navigate('/settings/general')"
           >
             <span class="settings-icon">
@@ -1946,7 +1984,7 @@ onBeforeUnmount(() => {
               v-if="isText && workspace.notifications.value.some((n) => n.channel === selectedId)"
               class="chat-title-dot"
               role="status"
-              aria-label="Есть непрочитанные упоминания или ответы"
+              :aria-label="t('UnreadMentionsOrReplies')"
             ></span>
           </h1>
           <ChatNotificationToggle
@@ -1956,12 +1994,13 @@ onBeforeUnmount(() => {
           /><span v-if="!isText" class="room-member-count">{{ peopleIn(selectedId).length }}</span>
         </div>
         <h1 v-else-if="settingsOpen" id="settings-title" class="settings-heading">
-          Настройки <span>·</span> {{ sections.find((s) => s.id === section)?.name
+          {{ t('Settings') }} <span>·</span>
+          {{ uiMessage(sections.find((s) => s.id === section)?.name)
           }}<template v-if="section === 'workspace'"
             ><span>·</span><small>{{ members.length }}</small></template
           >
         </h1>
-        <h1 v-else id="profile-title" class="settings-heading">Профиль</h1>
+        <h1 v-else id="profile-title" class="settings-heading">{{ t('Profile') }}</h1>
         <div id="chat-call-controls" v-show="compactDock" class="chat-call-controls"></div>
         <div class="topbar-actions">
           <button
@@ -1969,16 +2008,18 @@ onBeforeUnmount(() => {
             class="text-button"
             @click="navigate('/room')"
           >
-            <AppIcon name="back" :size="17" />К комнате
+            <AppIcon name="back" :size="17" />{{ t('BackToRoom') }}
           </button>
         </div>
       </header>
       <main v-show="page === '/room'" class="room-stage">
         <div class="room-page">
-          <p v-if="workspaceError" class="form-error" role="alert">{{ workspaceError }}</p>
-          <p v-if="storageNote" class="form-error" role="alert">{{ storageNote }}</p>
+          <p v-if="workspaceError" class="form-error" role="alert">
+            {{ uiMessage(workspaceError) }}
+          </p>
+          <p v-if="storageNote" class="form-error" role="alert">{{ uiMessage(storageNote) }}</p>
           <div v-show="!isText" class="room-body">
-            <section class="stage-content" aria-label="Участники голосовой комнаты">
+            <section class="stage-content" :aria-label="t('WebVoiceRoomParticipants')">
               <div v-if="(!connected || !viewingCall) && waitingPeople.length" class="waiting-grid">
                 <article v-for="person in waitingPeople" :key="person.identity" class="person-card">
                   <div class="avatar">
@@ -1986,13 +2027,13 @@ onBeforeUnmount(() => {
                       initials(person.name)
                     }}</template>
                   </div>
-                  <strong>{{ person.name }}{{ person.ownProfile ? ' · вы' : '' }}</strong
-                  ><small v-if="person.reconnecting">Восстанавливает связь</small>
+                  <strong>{{ person.name }}{{ person.ownProfile ? ' ' + t('You') : '' }}</strong
+                  ><small v-if="person.reconnecting">{{ t('WebParticipantReconnecting') }}</small>
                 </article>
                 <button class="join-person" :disabled="joining" @click="chooseRoom(selectedId)">
                   <span class="avatar"><AppIcon name="plus" :size="24" /></span
                   ><span>{{
-                    showJoinProgress && viewingCall ? 'Подключение…' : 'Присоединиться'
+                    showJoinProgress && viewingCall ? t('WebConnecting') : t('Join')
                   }}</span>
                 </button>
               </div>
@@ -2001,13 +2042,13 @@ onBeforeUnmount(() => {
                 type="button"
                 class="empty-room join-room-area"
                 :disabled="joining || !selectedChannel || isText"
-                :aria-label="'Подключиться к комнате ' + roomTitle"
+                :aria-label="t('WebJoinRoom') + ' ' + roomTitle"
                 @click="chooseRoom(selectedId)"
               >
                 <strong>{{
                   showJoinProgress && viewingCall
-                    ? 'Подключаемся к разговору…'
-                    : 'Присоединяйтесь к разговору.'
+                    ? t('ConnectingToTheConversation')
+                    : t('JoinTheConversation')
                 }}</strong>
               </button>
               <div v-show="connected && viewingCall">
@@ -2032,17 +2073,17 @@ onBeforeUnmount(() => {
                 />
               </div>
               <p v-if="call.screenAudioNote.value" class="field-help" role="status">
-                {{ call.screenAudioNote.value }}
+                {{ uiMessage(call.screenAudioNote.value) }}
               </p>
               <p v-if="mediaModerationError" class="field-help" role="alert">
-                {{ mediaModerationError }}
+                {{ uiMessage(mediaModerationError) }}
               </p>
               <p
                 v-if="!locked && status && !/^(Выберите комнату|Вы вышли из комнаты)/.test(status)"
                 class="room-status"
                 role="alert"
               >
-                {{ status }}
+                {{ uiMessage(status) }}
               </p>
             </section>
           </div>
@@ -2098,7 +2139,7 @@ onBeforeUnmount(() => {
       </main>
       <main v-show="settingsOpen" class="settings-page" aria-labelledby="settings-title">
         <div class="settings-layout">
-          <nav class="settings-nav" aria-label="Разделы настроек">
+          <nav class="settings-nav" :aria-label="t('WebSettingsSections')">
             <a
               v-for="item in sections"
               :key="item.id"
@@ -2106,18 +2147,27 @@ onBeforeUnmount(() => {
               :aria-current="section === item.id ? 'page' : undefined"
               :class="{ selected: section === item.id }"
               @click.prevent="navigate(`/settings/${item.id}`)"
-              ><AppIcon :name="item.icon" :size="19" />{{ item.name }}</a
+              ><AppIcon :name="item.icon" :size="19" />{{ uiMessage(item.name) }}</a
             >
           </nav>
           <div class="settings-content">
             <section v-show="section === 'general'" class="general-settings">
-              <label for="language">Язык</label
+              <label for="language">{{ t('Language') }}</label
               ><AppSelect
                 id="language"
-                label="Язык"
-                model-value="ru"
-                :options="[{ value: 'ru', label: 'Русский' }]"
-              /><StorageSettings
+                :label="t('Language')"
+                :model-value="personal.language || 'system'"
+                :options="[
+                  { value: 'system', label: t('SystemLanguage') },
+                  { value: 'ru', label: t('Russian') },
+                  { value: 'en', label: t('English') },
+                ]"
+                @update:model-value="setLanguage"
+              />
+              <p v-if="languageError" class="form-error" role="alert">
+                {{ t('WebSettingsSaveLanguage') }}
+              </p>
+              <StorageSettings
                 :key="activeServer"
                 v-if="section === 'general' && self?.role === 'owner'"
                 :request="workspace.mutate"
@@ -2128,19 +2178,19 @@ onBeforeUnmount(() => {
                 :request="workspace.request"
               />
             </section>
-            <section v-show="section === 'audio'" aria-label="Звук">
-              <label for="microphone">Микрофон</label
+            <section v-show="section === 'audio'" :aria-label="t('Sound')">
+              <label for="microphone">{{ t('Microphone') }}</label
               ><AppSelect
                 id="microphone"
-                label="Микрофон"
+                :label="t('Microphone')"
                 :model-value="inputId"
                 :options="inputOptions"
                 :disabled="busy || joining"
                 @update:model-value="devices.selectInput"
-              /><label for="output">Наушники / динамики</label
+              /><label for="output">{{ t('HeadphonesSpeakers') }}</label
               ><AppSelect
                 id="output"
-                label="Наушники / динамики"
+                :label="t('HeadphonesSpeakers')"
                 :model-value="outputId"
                 :options="outputOptions"
                 :disabled="!supportsOutput || busy || joining"
@@ -2150,11 +2200,11 @@ onBeforeUnmount(() => {
                 :disabled="busy || joining"
                 @click="devices.refresh(true)"
               >
-                {{ busy ? 'Проверяем устройства…' : 'Обновить список устройств' }}
+                {{ busy ? t('CheckingDevices') : t('RefreshDeviceList') }}
               </SoftButton>
-              <p v-if="note" class="field-help" role="status">{{ note }}</p>
+              <p v-if="note" class="field-help" role="status">{{ uiMessage(note) }}</p>
               <p v-if="locked" class="field-help">
-                Фактический источник: {{ devices.actualInput.value }}
+                {{ t('WebActiveSource') }} {{ devices.actualInput.value }}
               </p>
               <AudioLabPanel
                 v-if="AudioLabPanel"
@@ -2173,17 +2223,17 @@ onBeforeUnmount(() => {
                 :in-call="locked"
               />
             </section>
-            <section v-show="section === 'video'" aria-label="Видео">
-              <label for="camera-device">Камера</label
+            <section v-show="section === 'video'" :aria-label="t('Video')">
+              <label for="camera-device">{{ t('Camera') }}</label
               ><AppSelect
                 id="camera-device"
-                label="Камера"
+                :label="t('Camera')"
                 :model-value="cameraId"
                 :options="cameraOptions"
                 :disabled="busy || joining || !!pending || call.effects.busy.value"
                 @update:model-value="call.selectCamera"
               />
-              <h3 class="effects-title">Эффекты</h3>
+              <h3 class="effects-title">{{ t('Effects') }}</h3>
               <EffectPicker
                 :strength="call.effects.strength.value"
                 @strength="call.effects.setStrength"
@@ -2196,9 +2246,9 @@ onBeforeUnmount(() => {
                 "
               />
               <p v-if="call.effects.note.value" class="field-help" role="status">
-                {{ call.effects.note.value }}
+                {{ uiMessage(call.effects.note.value) }}
               </p>
-              <p v-if="!supportsScreen" class="field-help">{{ screenUnavailable }}</p>
+              <p v-if="!supportsScreen" class="field-help">{{ uiMessage(screenUnavailable) }}</p>
             </section>
             <HotkeySettings
               v-if="section === 'hotkeys'"
@@ -2209,7 +2259,7 @@ onBeforeUnmount(() => {
             />
             <div v-if="section === 'workspace'" class="people-settings">
               <div class="people-settings-block">
-                <h2>Управление ролями</h2>
+                <h2>{{ t('ManageRoles') }}</h2>
                 <RoleEditor
                   :roles="workspace.roles.value"
                   :self="self"
@@ -2222,7 +2272,7 @@ onBeforeUnmount(() => {
                 id="invitations-settings"
                 class="people-settings-block"
               >
-                <h2>Приглашения</h2>
+                <h2>{{ t('Invitations') }}</h2>
                 <InvitationSettings
                   :key="activeServer"
                   :invitations="workspace.invitations.value"
@@ -2230,7 +2280,7 @@ onBeforeUnmount(() => {
                 />
               </div>
               <div class="people-settings-block">
-                <h2>Управление участниками</h2>
+                <h2>{{ t('ManageMembers') }}</h2>
                 <WorkspaceSettings
                   :key="activeServer + section"
                   view="workspace"
@@ -2295,7 +2345,7 @@ onBeforeUnmount(() => {
             :export-file="exportProfile"
             @logout="signOut"
           />
-          <p v-if="transferNote" class="field-help" role="status">{{ transferNote }}</p>
+          <p v-if="transferNote" class="field-help" role="status">{{ uiMessage(transferNote) }}</p>
         </div>
       </main>
       <!-- Audio is deliberately outside all page visibility containers. -->
@@ -2307,7 +2357,7 @@ onBeforeUnmount(() => {
             <button
               v-if="foreignVoice && voice"
               class="call-origin"
-              :title="'Вернуться в звонок · ' + voice.server + ' · ' + voice.title"
+              :title="t('ReturnToCall') + ' ' + voice.server + ' · ' + voice.title"
               @click="returnToCall"
             >
               <small>{{ voice.server }}</small
@@ -2316,8 +2366,8 @@ onBeforeUnmount(() => {
             <div class="control-group icon-controls">
               <button
                 :disabled="!connected || !!pending"
-                :aria-label="mic ? 'Выключить микрофон' : 'Включить микрофон'"
-                :title="mic ? 'Выключить микрофон' : 'Включить микрофон'"
+                :aria-label="mic ? t('MuteMicrophone') : t('UnmuteMicrophone')"
+                :title="mic ? t('MuteMicrophone') : t('UnmuteMicrophone')"
                 :aria-pressed="mic"
                 :class="{ active: mic }"
                 @click="call.toggle('mic')"
@@ -2326,8 +2376,8 @@ onBeforeUnmount(() => {
               </button>
               <button
                 :disabled="!connected || !!pending"
-                :aria-label="camera ? 'Выключить камеру' : 'Включить камеру'"
-                :title="camera ? 'Выключить камеру' : 'Включить камеру'"
+                :aria-label="camera ? t('TurnOffCamera') : t('TurnOnCamera')"
+                :title="camera ? t('TurnOffCamera') : t('TurnOnCamera')"
                 :aria-pressed="camera"
                 :class="{ active: camera }"
                 @click="call.toggle('camera')"
@@ -2336,13 +2386,13 @@ onBeforeUnmount(() => {
               </button>
               <button
                 :disabled="!connected || !!pending || !supportsScreen"
-                :aria-label="screen ? 'Остановить показ экрана' : 'Показать экран'"
+                :aria-label="screen ? t('StopScreenSharing2') : t('ShareScreen')"
                 :title="
                   screen
-                    ? 'Остановить показ экрана'
+                    ? t('StopScreenSharing2')
                     : supportsScreen
-                      ? 'Показать экран'
-                      : 'Показ экрана недоступен в этом браузере'
+                      ? t('ShareScreen')
+                      : t('WebScreenSharingIsUnavailableInThisBrowser')
                 "
                 :aria-pressed="screen"
                 :class="{ active: screen }"
@@ -2354,11 +2404,11 @@ onBeforeUnmount(() => {
                 <AppSelect
                   id="call-quality"
                   hide-arrow
-                  label="Качество видео и демонстрации"
+                  :label="t('CameraAndScreenSharingQuality')"
                   :model-value="sendQuality"
                   :disabled="qualityBusy"
                   :options="[
-                    { value: 'auto', label: 'Авто' },
+                    { value: 'auto', label: t('Auto') },
                     { value: '360', label: '360p' },
                     { value: '720', label: '720p' },
                     { value: '1080', label: '1080p' },
@@ -2381,8 +2431,8 @@ onBeforeUnmount(() => {
               />
               <button
                 v-if="needsAudio"
-                aria-label="Включить звук"
-                title="Включить звук"
+                :aria-label="t('Unmute')"
+                :title="t('Unmute')"
                 @click="call.playAudio"
               >
                 <AppIcon name="headphones" :size="22" />
@@ -2404,11 +2454,11 @@ onBeforeUnmount(() => {
               "
             /><button
               class="dock-leave"
-              aria-label="Выйти из голосовой комнаты"
-              title="Выйти из комнаты"
+              :aria-label="t('LeaveVoiceChannel')"
+              :title="t('LeaveRoom2')"
               @click="leaveRoom"
             >
-              <AppIcon name="exit" :size="22" /><span>Выйти</span>
+              <AppIcon name="exit" :size="22" /><span>{{ t('Leave2') }}</span>
             </button>
           </div>
         </footer></Teleport
@@ -2418,7 +2468,7 @@ onBeforeUnmount(() => {
       v-if="page === '/room'"
       id="server-members"
       class="members-sidebar"
-      aria-label="Участники сервера"
+      :aria-label="t('WebServerMembers')"
     >
       <div class="members-panel" :class="{ expanded: membersExpanded }">
         <button
@@ -2428,7 +2478,7 @@ onBeforeUnmount(() => {
           @click="toggleMembers"
         >
           <span
-            >Участники <span class="members-count">{{ members.length }}</span></span
+            >{{ t('Members') }} <span class="members-count">{{ members.length }}</span></span
           ><AppIcon
             name="chevronDown"
             class="members-arrow"
@@ -2455,14 +2505,14 @@ onBeforeUnmount(() => {
                   v-if="workspace.onlineMembers.value.has(person.id)"
                   class="member-online-dot"
                   role="img"
-                  aria-label="В сети"
-                  title="В сети"
+                  :aria-label="t('MemberOnline')"
+                  :title="t('MemberOnline')"
                 ></span>
               </span>
               <div>
-                <strong>{{ person.name }}{{ person.id === self?.id ? ' · вы' : '' }}</strong
+                <strong>{{ person.name }}{{ person.id === self?.id ? ' ' + t('You') : '' }}</strong
                 ><span>{{
-                  person.blocked ? 'Доступ заблокирован' : roleLabel(person, workspace.roles.value)
+                  person.blocked ? t('AccessBlocked') : roleLabel(person, workspace.roles.value)
                 }}</span>
               </div>
             </li>
@@ -2473,7 +2523,7 @@ onBeforeUnmount(() => {
     </aside>
   </div>
 
-  <div v-if="moveNote" class="voice-move-notice" role="status">{{ moveNote }}</div>
+  <div v-if="moveNote" class="voice-move-notice" role="status">{{ uiMessage(moveNote) }}</div>
   <MemberMenu
     v-if="volumePerson"
     :key="volumePerson.identity + volumePerson.x + volumePerson.y"
@@ -2492,25 +2542,26 @@ onBeforeUnmount(() => {
   <dialog ref="invite" class="modal invite-modal" aria-labelledby="invite-title">
     <button
       class="modal-close icon-button"
-      aria-label="Закрыть приглашение"
+      :aria-label="t('WebCloseInvitation')"
       @click="invite?.close()"
     >
       <AppIcon name="close" />
     </button>
     <div class="modal-symbol"><AppIcon name="users" :size="25" /></div>
     <span class="eyebrow">{{ roomTitle }}</span>
-    <h2 id="invite-title">Позовите своих.</h2>
-    <p class="modal-intro">Приглашения создаются в настройках «Участники и роли».</p>
+    <h2 id="invite-title">{{ t('WebInviteYourFriends') }}</h2>
+    <p class="modal-intro">{{ t('WebCreateInvitationsInMembersAndRoles') }}</p>
     <label
-      >Ссылка на комнату<input
+      >{{ t('WebRoomLink')
+      }}<input
         readonly
         :value="invitationUrl"
         @focus="($event.target as HTMLInputElement).select()" /></label
     ><button class="primary wide" @click="copyInvite">
-      <AppIcon name="copy" :size="18" />Скопировать ссылку
+      <AppIcon name="copy" :size="18" />{{ t('WebCopyLink') }}
     </button>
     <p class="field-help" role="status">
-      {{ copied || 'Для нового участника используйте активное приглашение из настроек сервера.' }}
+      {{ uiMessage(copied) || t('WebToInviteANewMemberUseAnActiveInvitation') }}
     </p>
   </dialog>
 </template>

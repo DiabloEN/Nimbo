@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import AppIcon from './AppIcon.vue';
 defineProps<{ enabled: boolean }>();
 defineEmits<{ toggle: [] }>();
@@ -11,13 +12,13 @@ defineEmits<{ toggle: [] }>();
     :aria-pressed="enabled"
     :aria-label="
       enabled
-        ? 'Выключить уведомления обо всех сообщениях чата'
-        : 'Включить уведомления обо всех сообщениях чата'
+        ? t('WebMuteNotificationsForAllChatMessages')
+        : t('WebEnableNotificationsForAllChatMessages')
     "
     :title="
       enabled
-        ? 'Все сообщения: звук включён'
-        : 'Все сообщения: звук выключен. Упоминания и ответы оповещают всегда.'
+        ? t('WebAllMessagesSoundOn')
+        : t('WebAllMessagesSoundOffMentionsAndRepliesAlwaysNotify')
     "
     @click="$emit('toggle')"
   >

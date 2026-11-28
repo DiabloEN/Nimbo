@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { computed } from 'vue';
 import { chatLines } from '../composables/chatFormat';
 import { linkParts } from '../composables/chatLinks';
@@ -69,7 +70,7 @@ const blocks = computed(() => {
           :rel="part.href ? 'noopener noreferrer nofollow' : undefined"
           :referrerpolicy="part.href ? 'no-referrer' : undefined"
           :class="{ 'message-mention': part.mention, 'personal-mention': part.personal }"
-          :title="part.personal ? 'Упоминание для вас' : undefined"
+          :title="part.personal ? t('WebYouWereMentioned') : undefined"
           ><span
             v-for="(span, n) in part.spans"
             :key="n"

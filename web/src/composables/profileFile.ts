@@ -1,3 +1,4 @@
+import { parseLanguage, type Language } from '../i18n/language';
 import { parseBindings, type Bindings } from './useHotkeys';
 export type SavedServer = {
   url: string;
@@ -14,6 +15,7 @@ export type ProfileFile = {
   name: string;
   avatar: string;
   servers: SavedServer[];
+  language?: Language;
   hotkeys?: Bindings;
   cameraEffects?: { enabled: boolean; strength: number };
 };
@@ -122,6 +124,7 @@ export function parseProfile(text: string): ProfileFile {
     version: 1,
     name: p.name.trim(),
     avatar: p.avatar,
+    ...(p.language === undefined ? {} : { language: parseLanguage(p.language) }),
     servers,
     ...(p.cameraEffects &&
     typeof p.cameraEffects.enabled === 'boolean' &&
@@ -207,5 +210,7 @@ export function mergeProfileServers(current: ProfileFile, incoming: ProfileFile)
   const servers = [...current.servers];
   for (const entry of incoming.servers)
     if (!servers.some((s) => s.url === entry.url)) servers.push(entry);
-  return parseProfile(JSON.stringify({ ...current, servers }));
+  return parseProfile(
+    JSON.stringify({ ...current, language: current.language ?? incoming.language, servers }),
+  );
 }

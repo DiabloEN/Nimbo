@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import AvatarEditor from './AvatarEditor.vue';
 import ProfileServers from './ProfileServers.vue';
 import ProfileLibrary from './ProfileLibrary.vue';
@@ -70,12 +71,12 @@ async function save() {
           @remove="draftAvatar = ''"
         />
         <label
-          ><span>{{ nameLabel || 'Имя на этом сервере' }}</span
+          ><span>{{ nameLabel || t('NameOnThisServer') }}</span
           ><input v-model="draftName" required maxlength="40" :disabled="busy"
         /></label>
-        <button class="primary" :disabled="busy">Сохранить профиль</button>
+        <button class="primary" :disabled="busy">{{ t('SaveProfile') }}</button>
       </form>
-      <p v-if="note" class="field-help" role="status">{{ note }}</p>
+      <p v-if="note" class="field-help" role="status">{{ uiMessage(note) }}</p>
       <ProfileLibrary
         :profiles="profiles"
         :active-id="activeProfileId"
@@ -84,7 +85,7 @@ async function save() {
         :switch-profile="switchProfile"
         :remove-profile="removeProfile"
       />
-      <button class="profile-logout" @click="emit('logout')">Выйти из профиля</button>
+      <button class="profile-logout" @click="emit('logout')">{{ t('SignOutOfProfile') }}</button>
     </div>
   </section>
 </template>

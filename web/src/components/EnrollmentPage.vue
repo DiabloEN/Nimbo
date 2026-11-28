@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 const id = location.hash.slice('#/enroll/'.length),
   note = ref('Подключаем профиль к серверу…');
@@ -75,8 +76,8 @@ onBeforeUnmount(() => {
   <main class="auth-page">
     <section class="auth-form">
       <span class="brand">nimbo.</span>
-      <h1>Добавление сервера</h1>
-      <p class="field-help" role="status">{{ note }}</p>
+      <h1>{{ t('WebAddAServer') }}</h1>
+      <p class="field-help" role="status">{{ uiMessage(note) }}</p>
     </section>
   </main>
 </template>

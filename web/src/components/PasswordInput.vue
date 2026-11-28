@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
 defineOptions({ inheritAttrs: false });
 const props = defineProps<{ modelValue: string; disabled?: boolean }>();
@@ -43,8 +44,8 @@ onBeforeUnmount(() => {
       @input="emit('update:modelValue', ($event.target as HTMLInputElement).value)" /><button
       type="button"
       :disabled="disabled"
-      aria-label="Удерживайте, чтобы показать пароль"
-      title="Удерживайте, чтобы показать пароль"
+      :aria-label="t('HoldToShowPassword')"
+      :title="t('HoldToShowPassword')"
       @pointerdown="press"
       @pointerleave="hide"
       @pointerup="hide"

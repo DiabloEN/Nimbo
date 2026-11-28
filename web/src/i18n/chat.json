@@ -1,0 +1,110 @@
+{
+  "WebSavingAttachment": [
+    "Сохранение…",
+    "Saving…"
+  ],
+  "WebMuteDisconnectPermission": [
+    "Выключение медиа и отключение участников",
+    "Mute and disconnect members"
+  ],
+  "WebSavedSignInUnavailable": [
+    "Сохранённый вход недоступен.",
+    "Saved sign-in is unavailable."
+  ],
+  "WebSessionRestoreInvalid": [
+    "Некорректный ответ сервера при восстановлении сессии.",
+    "The server returned an invalid response while restoring your session."
+  ],
+  "WebOtherProfileSession": [
+    "Текущая сессия принадлежит другому профилю.",
+    "The current session belongs to a different profile."
+  ],
+  "WebSwitchChannelFailed": [
+    "Не удалось перейти в другой канал.",
+    "Could not switch channels."
+  ],
+  "WebSwitchingChannel": [
+    "Переходим в другой канал…",
+    "Switching channels…"
+  ],
+  "WebMoveCallFailed": [
+    "Не удалось перенести звонок. Попробуйте ещё раз.",
+    "Could not move the call. Try again."
+  ],
+  "WebWindowAudioUnavailable": [
+    "Браузер не передал звук. Запустите показ заново, выберите окно игры или приложения и включите передачу звука в окне выбора. Звук окна доступен в браузерах с поддержкой захвата звука приложения.",
+    "The browser did not share audio. Restart sharing, select the game or application window, and enable audio in the sharing dialog. Window audio is available in browsers that support application audio capture."
+  ],
+  "WebDownloadStartFailed": [
+    "Не удалось начать скачивание.",
+    "Could not start the download."
+  ],
+  "WebDownloadLinkInvalid": [
+    "Ссылка скачивания недействительна",
+    "The download link is invalid"
+  ],
+  "WebRequestDownloadAgain": [
+    "Запросите скачивание ещё раз",
+    "Request the download again"
+  ],
+  "WebProfileUnverified": [
+    "Профиль не подтверждён",
+    "The profile has not been verified"
+  ],
+  "WebForeignProfileSession": [
+    "Сессия принадлежит другому профилю",
+    "The session belongs to a different profile"
+  ],
+  "WebInvalidConnection": [
+    "Некорректное подключение",
+    "Invalid connection"
+  ],
+  "WebTooManyConnections": [
+    "Слишком много подключений",
+    "Too many connections"
+  ],
+  "WebCannotMoveParticipant": [
+    "Нет права переносить этого участника в выбранный канал",
+    "You do not have permission to move this member to the selected channel"
+  ],
+  "WebMemberConnectionCheckFailed": [
+    "Не удалось проверить подключение участника",
+    "Could not check the member’s connection"
+  ],
+  "WebMemberLeftOrMoved": [
+    "Участник уже вышел или сменил канал",
+    "The member has already left or switched channels"
+  ],
+  "WebMovePermissionChanged": [
+    "Право переноса или канал изменились",
+    "The move permission or channel has changed"
+  ],
+  "WebMemberClientUpdateRequired": [
+    "Клиент участника пока не поддерживает перенос. Попросите его обновить страницу",
+    "This member’s client does not yet support moving between channels. Ask them to reload the page"
+  ],
+  "WebMovePending": [
+    "Предыдущий перенос ещё выполняется",
+    "The previous move is still in progress"
+  ],
+  "WebForeignConnection": [
+    "Чужое подключение",
+    "This connection belongs to another member"
+  ],
+  "WebMoveCancelledOrExpired": [
+    "Перенос отменён или устарел",
+    "The move was cancelled or has expired"
+  ],
+  "WebMovePreparationFailed": [
+    "Не удалось подготовить перенос",
+    "Could not prepare the move"
+  ],
+  "WebTooManyOpenTabs": [
+    "Слишком много открытых вкладок",
+    "Too many open tabs"
+  ],
+  "WebMemberAccessRevoked": [
+    "Доступ участника к серверу прекращён",
+    "The member’s access to the server has been revoked"
+  ]
+}

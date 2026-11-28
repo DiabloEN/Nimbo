@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t, locale } from '../i18n';
 import SoftButton from './SoftButton.vue';
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import type { ServerUpdateStatus, useUpdateNotice } from '../composables/useUpdateNotice';
@@ -98,23 +99,23 @@ onBeforeUnmount(() => {
 <template>
   <section class="server-updates" aria-labelledby="server-updates-heading">
     <h3 id="server-updates-heading">
-      Обновление <i v-if="notice.available.value" class="update-dot" aria-hidden="true"></i>
+      {{ t('Updates') }} <i v-if="notice.available.value" class="update-dot" aria-hidden="true"></i>
     </h3>
     <template v-if="status">
-      <p class="settings-detail">Установлено · {{ status.installed }}</p>
+      <p class="settings-detail">{{ t('WebInstalled') }} {{ status.installed }}</p>
       <p
         v-if="status.available && status.available !== status.installed"
         ref="releaseLine"
         class="settings-detail"
       >
-        Последний релиз · {{ status.available }}
+        {{ t('WebLatestRelease') }} {{ status.available }}
       </p>
       <p class="field-help" role="status">
-        {{ status.detail || labels[status.phase] }}
+        {{ uiMessage(status.detail || labels[status.phase]) }}
         <span v-if="status.checkedAt && status.phase !== 'checking'">
-          · Проверено
+          {{ t('Checked') }}
           {{
-            new Date(status.checkedAt * 1000).toLocaleString('ru-RU', {
+            new Date(status.checkedAt * 1000).toLocaleString(locale, {
               day: '2-digit',
               month: '2-digit',
               hour: '2-digit',
@@ -130,10 +131,10 @@ onBeforeUnmount(() => {
           "
           @click="submit('check')"
         >
-          Проверить обновления
+          {{ t('CheckForUpdates') }}
         </SoftButton>
         <SoftButton v-if="status.canInstall" :disabled="sending" @click="submit('install')">
-          Обновить
+          {{ t('Update') }}
         </SoftButton>
         <SoftButton
           v-if="status.previous"
@@ -142,11 +143,11 @@ onBeforeUnmount(() => {
           "
           @click="submit('rollback')"
         >
-          Откатиться на {{ status.previous }}
+          {{ t('RollBackTo') }} {{ status.previous }}
         </SoftButton>
       </div>
     </template>
-    <p v-if="error" class="field-help" role="status">{{ error }}</p>
+    <p v-if="error" class="field-help" role="status">{{ uiMessage(error) }}</p>
   </section>
 </template>
 <style scoped>

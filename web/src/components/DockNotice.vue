@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage } from '../i18n';
 import { ref, watch, onBeforeUnmount } from 'vue';
 const props = defineProps<{ message: string; activity: string; active: boolean }>();
 const visible = ref('');
@@ -30,9 +31,9 @@ onBeforeUnmount(() => clearTimeout(timer));
         class="dock-notice"
         role="status"
         aria-live="polite"
-        :title="visible"
+        :title="uiMessage(visible)"
       >
-        <span>{{ visible }}</span>
+        <span>{{ uiMessage(visible) }}</span>
       </div></Transition
     >
   </div>

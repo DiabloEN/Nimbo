@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import type { Role, PostingPolicy } from '../composables/useWorkspace';
 const props = defineProps<{ modelValue: PostingPolicy; roles: Role[]; disabled?: boolean }>();
@@ -8,10 +9,10 @@ const open = ref(false),
   trigger = ref<HTMLButtonElement>();
 const summary = computed(() =>
   props.modelValue.mode === 'everyone'
-    ? 'Пишут все'
+    ? t('EveryoneCanPost')
     : props.modelValue.roleIds.length
-      ? `Пишут роли · ${props.modelValue.roleIds.length}`
-      : 'Только владелец',
+      ? t('RolesThatCanPost1', props.modelValue.roleIds.length)
+      : t('OwnerOnly'),
 );
 function toggle(id: string, checked: boolean) {
   emit('update:modelValue', {
@@ -38,7 +39,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
       type="button"
       class="posting-trigger"
       :disabled="disabled"
-      aria-label="Кто может писать"
+      :aria-label="t('WhoCanPost')"
       aria-haspopup="dialog"
       :aria-expanded="open"
       @click="open = !open"
@@ -48,8 +49,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
         <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-linecap="round" />
       </svg>
     </button>
-    <div v-if="open" class="posting-menu" role="dialog" aria-label="Кто может писать">
-      <small>Кто может писать</small
+    <div v-if="open" class="posting-menu" role="dialog" :aria-label="t('WhoCanPost')">
+      <small>{{ t('WhoCanPost') }}</small
       ><label
         ><input
           type="checkbox"
@@ -61,7 +62,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
               roleIds: [],
             })
           "
-        />Все участники</label
+        />{{ t('AllMembers') }}</label
       ><label v-for="role in roles.filter((r) => r.id !== 'owner')" :key="role.id"
         ><input
           type="checkbox"
@@ -69,7 +70,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
           :disabled="disabled"
           @change="toggle(role.id, ($event.target as HTMLInputElement).checked)"
         />{{ role.name }}</label
-      ><small>Владелец всегда может писать.</small>
+      ><small>{{ t('TheOwnerCanAlwaysPost') }}</small>
     </div>
   </div>
 </template>

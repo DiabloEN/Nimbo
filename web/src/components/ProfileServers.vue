@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { computed, ref, watch } from 'vue';
 import { enrollServer } from '../composables/enrollServer';
 import { activeServer } from '../composables/serverConnection';
@@ -65,7 +66,8 @@ function fillLink(raw: string, plainOrigin = false, addressField = false) {
 }
 function pasteLink(event: ClipboardEvent) {
   const text = event.clipboardData?.getData('text') || '';
-  const inAddress = event.target instanceof HTMLInputElement && event.target.getAttribute('autocomplete') === 'url';
+  const inAddress =
+    event.target instanceof HTMLInputElement && event.target.getAttribute('autocomplete') === 'url';
   if (fillLink(text, true, inAddress)) event.preventDefault();
 }
 watch(
@@ -177,7 +179,7 @@ function role(server: SavedServer) {
 <template>
   <nav class="profile-servers" aria-labelledby="profile-servers-title">
     <h3 id="profile-servers-title">
-      Мои серверы <span>{{ servers.length }}</span>
+      {{ t('MyServers2') }} <span>{{ servers.length }}</span>
     </h3>
     <ul class="server-list">
       <li
@@ -197,11 +199,12 @@ function role(server: SavedServer) {
               name="crown"
               :size="14"
               class="server-crown"
-              :title="server.url === currentServer ? 'Вы владелец' : 'Владелец при последнем входе'"
-              aria-label="Владелец" /></strong
+              :title="server.url === currentServer ? t('YouOwnThisServer') : t('OwnerAtLastSignIn')"
+              :aria-label="t('Owner')" /></strong
           ><small>{{ server.url.replace(/^https?:\/\//, '') }}</small
           ><small v-if="role(server) === 'admin'" class="server-role"
-            >Администратор{{ server.url === currentServer ? '' : ' · последний вход' }}</small
+            >{{ t('WebAdministrator')
+            }}{{ server.url === currentServer ? '' : ' ' + t('WebLastSignIn') }}</small
           ></a
         >
         <button
@@ -209,18 +212,18 @@ function role(server: SavedServer) {
           class="server-pin"
           :class="{ pinned: server.pinned }"
           :aria-pressed="!!server.pinned"
-          :aria-label="(server.pinned ? 'Открепить ' : 'Закрепить ') + server.name"
-          :title="server.pinned ? 'Открепить' : 'Закрепить'"
+          :aria-label="(server.pinned ? t('Unpin') + ' ' : t('Pin') + ' ') + server.name"
+          :title="server.pinned ? t('Unpin') : t('Pin')"
           @click="pin(server)"
         >
           <AppIcon name="pin" :size="17" />
         </button>
         <div class="saved-server-actions">
-          <button type="button" :aria-label="'Изменить ' + server.name" @click="edit(server)">
-            Изменить</button
+          <button type="button" :aria-label="t('Edit2') + ' ' + server.name" @click="edit(server)">
+            {{ t('Edit2') }}</button
           ><button
             type="button"
-            :aria-label="'Покинуть сервер ' + server.name"
+            :aria-label="t('LeaveServer') + ' ' + server.name"
             @click="
               removing = server.url;
               editing = null;
@@ -229,22 +232,21 @@ function role(server: SavedServer) {
             class="server-remove"
             :disabled="leaving"
           >
-            Покинуть
+            {{ t('Leave') }}
           </button>
         </div>
         <div v-if="removing === server.url" class="server-remove-confirm">
           <p v-if="role(server) === 'owner'">
-            Сначала передайте владение сервером другому участнику.
+            {{ t('TransferOwnershipToAnotherMemberFirst') }}
           </p>
           <template v-else-if="server.url !== currentServer"
-            ><p>Откройте этот сервер, чтобы покинуть его и удалить себя из участников.</p>
-            <a :href="'#/profile'" @click.prevent="emit('open', server)"
-              >Открыть сервер</a
-            ></template
+            ><p>{{ t('OpenThisServerToLeaveItAnd') }}</p>
+            <a :href="'#/profile'" @click.prevent="emit('open', server)">{{
+              t('OpenServer2')
+            }}</a></template
           >
           <p v-else>
-            Покинуть сервер? Ваш профиль и аватар на нём удалятся. Отправленные сообщения останутся
-            в чатах.
+            {{ t('LeaveThisServerYourProfileAndAvatar') }}
           </p>
           <div>
             <button
@@ -253,8 +255,10 @@ function role(server: SavedServer) {
               :disabled="leaving"
               @click="remove(server.url)"
             >
-              {{ leaving ? 'Выходим…' : 'Покинуть сервер' }}</button
-            ><button type="button" :disabled="leaving" @click="removing = ''">Отмена</button>
+              {{ leaving ? t('WebSigningOut') : t('LeaveServer') }}</button
+            ><button type="button" :disabled="leaving" @click="removing = ''">
+              {{ t('Cancel') }}
+            </button>
           </div>
         </div>
         <form
@@ -262,16 +266,18 @@ function role(server: SavedServer) {
           class="server-editor inline-server-editor"
           @submit.prevent="save"
         >
-          <h4>{{ editing ? 'Изменить сервер' : 'Новый сервер' }}</h4>
+          <h4>{{ editing ? t('WebEditServer') : t('NewServer') }}</h4>
           <label v-if="editing"
-            >Название в вашем списке<input
+            >{{ t('NameInYourList')
+            }}<input
               v-model="draftName"
               required
               maxlength="60"
               autocomplete="off"
               :disabled="saving" /></label
           ><label
-            >Адрес<input
+            >{{ t('Address')
+            }}<input
               v-model="draftUrl"
               required
               inputmode="url"
@@ -280,7 +286,8 @@ function role(server: SavedServer) {
               :readonly="!!editing"
               :disabled="saving" /></label
           ><label v-if="!editing"
-            >Код приглашения<input
+            >{{ t('InvitationCode')
+            }}<input
               v-model="inviteCode"
               required
               maxlength="256"
@@ -290,7 +297,7 @@ function role(server: SavedServer) {
           /></label>
           <div class="server-editor-actions">
             <button type="submit" class="soft-button" :disabled="saving">
-              {{ saving ? 'Подключаем…' : editing ? 'Сохранить' : 'Добавить' }}</button
+              {{ saving ? t('WebConnectingAlt') : editing ? t('Save') : t('Add') }}</button
             ><button
               type="button"
               class="text-button"
@@ -301,17 +308,17 @@ function role(server: SavedServer) {
                 note = '';
               "
             >
-              Отмена
+              {{ t('Cancel') }}
             </button>
           </div>
         </form>
         <p v-if="note && editing === server.url" class="field-help server-error" role="alert">
-          {{ note }}
+          {{ uiMessage(note) }}
         </p>
       </li>
     </ul>
     <button v-if="editing === null" class="add-server" type="button" @click="edit()">
-      <AppIcon name="plus" :size="17" />Добавить сервер
+      <AppIcon name="plus" :size="17" />{{ t('AddServer') }}
     </button>
     <form
       v-if="editing === ''"
@@ -320,16 +327,18 @@ function role(server: SavedServer) {
       @paste="pasteLink"
       @input="fillLink(($event.target as HTMLInputElement).value)"
     >
-      <h4>{{ editing ? 'Изменить сервер' : 'Новый сервер' }}</h4>
+      <h4>{{ editing ? t('WebEditServer') : t('NewServer') }}</h4>
       <label v-if="editing"
-        >Название в вашем списке<input
+        >{{ t('NameInYourList')
+        }}<input
           v-model="draftName"
           required
           maxlength="60"
           autocomplete="off"
           :disabled="saving" /></label
       ><label
-        >Адрес или ссылка приглашения<input
+        >{{ t('WebAddressOrInvite')
+        }}<input
           v-model="draftUrl"
           required
           inputmode="url"
@@ -338,7 +347,8 @@ function role(server: SavedServer) {
           :readonly="!!editing"
           :disabled="saving" /></label
       ><label v-if="!savedDestination"
-        >Код приглашения<input
+        >{{ t('InvitationCode')
+        }}<input
           v-model="inviteCode"
           required
           maxlength="256"
@@ -348,7 +358,9 @@ function role(server: SavedServer) {
       /></label>
       <div class="server-editor-actions">
         <button type="submit" class="soft-button" :disabled="saving">
-          {{ saving ? 'Подключаем…' : savedDestination ? 'Открыть сервер' : 'Добавить' }}</button
+          {{
+            saving ? t('WebConnectingAlt') : savedDestination ? t('OpenServer2') : t('Add')
+          }}</button
         ><button
           type="button"
           class="text-button"
@@ -359,11 +371,13 @@ function role(server: SavedServer) {
             note = '';
           "
         >
-          Отмена
+          {{ t('Cancel') }}
         </button>
       </div>
     </form>
-    <p v-if="note && !editing" class="field-help server-error" role="alert">{{ note }}</p>
+    <p v-if="note && !editing" class="field-help server-error" role="alert">
+      {{ uiMessage(note) }}
+    </p>
   </nav>
 </template>
 <style scoped>

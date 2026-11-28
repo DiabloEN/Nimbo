@@ -52,3 +52,15 @@ it('a server card carries saved access even when it is the current origin', () =
   vi.stubGlobal('location', { origin: prod.url });
   expect(serverProfileUrl(prod)).toBe(prod.url + '/#/connect/' + prod.profileKey);
 });
+
+it('restores language from a backup when missing and keeps a local language choice on merge', () => {
+  const library = useProfileLibrary();
+  library.save(profile());
+  library.add({ ...profile(), language: 'en' });
+  expect(library.current()?.language).toBe('en');
+  library.add({ ...profile(), language: 'ru' });
+  expect(library.current()?.language).toBe('en');
+  const other = library.add({ ...profile([prod]), language: 'system' });
+  library.select(other);
+  expect(useProfileLibrary().current()?.language).toBe('system');
+});

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import AppIcon from './AppIcon.vue';
 import SoftButton from './SoftButton.vue';
@@ -96,19 +97,18 @@ onBeforeUnmount(() => {
 <template>
   <section>
     <p class="field-help">
-      Работают в активной вкладке Nimbo, когда вы не вводите текст. Сохраняются для вашего профиля в
-      этом браузере. Системные сочетания могут перехватываться браузером или ОС.
+      {{ t('WebShortcutsWorkInTheActiveNimboTabWhileYou') }}
     </p>
     <ul class="managed-list">
       <li v-for="(label, id) in hotkeyActions" :key="id">
         <div>
-          <strong>{{ label }}</strong>
+          <strong>{{ uiMessage(label) }}</strong>
         </div>
         <button
           type="button"
           class="soft-button"
           data-hotkey-capture
-          :aria-label="'Сочетание: ' + label"
+          :aria-label="t('Shortcut') + ' ' + uiMessage(label)"
           :aria-pressed="recording === id"
           @click="
             recording = id;
@@ -119,25 +119,23 @@ onBeforeUnmount(() => {
           @keydown="record($event, id)"
           @keyup="record($event, id)"
         >
-          {{
-            recording === id ? 'Нажмите клавишу или кнопку…' : bindingLabel(bindings[id])
-          }}</button
+          {{ recording === id ? t('PressAKeyOrButton') : bindingLabel(bindings[id]) }}</button
         ><button v-if="recording === id" type="button" class="soft-button" @click="stopRecording">
-          Отмена</button
+          {{ t('Cancel') }}</button
         ><button
           type="button"
           class="icon-button hotkey-remove"
           :disabled="!bindings[id]"
-          :aria-label="'Убрать сочетание: ' + label"
-          title="Убрать сочетание"
+          :aria-label="t('RemoveShortcut') + ' ' + uiMessage(label)"
+          :title="t('WebRemoveShortcut')"
           @click="set(id)"
         >
           <AppIcon name="close" :size="18" />
         </button>
       </li>
     </ul>
-    <p v-if="hint || note" class="form-error" role="alert">{{ hint || note }}</p>
-    <SoftButton class="hotkey-reset" @click="reset">Вернуть стандартные</SoftButton>
+    <p v-if="hint || note" class="form-error" role="alert">{{ uiMessage(hint || note) }}</p>
+    <SoftButton class="hotkey-reset" @click="reset">{{ t('RestoreDefaults') }}</SoftButton>
   </section>
 </template>
 <style scoped>

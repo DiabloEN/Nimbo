@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { Member, Role } from './useWorkspace';
 export type Mention = {
   kind: 'member' | 'role' | 'everyone';
@@ -18,14 +19,14 @@ export type MentionNotice = {
 export function mentionChoices(members: Member[], roles: Role[], selfId: string): MentionChoice[] {
   const owner = members.find((m) => m.id === selfId)?.role === 'owner';
   return [
-    { kind: 'everyone', id: 'everyone', label: 'everyone', detail: 'Все участники' },
+    { kind: 'everyone', id: 'everyone', label: 'everyone', detail: t('AllMembers') },
     ...roles
       .filter(
         (r) =>
           r.id !== 'owner' &&
           (owner || (r.id !== 'admin' && !r.permissions.includes('manage_roles'))),
       )
-      .map((r) => ({ kind: 'role' as const, id: r.id, label: r.name, detail: 'Роль' })),
+      .map((r) => ({ kind: 'role' as const, id: r.id, label: r.name, detail: t('WebRole') })),
     ...members
       .filter((m) => !m.blocked && m.id !== selfId)
       .map((m) => ({
@@ -34,10 +35,10 @@ export function mentionChoices(members: Member[], roles: Role[], selfId: string)
         label: m.name,
         detail:
           m.role === 'owner'
-            ? roles.find((r) => r.id === 'owner')?.name || 'Владелец'
+            ? roles.find((r) => r.id === 'owner')?.name || t('Owner')
             : m.role === 'admin'
-              ? 'Администратор'
-              : 'Участник',
+              ? t('WebAdministrator')
+              : t('Member2'),
       })),
   ];
 }

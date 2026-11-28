@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, uiMessage } from '../i18n';
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { channelIcons } from '../composables/channelIcons';
 import AppIcon from './AppIcon.vue';
@@ -16,20 +17,20 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
   <div ref="root" class="channel-icon-picker" @keydown.esc.stop="open = false">
     <button
       type="button"
-      aria-label="Выбрать иконку канала"
+      :aria-label="t('ChooseChannelIcon')"
       :aria-expanded="open"
       :disabled="disabled"
       @click="open = !open"
     >
       <AppIcon :name="modelValue" :size="20" />
     </button>
-    <div v-if="open" class="channel-icon-options" role="group" aria-label="Иконки канала">
+    <div v-if="open" class="channel-icon-options" role="group" :aria-label="t('ChannelIcons')">
       <button
         v-for="icon in channelIcons"
         :key="icon.id"
         type="button"
-        :aria-label="icon.name"
-        :title="icon.name"
+        :aria-label="uiMessage(icon.name)"
+        :title="uiMessage(icon.name)"
         :aria-pressed="modelValue === icon.id"
         @click="
           emit('update:modelValue', icon.id);

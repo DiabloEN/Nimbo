@@ -1,4 +1,5 @@
-import { expect, it } from 'vitest';
+import { locale } from '../i18n';
+import { beforeEach, expect, it } from 'vitest';
 import {
   readBinding,
   readMouseBinding,
@@ -7,6 +8,9 @@ import {
   defaults,
   hotkeyInput,
 } from './useHotkeys';
+beforeEach(() => {
+  locale.value = 'ru';
+});
 const event = (code: string, ctrl = false, alt = false, shift = false, meta = false) => ({
   code,
   ctrlKey: ctrl,

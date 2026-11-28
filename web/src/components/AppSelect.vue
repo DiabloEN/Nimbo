@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import AppIcon from './AppIcon.vue';
 import { ref, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 const props = defineProps<{
@@ -99,7 +100,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
       @keydown="key"
       @blur="close"
     >
-      <span>{{ chosen?.label || 'Не выбрано' }}</span
+      <span>{{ chosen?.label || t('WebNothingSelected') }}</span
       ><AppIcon v-if="!hideArrow" name="chevronDown" :size="16" />
     </button>
     <div v-if="open" :id="`${id}-list`" class="select-options" role="listbox" :aria-label="label">

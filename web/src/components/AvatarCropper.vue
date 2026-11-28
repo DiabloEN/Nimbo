@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { ref, onMounted, onBeforeUnmount, computed } from 'vue';
 import { validAvatar } from '../composables/profileFile';
 const props = defineProps<{ file: File; square?: boolean }>();
@@ -93,15 +94,15 @@ onBeforeUnmount(() => {
     aria-labelledby="crop-title"
     @cancel.prevent="emit('cancel')"
   >
-    <h2 id="crop-title">Кадрирование аватара</h2>
-    <p class="field-help">Переместите изображение и выберите масштаб.</p>
+    <h2 id="crop-title">{{ t('CropAvatar') }}</h2>
+    <p class="field-help">{{ t('MoveTheImageAndAdjustTheZoom') }}</p>
     <div class="crop-preview" :class="{ square }">
       <canvas
         ref="canvas"
         width="280"
         height="280"
         tabindex="0"
-        aria-label="Область кадрирования. Перемещайте стрелками или перетаскиванием"
+        :aria-label="t('CropAreaUseTheArrowKeysOr')"
         @pointerdown="down"
         @pointermove="move"
         @pointerup="drag = undefined"
@@ -111,7 +112,7 @@ onBeforeUnmount(() => {
       />
     </div>
     <label class="crop-zoom"
-      >Масштаб <span>{{ Math.round(zoom * 100) }}%</span
+      >{{ t('Zoom') }} <span>{{ Math.round(zoom * 100) }}%</span
       ><input
         v-model.number="zoom"
         type="range"
@@ -121,10 +122,10 @@ onBeforeUnmount(() => {
         :disabled="!ready"
         @input="draw"
     /></label>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ uiMessage(error) }}</p>
     <div class="button-row">
-      <button class="primary" :disabled="!ready" @click="save">Применить</button
-      ><button @click="emit('cancel')">Отмена</button>
+      <button class="primary" :disabled="!ready" @click="save">{{ t('Apply') }}</button
+      ><button @click="emit('cancel')">{{ t('Cancel') }}</button>
     </div>
   </dialog>
 </template>

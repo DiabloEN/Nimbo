@@ -1,3 +1,4 @@
+import { uiMessage } from '../i18n';
 import { ref, watch, onMounted, onBeforeUnmount, type Ref } from 'vue';
 export const hotkeyActions = {
   mic: 'Микрофон',
@@ -99,15 +100,15 @@ export function bindingLabel(b?: Binding) {
         b.alt ? 'Alt' : '',
         b.shift ? 'Shift' : '',
         b.meta ? '⌘' : '',
-        keyLabels[b.code] ??
+        (!keyLabels[b.code] ? undefined : uiMessage(keyLabels[b.code])) ??
           b.code
-            .replace(/^Mouse/, 'Мышь ')
+            .replace(/^Mouse/, uiMessage('Мышь') + ' ')
             .replace(/^Numpad/, 'Num ')
             .replace(/^(Key|Digit)/, ''),
       ]
         .filter(Boolean)
         .join(' + ')
-    : 'Не назначено';
+    : uiMessage('Не назначено');
 }
 function valid(b: unknown): b is Binding {
   const v = b as Binding;

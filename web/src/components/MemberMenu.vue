@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, uiMessage } from '../i18n';
 import AppIcon from './AppIcon.vue';
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import type { Member } from '../composables/useWorkspace';
@@ -80,20 +81,20 @@ onBeforeUnmount(() => {
       class="member-menu"
       tabindex="-1"
       role="dialog"
-      :aria-label="'Участник: ' + person.name"
+      :aria-label="t('Member') + ' ' + person.name"
       :style="{ left: left + 'px', top: top + 'px' }"
       @keydown="key"
     >
       <strong>{{ person.name }}</strong
       ><label v-if="voice && showVolume !== false"
-        >Громкость голоса · {{ volume }}%<input
+        >{{ t('WebVoiceVolume') }} {{ volume }}%<input
           type="range"
           min="0"
           max="200"
           step="5"
           :value="volume"
           :style="{ '--range-fill': Math.max(0, Math.min(100, volume / 2)) + '%' }"
-          aria-label="Громкость голоса"
+          :aria-label="t('VoiceVolume')"
           @input="setVolume(Number(($event.target as HTMLInputElement).value))" /></label
       ><template v-if="canChat"
         ><button
@@ -101,18 +102,18 @@ onBeforeUnmount(() => {
           :disabled="busy"
           @click="run('unmute')"
         >
-          <AppIcon name="chat" :size="16" /><span>Разрешить писать</span></button
+          <AppIcon name="chat" :size="16" /><span>{{ t('AllowPosting') }}</span></button
         ><template v-else
           ><button :disabled="busy" :aria-expanded="chooseMute" @click="chooseMute = !chooseMute">
-            <AppIcon name="chat" :size="16" /><span>Запретить писать</span>
+            <AppIcon name="chat" :size="16" /><span>{{ t('RestrictPosting') }}</span>
           </button>
           <div v-if="chooseMute" class="mute-durations">
             <button
               v-for="option in [
-                { s: 900, n: '15 минут' },
-                { s: 3600, n: '1 час' },
-                { s: 86400, n: '24 часа' },
-                { s: 604800, n: '1 неделя' },
+                { s: 900, n: t('Value15Minutes') },
+                { s: 3600, n: t('Value1Hour') },
+                { s: 86400, n: t('Value24Hours') },
+                { s: 604800, n: t('Value1Week') },
               ]"
               :key="option.s"
               :disabled="busy"
@@ -125,20 +126,20 @@ onBeforeUnmount(() => {
       >
       <template v-if="canVoice">
         <button :disabled="busy" @click="run('mute_mic')">
-          <AppIcon name="mic-off" :size="16" /><span>Выключить микрофон</span>
+          <AppIcon name="mic-off" :size="16" /><span>{{ t('MuteMicrophone') }}</span>
         </button>
         <button :disabled="busy" @click="run('mute_camera')">
-          <AppIcon name="camera-off" :size="16" /><span>Выключить камеру</span>
+          <AppIcon name="camera-off" :size="16" /><span>{{ t('TurnOffCamera') }}</span>
         </button>
         <button :disabled="busy" @click="run('mute_screen')">
-          <AppIcon name="screen" :size="16" /><span>Остановить показ экрана</span>
+          <AppIcon name="screen" :size="16" /><span>{{ t('StopScreenSharing2') }}</span>
         </button>
         <button class="member-menu-danger" :disabled="busy" @click="run('kick')">
-          <AppIcon name="exit" :size="16" /><span>Отключить от голосовой</span>
+          <AppIcon name="exit" :size="16" /><span>{{ t('DisconnectFromVoice') }}</span>
         </button>
       </template>
-      <p v-if="!voice && !canChat" class="field-help">Нет доступных действий</p>
-      <p v-if="error" role="alert">{{ error }}</p>
+      <p v-if="!voice && !canChat" class="field-help">{{ t('NoActionsAvailable') }}</p>
+      <p v-if="error" role="alert">{{ uiMessage(error) }}</p>
     </section></Teleport
   >
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t, locale } from '../i18n';
 import AppSelect from './AppSelect.vue';
 import AvatarEditor from './AvatarEditor.vue';
 import RoleAssignment from './RoleAssignment.vue';
@@ -133,21 +134,22 @@ watch(memberPages, (total) => {
 const blockDuration = ref('0');
 function blockLabel(m: Member) {
   return m.blockedUntil
-    ? 'Заблокирован до ' +
-        new Date(m.blockedUntil).toLocaleString('ru', {
+    ? t('BlockedUntil') +
+        ' ' +
+        new Date(m.blockedUntil).toLocaleString(locale.value, {
           day: 'numeric',
           month: 'short',
           hour: '2-digit',
           minute: '2-digit',
         })
-    : 'Доступ заблокирован';
+    : t('AccessBlocked');
 }
 const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
 </script>
 <template>
   <section class="workspace-settings">
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <span class="sr-only" role="status">{{ note }}</span>
+    <p v-if="error" class="form-error" role="alert">{{ uiMessage(error) }}</p>
+    <span class="sr-only" role="status">{{ uiMessage(note) }}</span>
     <template v-if="view === 'channels'">
       <form v-if="can('manage_server')" class="space-name-form" @submit.prevent="saveServer">
         <div class="server-avatar-editor">
@@ -166,16 +168,20 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
           />
         </div>
         <label
-          ><span class="sr-only">Название сервера</span
+          ><span class="sr-only">{{ t('ServerName') }}</span
           ><input
-            placeholder="Название сервера"
+            :placeholder="t('ServerName')"
             v-model="title"
             required
             maxlength="60"
             @blur="saveServer" /></label
         ><label
-          ><span class="sr-only">Подпись</span
-          ><input placeholder="Подпись" v-model="description" maxlength="200" @blur="saveServer"
+          ><span class="sr-only">{{ t('Description') }}</span
+          ><input
+            :placeholder="t('Description')"
+            v-model="description"
+            maxlength="200"
+            @blur="saveServer"
         /></label>
       </form>
       <ChannelEditor
@@ -191,19 +197,20 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
       v-if="view === 'channels' && !can('manage_channels') && !can('manage_server')"
       class="info-fill"
     >
-      Каналами управляют владелец и назначенные им администраторы.
+      {{ t('ChannelsAreManagedByTheOwnerAnd') }}
     </p>
     <template v-if="view === 'workspace'">
       <div class="member-search">
-        <label class="sr-only" for="member-search">Поиск участников</label
+        <label class="sr-only" for="member-search">{{ t('SearchMembers') }}</label
         ><input
           id="member-search"
           v-model="memberQuery"
           type="search"
-          placeholder="Найти участника по имени"
+          :placeholder="t('FindAMemberByName')"
           autocomplete="off"
         /><span class="member-search-count" role="status"
-          >{{ memberQuery.trim() ? 'Найдено' : 'Всего' }}: {{ filteredMembers.length }}</span
+          >{{ memberQuery.trim() ? t('WebFound') : t('WebTotal') }}:
+          {{ filteredMembers.length }}</span
         >
       </div>
       <ul ref="memberList" class="managed-list member-results">
@@ -214,7 +221,7 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
             }}</template></span
           >
           <div>
-            <strong>{{ m.name }}{{ m.id === self?.id ? ' · вы' : '' }}</strong
+            <strong>{{ m.name }}{{ m.id === self?.id ? ' ' + t('You') : '' }}</strong
             ><small>{{ m.blocked ? blockLabel(m) : roleLabel(m, roles) }}</small>
           </div>
           <div v-if="editableMember(self, m)" class="member-actions">
@@ -233,27 +240,28 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
                 moderation = { member: m, action: m.blocked ? 'unblock' : 'block' };
               "
             >
-              {{ m.blocked ? 'Разблокировать' : 'Заблокировать' }}
+              {{ m.blocked ? t('Unblock') : t('Block') }}
             </button>
           </div>
           <div v-if="moderation?.member.id === m.id" class="member-moderation" role="alert">
             <h3>
-              {{ moderation.action === 'block' ? 'Заблокировать доступ' : 'Разблокировать' }}:
+              {{ moderation.action === 'block' ? t('WebBlockAccess') : t('Unblock') }}:
               {{ moderation.member.name }}?
             </h3>
             <label v-if="moderation.action === 'block'" class="block-duration"
-              >Срок блокировки<AppSelect
+              >{{ t('BlockDuration')
+              }}<AppSelect
                 :id="'block-duration-' + m.id"
-                label="Срок блокировки"
+                :label="t('BlockDuration')"
                 v-model="blockDuration"
                 :disabled="busy"
                 :options="[
-                  { value: '0', label: 'Навсегда' },
-                  { value: '900', label: '15 минут' },
-                  { value: '3600', label: '1 час' },
-                  { value: '86400', label: '1 день' },
-                  { value: '604800', label: '1 неделя' },
-                  { value: '2592000', label: '30 дней' },
+                  { value: '0', label: t('Forever') },
+                  { value: '900', label: t('Value15Minutes') },
+                  { value: '3600', label: t('Value1Hour') },
+                  { value: '86400', label: t('Value1Day') },
+                  { value: '604800', label: t('Value1Week') },
+                  { value: '2592000', label: t('Value30Days') },
                 ]"
             /></label>
             <div class="button-row">
@@ -270,9 +278,9 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
                   })
                 "
               >
-                Подтвердить</button
+                {{ t('Confirm') }}</button
               ><button class="text-button" :disabled="busy" @click="moderation = undefined">
-                Отмена
+                {{ t('Cancel') }}
               </button>
             </div>
           </div>
@@ -280,25 +288,19 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
       </ul>
 
       <p v-if="!filteredMembers.length" class="field-help member-empty">
-        {{
-          memberQuery.trim()
-            ? 'Никого не нашли. Попробуйте другое имя.'
-            : 'На сервере пока нет участников.'
-        }}
+        {{ memberQuery.trim() ? t('NoMatchesTryAnotherName') : t('NoMembersOnThisServerYet') }}
       </p>
-      <nav v-if="memberPages > 1" class="member-pagination" aria-label="Страницы участников">
+      <nav v-if="memberPages > 1" class="member-pagination" :aria-label="t('WebMemberPages')">
         <span
-          >{{ (memberPage - 1) * 20 + 1 }}–{{
-            Math.min(memberPage * 20, filteredMembers.length)
-          }}
-          из {{ filteredMembers.length }}</span
+          >{{ (memberPage - 1) * 20 + 1 }}–{{ Math.min(memberPage * 20, filteredMembers.length) }}
+          {{ t('Of') }} {{ filteredMembers.length }}</span
         ><button
           type="button"
           class="soft-button"
           :disabled="memberPage === 1"
           @click="memberPage--"
         >
-          Назад</button
+          {{ t('Back') }}</button
         ><span>{{ memberPage }} / {{ memberPages }}</span
         ><button
           type="button"
@@ -306,7 +308,7 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
           :disabled="memberPage === memberPages"
           @click="memberPage++"
         >
-          Далее
+          {{ t('Next') }}
         </button>
       </nav>
     </template>

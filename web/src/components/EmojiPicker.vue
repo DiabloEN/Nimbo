@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import AppIcon from './AppIcon.vue';
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 defineProps<{ label?: string; icon?: string }>();
@@ -7,10 +8,7 @@ const palette =
   '😀 😃 😄 😁 😆 😅 😂 🤣 🙂 😉 😊 😍 🥰 😘 😎 🤔 😮 😢 😭 😡 🤯 🥳 😴 🤝 👍 👎 👏 🙌 🙏 💪 👀 ❤️ 💔 🔥 ✨ 🎉 💯 ✅ ❌ 🚀 ☕ 🎮 🐈 🐕 🌈 🎵'.split(
     ' ',
   );
-const names =
-  'улыбка|радость|счастье|улыбка|смех|пот|слёзы смех|хохот|улыбка|подмигивание|смущение|любовь|любовь|поцелуй|круто|думаю|удивление|грусть|плач|злость|взрыв|праздник|сон|рукопожатие|нравится да|нет плохо|аплодисменты|ура|спасибо|сила|глаза|сердце любовь|разбитое сердце|огонь|искры|праздник|сто отлично|да готово|нет|ракета|кофе|игра|кот|собака|радуга|музыка'.split(
-    '|',
-  );
+const names = computed(() => t('SmileJoyHappySmileLaughSweatTears').split('|'));
 const open = ref(false),
   query = ref(''),
   trigger = ref<HTMLButtonElement>(),
@@ -20,7 +18,8 @@ const open = ref(false),
   top = ref(0);
 const filtered = computed(() =>
   palette.filter(
-    (e, i) => !query.value || names[i]?.includes(query.value.toLowerCase()) || e === query.value,
+    (e, i) =>
+      !query.value || names.value[i]?.includes(query.value.toLowerCase()) || e === query.value,
   ),
 );
 function close() {
@@ -76,8 +75,8 @@ onBeforeUnmount(close);
     ref="trigger"
     type="button"
     class="emoji-trigger"
-    :aria-label="label || 'Добавить эмодзи'"
-    :title="label || 'Добавить эмодзи'"
+    :aria-label="label || t('AddEmoji')"
+    :title="label || t('AddEmoji')"
     :aria-expanded="open"
     aria-haspopup="dialog"
     @click="toggle"
@@ -90,10 +89,15 @@ onBeforeUnmount(close);
       ref="panel"
       class="emoji-picker"
       role="dialog"
-      aria-label="Эмодзи"
+      :aria-label="t('WebEmoji')"
       :style="{ left: left + 'px', top: top + 'px' }"
     >
-      <input ref="search" v-model="query" placeholder="Найти эмодзи" aria-label="Найти эмодзи" />
+      <input
+        ref="search"
+        v-model="query"
+        :placeholder="t('FindEmoji')"
+        :aria-label="t('FindEmoji')"
+      />
       <div class="emoji-grid">
         <button
           v-for="emoji in filtered"
@@ -104,7 +108,7 @@ onBeforeUnmount(close);
           @click="choose(emoji)"
         >
           {{ emoji }}</button
-        ><span v-if="!filtered.length">Ничего не найдено</span>
+        ><span v-if="!filtered.length">{{ t('NoResults') }}</span>
       </div>
     </section></Teleport
   >

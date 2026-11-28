@@ -1,0 +1,2974 @@
+{
+  "YoutubePlayerTitle": [
+    "Видео YouTube",
+    "YouTube video"
+  ],
+  "NoData": [
+    "нет данных",
+    "No data"
+  ],
+  "ChangesSaved": [
+    "Изменение сохранено",
+    "Changes saved"
+  ],
+  "Play": [
+    "Воспроизвести ",
+    "Play "
+  ],
+  "Download": [
+    "Скачать ",
+    "Download "
+  ],
+  "PlaybackPosition": [
+    "Позиция воспроизведения: ",
+    "Playback position: "
+  ],
+  "PlaybackFailed": [
+    "Не удалось воспроизвести",
+    "Playback failed"
+  ],
+  "Pause": [
+    "Приостановить ",
+    "Pause "
+  ],
+  "TestMicrophone": [
+    "Проверить микрофон",
+    "Test microphone"
+  ],
+  "TestSound": [
+    "Проверить звук",
+    "Test sound"
+  ],
+  "MicrophoneLevel": [
+    "Уровень микрофона",
+    "Microphone level"
+  ],
+  "LeaveTheVoiceChannelToListenTo": [
+    "Для прослушивания своего микрофона выйдите из голосовой комнаты.",
+    "Leave the voice channel to listen to your microphone."
+  ],
+  "DeviceUnavailableCheckYourSelectedMicrophoneOr": [
+    "Устройство недоступно. Проверьте выбранный микрофон или динамики.",
+    "Device unavailable. Check your selected microphone or speakers."
+  ],
+  "StopSound": [
+    "Остановить звук",
+    "Stop sound"
+  ],
+  "StopTest": [
+    "Остановить проверку",
+    "Stop test"
+  ],
+  "YouCanHearYourMicrophoneTheTest": [
+    "Вы слышите себя. Проверка остановится через 10 секунд.",
+    "You can hear your microphone. The test stops after 10 seconds."
+  ],
+  "EditAvatar": [
+    "Изменить аватар",
+    "Edit avatar"
+  ],
+  "UploadAvatar": [
+    "Загрузить аватар",
+    "Upload avatar"
+  ],
+  "Edit": [
+    "Изменить",
+    "Edit"
+  ],
+  "Upload": [
+    "Загрузить",
+    "Upload"
+  ],
+  "CropAreaUseTheArrowKeysOr": [
+    "Область кадрирования. Перемещайте стрелками или перетаскиванием",
+    "Crop area. Use the arrow keys or drag to move"
+  ],
+  "MoveSection": [
+    "Переместить секцию ",
+    "Move section "
+  ],
+  "MoveChannel": [
+    "Переместить канал ",
+    "Move channel "
+  ],
+  "NewSectionName": [
+    "Название новой секции",
+    "New section name"
+  ],
+  "SectionName": [
+    "Название секции",
+    "Section name"
+  ],
+  "SectionType": [
+    "Тип секции",
+    "Section type"
+  ],
+  "Voice": [
+    "Голосовая",
+    "Voice"
+  ],
+  "Text": [
+    "Текстовая",
+    "Text"
+  ],
+  "Create": [
+    "Создать",
+    "Create"
+  ],
+  "SaveSectionName": [
+    "Сохранить название секции",
+    "Save section name"
+  ],
+  "CancelCreatingSection": [
+    "Отменить создание секции",
+    "Cancel creating section"
+  ],
+  "CancelRename": [
+    "Отменить переименование",
+    "Cancel rename"
+  ],
+  "WhoCanPost": [
+    "Кто может писать",
+    "Who can post"
+  ],
+  "AllMembers": [
+    "Все участники",
+    "All members"
+  ],
+  "TheOwnerCanAlwaysPost": [
+    "Владелец всегда может писать.",
+    "The owner can always post."
+  ],
+  "EveryoneCanPost": [
+    "Пишут все",
+    "Everyone can post"
+  ],
+  "OwnerOnly": [
+    "Только владелец",
+    "Owner only"
+  ],
+  "RolesThatCanPost1": [
+    "Пишут роли · %1",
+    "Roles that can post · %1"
+  ],
+  "ChooseChannelIcon": [
+    "Выбрать иконку канала",
+    "Choose channel icon"
+  ],
+  "Text2": [
+    "Текст",
+    "Text"
+  ],
+  "Voice2": [
+    "Голос",
+    "Voice"
+  ],
+  "Headphones": [
+    "Наушники",
+    "Headphones"
+  ],
+  "Microphone": [
+    "Микрофон",
+    "Microphone"
+  ],
+  "Chat": [
+    "Общение",
+    "Chat"
+  ],
+  "Music": [
+    "Музыка",
+    "Music"
+  ],
+  "Games": [
+    "Игры",
+    "Games"
+  ],
+  "Coffee": [
+    "Кофе",
+    "Coffee"
+  ],
+  "Home": [
+    "Дом",
+    "Home"
+  ],
+  "Group": [
+    "Компания",
+    "Group"
+  ],
+  "Star": [
+    "Звезда",
+    "Star"
+  ],
+  "Heart": [
+    "Сердце",
+    "Heart"
+  ],
+  "Book": [
+    "Книга",
+    "Book"
+  ],
+  "Code": [
+    "Код",
+    "Code"
+  ],
+  "Cinema": [
+    "Кино",
+    "Cinema"
+  ],
+  "Broadcast": [
+    "Эфир",
+    "Broadcast"
+  ],
+  "ChannelIcons": [
+    "Иконки канала",
+    "Channel icons"
+  ],
+  "NewChannelName": [
+    "Название нового канала",
+    "New channel name"
+  ],
+  "ChannelName": [
+    "Название канала ",
+    "Channel name "
+  ],
+  "ChannelSection": [
+    "Секция канала",
+    "Channel section"
+  ],
+  "EnterAChannelName": [
+    "Введите название канала.",
+    "Enter a channel name."
+  ],
+  "SaveChannel": [
+    "Сохранить канал",
+    "Save channel"
+  ],
+  "CancelChannelChanges": [
+    "Отменить изменения канала",
+    "Cancel channel changes"
+  ],
+  "EditSection": [
+    "Изменить секцию ",
+    "Edit section "
+  ],
+  "DeleteEmptySection": [
+    "Удалить пустую секцию ",
+    "Delete empty section "
+  ],
+  "Add": [
+    "Добавить",
+    "Add"
+  ],
+  "AddChannel": [
+    "Добавить канал: ",
+    "Add channel: "
+  ],
+  "PostByRole": [
+    "Запись по ролям",
+    "Post by role"
+  ],
+  "Edit2": [
+    "Изменить ",
+    "Edit "
+  ],
+  "Delete": [
+    "Удалить ",
+    "Delete "
+  ],
+  "AddSection": [
+    "Добавить секцию",
+    "Add section"
+  ],
+  "Delete2": [
+    "Удалить «",
+    "Delete “"
+  ],
+  "TheChannelAndItsHistoryWillBe": [
+    "Канал и его история будут удалены с сервера без возможности восстановления.",
+    "The channel and its history will be permanently deleted from the server."
+  ],
+  "DeleteChannel": [
+    "Удалить канал",
+    "Delete channel"
+  ],
+  "Cancel": [
+    "Отмена",
+    "Cancel"
+  ],
+  "DragOrUseTheUpAndDown": [
+    "Перетащите или используйте стрелки вверх/вниз",
+    "Drag or use the up and down arrows"
+  ],
+  "WindowsApp": [
+    "Приложение Windows · ",
+    "Windows app · "
+  ],
+  "CheckPending": [
+    "Проверка ещё не завершена.",
+    "Check pending."
+  ],
+  "TheUpdateComponentIsMissingFromThis": [
+    "Модуль обновлений отсутствует в этой сборке.",
+    "The update component is missing from this build."
+  ],
+  "CheckingForWindowsUpdates": [
+    "Проверяем обновления Windows…",
+    "Checking for Windows updates…"
+  ],
+  "TheWindowsUpdateChannelIsUnavailableHttp": [
+    "Канал обновлений Windows пока недоступен (HTTP 404).",
+    "The Windows update channel is unavailable (HTTP 404)."
+  ],
+  "CouldNotCheckForUpdatesTryAgain": [
+    "Не удалось проверить обновления. Можно повторить.",
+    "Could not check for updates. Try again."
+  ],
+  "InvalidWindowsUpdateInformation": [
+    "Некорректные данные обновления Windows.",
+    "Invalid Windows update information."
+  ],
+  "YouHaveTheLatestVersion": [
+    "Установлена актуальная версия.",
+    "You have the latest version."
+  ],
+  "VersionAvailable": [
+    "Доступна версия ",
+    "Version available: "
+  ],
+  "EndYourCallBeforeUpdating": [
+    "Завершите звонок перед обновлением.",
+    "End your call before updating."
+  ],
+  "CouldNotCreateTheUpdateDirectory": [
+    "Не удалось создать каталог обновления.",
+    "Could not create the update directory."
+  ],
+  "CouldNotCreateTheUpdateFile": [
+    "Не удалось создать файл обновления.",
+    "Could not create the update file."
+  ],
+  "DownloadingVersion": [
+    "Загружаем версию ",
+    "Downloading version "
+  ],
+  "UpdateDownloadProgress": [
+    "Скачано %1 из %2 МБ",
+    "Downloaded %1 of %2 MB"
+  ],
+  "UpdateVerifying": [
+    "Проверяем пакет…",
+    "Verifying package…"
+  ],
+  "UpdatePreparingRestart": [
+    "Готовим установку и перезапуск…",
+    "Preparing installation and restart…"
+  ],
+  "UpdateRetrying": [
+    "Соединение прервалось. Повторяем загрузку…",
+    "Connection interrupted. Retrying download…"
+  ],
+  "UpdateContinuesInBackground": [
+    "Можно выйти из настроек. После установки Nimbo перезапустится.",
+    "You can leave settings. Nimbo will restart after installation."
+  ],
+  "DownloadInterruptedTryAgain": [
+    "Загрузка прервана. Можно повторить.",
+    "Download interrupted. Try again."
+  ],
+  "TheReleaseChecksumDoesNotMatch": [
+    "Контрольная сумма релиза не совпала.",
+    "The release checksum does not match."
+  ],
+  "InstallationWillWaitUntilTheCallEnds": [
+    "Установка отложена до завершения звонка.",
+    "Installation will wait until the call ends."
+  ],
+  "CouldNotPrepareTheInstaller": [
+    "Не удалось подготовить установщик.",
+    "Could not prepare the installer."
+  ],
+  "CouldNotStartTheInstaller": [
+    "Не удалось запустить установщик.",
+    "Could not start the installer."
+  ],
+  "BlurredBackground": [
+    "Размытый фон",
+    "Blurred background"
+  ],
+  "NoEffects": [
+    "Без эффектов",
+    "No effects"
+  ],
+  "BlurStrength": [
+    "Сила размытия",
+    "Blur strength"
+  ],
+  "NoActiveInvitations": [
+    "Активных приглашений нет.",
+    "No active invitations."
+  ],
+  "CreateInvitation": [
+    "Создать приглашение",
+    "Create invitation"
+  ],
+  "Invitation": [
+    "Приглашение",
+    "Invitation"
+  ],
+  "InvitationType": [
+    "Тип приглашения",
+    "Invitation type"
+  ],
+  "Personal": [
+    "Персональное",
+    "Personal"
+  ],
+  "Value1Hour": [
+    "1 час",
+    "1 hour"
+  ],
+  "Value1Day": [
+    "1 день",
+    "1 day"
+  ],
+  "Value1Week": [
+    "1 неделя",
+    "1 week"
+  ],
+  "Value30Days": [
+    "30 дней",
+    "30 days"
+  ],
+  "NoExpiry": [
+    "Бессрочное",
+    "No expiry"
+  ],
+  "LabelOptional": [
+    "Подпись (необязательно)",
+    "Label (optional)"
+  ],
+  "ForExampleForTheTeam": [
+    "Например, для команды",
+    "For example, for the team"
+  ],
+  "InvitationToNimboNjoinLink": [
+    "Приглашение в Nimbo\nСсылка для входа: ",
+    "Invitation to Nimbo\nJoin link: "
+  ],
+  "NserverAddress": [
+    "\nАдрес сервера: ",
+    "\nServer address: "
+  ],
+  "NinvitationCode": [
+    "\nКод приглашения: ",
+    "\nInvitation code: "
+  ],
+  "Reusable": [
+    "Многоразовое",
+    "Reusable"
+  ],
+  "JustCreated": [
+    "Только что создано",
+    "Just created"
+  ],
+  "Revoke": [
+    "Отозвать",
+    "Revoke"
+  ],
+  "RevokeInvitation": [
+    "Отозвать приглашение ",
+    "Revoke invitation "
+  ],
+  "DMmmYyyyHhMm": [
+    "d MMM yyyy 'г'., HH:mm",
+    "d MMM yyyy, HH:mm"
+  ],
+  "Created": [
+    "Создано ",
+    "Created "
+  ],
+  "UpTo": [
+    "До ",
+    "Up to "
+  ],
+  "Until": [
+    "До ",
+    "Until "
+  ],
+  "UntilFirstSignIn": [
+    "До первого входа",
+    "Until first sign-in"
+  ],
+  "NoExpiry2": [
+    "Без срока",
+    "No expiry"
+  ],
+  "InvitationText": [
+    "Текст приглашения",
+    "Invitation text"
+  ],
+  "Copied": [
+    "Скопировано",
+    "Copied"
+  ],
+  "CopyInvitation": [
+    "Скопировать приглашение",
+    "Copy invitation"
+  ],
+  "InvitationLink": [
+    "Ссылка приглашения",
+    "Invitation link"
+  ],
+  "CodeOrInvitationLink": [
+    "Код или ссылка приглашения",
+    "Invitation code or link"
+  ],
+  "AddressOrInvitationLink": [
+    "Адрес или ссылка приглашения",
+    "Address or invitation link"
+  ],
+  "ServerLinkTarget": [
+    "Сервер: %1",
+    "Server: %1"
+  ],
+  "ServerLink": [
+    "Ссылка на сервер",
+    "Server link"
+  ],
+  "CopyServerLink": [
+    "Скопировать ссылку на сервер",
+    "Copy server link"
+  ],
+  "ManualServerLink": [
+    "Ссылка на сервер для копирования",
+    "Server link to copy"
+  ],
+  "NimboInvitePreview": [
+    "Приглашение в Nimbo.",
+    "Nimbo invitation."
+  ],
+  "NimboServerPreview": [
+    "Сервер Nimbo.",
+    "Nimbo server."
+  ],
+  "Camera": [
+    "Камера",
+    "Camera"
+  ],
+  "ScreenSharing": [
+    "Показ экрана",
+    "Screen sharing"
+  ],
+  "MembersPanel": [
+    "Панель участников",
+    "Members panel"
+  ],
+  "BackgroundBlur": [
+    "Размытие фона",
+    "Background blur"
+  ],
+  "SoundSettings": [
+    "Настройки звука",
+    "Sound settings"
+  ],
+  "Unassigned": [
+    "Не назначено",
+    "Unassigned"
+  ],
+  "Space": [
+    "Пробел",
+    "Space"
+  ],
+  "LeftCtrl": [
+    "Левый Ctrl",
+    "Left Ctrl"
+  ],
+  "RightCtrl": [
+    "Правый Ctrl",
+    "Right Ctrl"
+  ],
+  "LeftAlt": [
+    "Левый Alt",
+    "Left Alt"
+  ],
+  "RightAlt": [
+    "Правый Alt",
+    "Right Alt"
+  ],
+  "LeftShift": [
+    "Левый Shift",
+    "Left Shift"
+  ],
+  "RightShift": [
+    "Правый Shift",
+    "Right Shift"
+  ],
+  "Left": [
+    "Левый ⌘",
+    "Left ⌘"
+  ],
+  "Right": [
+    "Правый ⌘",
+    "Right ⌘"
+  ],
+  "Mouse": [
+    "Мышь ",
+    "Mouse "
+  ],
+  "PlayYoutubeVideo": [
+    "Воспроизвести видео YouTube",
+    "Play YouTube video"
+  ],
+  "PlayVideo": [
+    "Воспроизвести видео: ",
+    "Play video: "
+  ],
+  "YoutubeVideo": [
+    "Видео YouTube",
+    "YouTube video"
+  ],
+  "OpenInBrowser": [
+    "Открыть в браузере",
+    "Open in browser"
+  ],
+  "SearchMembers": [
+    "Поиск участников",
+    "Search members"
+  ],
+  "FindAMemberByName": [
+    "Найти участника по имени",
+    "Find a member by name"
+  ],
+  "Back": [
+    "Назад",
+    "Back"
+  ],
+  "Next": [
+    "Далее",
+    "Next"
+  ],
+  "Total": [
+    "Всего: ",
+    "Total: "
+  ],
+  "Found": [
+    "Найдено: ",
+    "Found: "
+  ],
+  "Value12Of3": [
+    "%1–%2 из %3",
+    "%1–%2 of %3"
+  ],
+  "NoMembersOnThisServerYet": [
+    "На сервере пока нет участников.",
+    "No members on this server yet."
+  ],
+  "NoMatchesTryAnotherName": [
+    "Никого не нашли. Попробуйте другое имя.",
+    "No matches. Try another name."
+  ],
+  "You": [
+    " · вы",
+    " · you"
+  ],
+  "BlockedUntil": [
+    "Заблокирован до ",
+    "Blocked until "
+  ],
+  "AccessBlocked": [
+    "Доступ заблокирован",
+    "Access blocked"
+  ],
+  "Roles": [
+    "Роли",
+    "Roles"
+  ],
+  "Roles2": [
+    "Роли: ",
+    "Roles: "
+  ],
+  "Unblock": [
+    "Разблокировать",
+    "Unblock"
+  ],
+  "Block": [
+    "Заблокировать",
+    "Block"
+  ],
+  "Unblock2": [
+    "Разблокировать: ",
+    "Unblock: "
+  ],
+  "BlockAccess": [
+    "Заблокировать доступ: ",
+    "Block access: "
+  ],
+  "BlockDuration": [
+    "Срок блокировки",
+    "Block duration"
+  ],
+  "Forever": [
+    "Навсегда",
+    "Forever"
+  ],
+  "Value15Minutes": [
+    "15 минут",
+    "15 minutes"
+  ],
+  "Confirm": [
+    "Подтвердить",
+    "Confirm"
+  ],
+  "NoAdditionalRoles": [
+    "Нет дополнительных ролей",
+    "No additional roles"
+  ],
+  "Message": [
+    "Сообщение",
+    "Message"
+  ],
+  "HoldToShowPassword": [
+    "Удерживайте, чтобы показать пароль",
+    "Hold to show password"
+  ],
+  "ServerNameDescriptionAndAvatar": [
+    "Название, подпись и аватар сервера",
+    "Server name, description and avatar"
+  ],
+  "CreateAndEditChannels": [
+    "Создание и изменение каналов",
+    "Create and edit channels"
+  ],
+  "DeleteMessagesAndTemporarilyRestrictPosting": [
+    "Удаление сообщений и временный запрет писать",
+    "Delete messages and temporarily restrict posting"
+  ],
+  "DisableMediaAndDisconnectMembersFromVoice": [
+    "Выключение медиа и отключение от голосовых комнат",
+    "Disable media and disconnect members from voice channels"
+  ],
+  "BlockAccessToTheServer": [
+    "Блокировка доступа к серверу",
+    "Block access to the server"
+  ],
+  "CreateAndAssignRoles": [
+    "Создание и назначение ролей",
+    "Create and assign roles"
+  ],
+  "TheOwnerHasAllPermissionsOnlyThe": [
+    "Все права владельца закреплены. Можно изменить только название.",
+    "The owner has all permissions. Only the name can be changed."
+  ],
+  "NoAdditionalPermissions": [
+    "Без дополнительных разрешений",
+    "No additional permissions"
+  ],
+  "RoleName": [
+    "Название роли",
+    "Role name"
+  ],
+  "Save": [
+    "Сохранить",
+    "Save"
+  ],
+  "EnterARoleName": [
+    "Введите название роли.",
+    "Enter a role name."
+  ],
+  "MembersCanHaveSeveralRolesTheirPermissions": [
+    "Участнику можно выдать несколько ролей. Их разрешения складываются.",
+    "Members can have several roles. Their permissions are combined."
+  ],
+  "EditRole": [
+    "Изменить роль ",
+    "Edit role "
+  ],
+  "Delete3": [
+    "Удалить",
+    "Delete"
+  ],
+  "DeleteRole": [
+    "Удалить роль ",
+    "Delete role "
+  ],
+  "DeleteRole2": [
+    "Удалить роль «",
+    "Delete role “"
+  ],
+  "ThisRoleWillBeRemovedFromAll": [
+    "Она будет снята со всех участников (%1). Остальные роли сохранятся.",
+    "This role will be removed from all assigned members (%1). Other roles will be kept."
+  ],
+  "DeleteRole3": [
+    "Удалить роль",
+    "Delete role"
+  ],
+  "CreateRole": [
+    "Создать роль",
+    "Create role"
+  ],
+  "MyServers": [
+    "Мои серверы · ",
+    "My servers · "
+  ],
+  "Updates": [
+    "Обновление",
+    "Updates"
+  ],
+  "ServerVersionChecking": [
+    "Версия сервера · проверяем…",
+    "Server version · checking…"
+  ],
+  "CheckForUpdates": [
+    "Проверить обновления",
+    "Check for updates"
+  ],
+  "Update": [
+    "Обновить",
+    "Update"
+  ],
+  "RollBack": [
+    "Откатиться",
+    "Roll back"
+  ],
+  "UpdatesFromThisPanelHaveNotBeen": [
+    "Обновление из панели пока не настроено на этом сервере.",
+    "Updates from this panel have not been configured on this server."
+  ],
+  "CheckingGithubReleases": [
+    "Проверяем релизы GitHub…",
+    "Checking GitHub releases…"
+  ],
+  "NoUpdatesAvailable": [
+    "Доступных обновлений нет.",
+    "No updates available."
+  ],
+  "AnUpdateIsAvailable": [
+    "Доступно обновление.",
+    "An update is available."
+  ],
+  "UpdateQueued": [
+    "Обновление в очереди.",
+    "Update queued."
+  ],
+  "WaitingForInstallation": [
+    "Ожидаем установки обновления.",
+    "Waiting for installation."
+  ],
+  "InstallingUpdate": [
+    "Устанавливаем обновление…",
+    "Installing update…"
+  ],
+  "PreviousVersionRestored": [
+    "Восстановлена предыдущая версия.",
+    "Previous version restored."
+  ],
+  "CouldNotCompleteTheOperation": [
+    "Не удалось завершить операцию.",
+    "Could not complete the operation."
+  ],
+  "ServerVersion": [
+    "Версия сервера · ",
+    "Server version · "
+  ],
+  "Checked": [
+    " · Проверено ",
+    " · Checked "
+  ],
+  "RollBackTo": [
+    "Откатиться на ",
+    "Roll back to "
+  ],
+  "ServerStorage": [
+    "Хранилище сервера",
+    "Server storage"
+  ],
+  "SpaceUsed": [
+    "Занятое место",
+    "Space used"
+  ],
+  "Messages": [
+    "Сообщения",
+    "Messages"
+  ],
+  "Photos": [
+    "Фото",
+    "Photos"
+  ],
+  "Video": [
+    "Видео",
+    "Video"
+  ],
+  "Audio": [
+    "Аудио",
+    "Audio"
+  ],
+  "Files": [
+    "Файлы",
+    "Files"
+  ],
+  "ProfilesAndSettings": [
+    "Профили и настройки",
+    "Profiles and settings"
+  ],
+  "StorageLimit": [
+    "Лимит хранения",
+    "Storage limit"
+  ],
+  "MaximumChatUploadSize": [
+    "Макс. размер файла для загрузки в чат",
+    "Maximum chat upload size"
+  ],
+  "UpdateLimits": [
+    "Обновить лимиты",
+    "Update limits"
+  ],
+  "OnceTheLimitsAreUpdatedAttachmentsWill": [
+    "После обновления лимитов вложения станут доступны во всех текстовых каналах с правом отправки.",
+    "Once the limits are updated, attachments will be available in all text channels where posting is allowed."
+  ],
+  "WhenStorageReaches90OfTheLimit": [
+    "При заполнении 90% лимита удаляются самые старые сообщения в чатах. Удаление необратимо. Если уменьшить лимит хранения и нажать «Обновить», лишняя история удалится сразу. Профили, аватары и каналы сохраняются.",
+    "When storage reaches 90% of the limit, the oldest chat messages are permanently deleted. Lowering the limit and selecting Update immediately removes excess history. Profiles, avatars and channels are kept."
+  ],
+  "Gb": [
+    " ГБ",
+    " GB"
+  ],
+  "Mb": [
+    " МБ",
+    " MB"
+  ],
+  "Within80OfTheLimit": [
+    ", в пределах 80% лимита.",
+    ", within 80% of the limit."
+  ],
+  "B": [
+    "Б",
+    "B"
+  ],
+  "Kb": [
+    "КБ",
+    "KB"
+  ],
+  "Mb2": [
+    "МБ",
+    "MB"
+  ],
+  "Gb2": [
+    "ГБ",
+    "GB"
+  ],
+  "Of": [
+    "из ",
+    "of "
+  ],
+  "Messages2": [
+    "Сообщений: ",
+    "Messages: "
+  ],
+  "DiskUsageUnavailable": [
+    "Показатели диска недоступны.",
+    "Disk usage unavailable."
+  ],
+  "FreeSpaceOnTheStorageVolume1": [
+    "Свободно на разделе хранилища: %1 из %2",
+    "Free space on the storage volume: %1 of %2"
+  ],
+  "Maximum": [
+    "Максимум — ",
+    "Maximum — "
+  ],
+  "Gb3": [
+    " ГБ.",
+    " GB."
+  ],
+  "CheckTheStorageLimit": [
+    "Проверьте лимит хранения.",
+    "Check the storage limit."
+  ],
+  "CheckTheMaximumFileSize": [
+    "Проверьте максимальный размер файла.",
+    "Check the maximum file size."
+  ],
+  "LimitsUpdated": [
+    "Лимиты обновлены.",
+    "Limits updated."
+  ],
+  "StreamViewer": [
+    "Просмотр трансляции",
+    "Stream viewer"
+  ],
+  "ExpandStream": [
+    "Развернуть трансляцию",
+    "Expand stream"
+  ],
+  "CloseStreamViewer": [
+    "Закрыть просмотр трансляции",
+    "Close stream viewer"
+  ],
+  "StreamAudio": [
+    "Звук трансляции",
+    "Stream audio"
+  ],
+  "ShareWindowAudio": [
+    "Передавать звук выбранного приложения",
+    "Share audio from the selected app"
+  ],
+  "WindowAudioUnavailable": [
+    "Не удалось передать звук выбранного приложения. Проверьте, что окно открыто и в Windows доступен аудиовыход. Нужна сборка Windows 20348 или новее.",
+    "Could not share this app's audio. Check that its window is open and Windows has an audio output. Windows build 20348 or later is required."
+  ],
+  "OwnWindowAudioUnavailable": [
+    "Звук самого Nimbo исключён из демонстрации, чтобы собеседники не слышали эхо.",
+    "Nimbo's own audio is excluded to prevent echo."
+  ],
+  "Resize": [
+    "Изменить размер",
+    "Resize"
+  ],
+  "Screen": [
+    " · экран",
+    " · screen"
+  ],
+  "TurnOffSharedAudio": [
+    "Выключить звук демонстрации",
+    "Turn off shared audio"
+  ],
+  "ShareSystemAudio": [
+    "Передавать звук демонстрации",
+    "Share system audio"
+  ],
+  "MuteStreamForMe": [
+    "Заглушить трансляцию у себя",
+    "Mute stream for me"
+  ],
+  "UnmuteStreamForMe": [
+    "Включить звук трансляции у себя",
+    "Unmute stream for me"
+  ],
+  "AudioWasNotEnabledWhenTheScreen": [
+    "Звук не разрешён при выборе экрана",
+    "Audio was not enabled when the screen was selected"
+  ],
+  "MinimizeStream": [
+    "Свернуть трансляцию",
+    "Minimize stream"
+  ],
+  "Expand": [
+    "Развернуть",
+    "Expand"
+  ],
+  "SwitchToMiniPlayer": [
+    "Свернуть в мини-плеер",
+    "Switch to mini player"
+  ],
+  "Play2": [
+    "Воспроизвести",
+    "Play"
+  ],
+  "VideoPosition": [
+    "Позиция видео",
+    "Video position"
+  ],
+  "Mute": [
+    "Выключить звук",
+    "Mute"
+  ],
+  "Volume": [
+    "Громкость",
+    "Volume"
+  ],
+  "DownloadVideo": [
+    "Скачать видео",
+    "Download video"
+  ],
+  "ExpandVideo": [
+    "Открыть видео крупно",
+    "Expand video"
+  ],
+  "Unmute": [
+    "Включить звук",
+    "Unmute"
+  ],
+  "LoadingVideo": [
+    "Загружаем видео…",
+    "Loading video…"
+  ],
+  "Pause2": [
+    "Пауза",
+    "Pause"
+  ],
+  "CouldNotOpenThePreviewYouCan": [
+    "Не удалось открыть предпросмотр. Файл можно скачать.",
+    "Could not open the preview. You can download the file."
+  ],
+  "Screen2": [
+    "Экран · ",
+    "Screen · "
+  ],
+  "RemoveAvatar": [
+    "Убрать аватар",
+    "Remove avatar"
+  ],
+  "ServerName": [
+    "Название сервера",
+    "Server name"
+  ],
+  "Description": [
+    "Подпись",
+    "Description"
+  ],
+  "EnterAServerName": [
+    "Введите название сервера.",
+    "Enter a server name."
+  ],
+  "FilesInTextChannels": [
+    "Файлы в текстовых каналах",
+    "Files in text channels"
+  ],
+  "TextChannel": [
+    "Текстовый канал",
+    "Text channel"
+  ],
+  "AllowFilesUpTo20Mb": [
+    "Разрешить файлы до 20 МБ",
+    "Allow files up to 20 MB"
+  ],
+  "Saving": [
+    "Сохраняем…",
+    "Saving…"
+  ],
+  "SignInToTheServerAgain": [
+    "Войдите на сервер заново.",
+    "Sign in to the server again."
+  ],
+  "TheServerReturnedHttpError1": [
+    "Сервер вернул ошибку HTTP %1.",
+    "The server returned HTTP error %1."
+  ],
+  "TheServerDidNotRespondInTime": [
+    "Истекло время ожидания ответа сервера.",
+    "The server did not respond in time."
+  ],
+  "CouldNotEstablishASecureConnectionTo": [
+    "Не удалось установить защищённое соединение с сервером.",
+    "Could not establish a secure connection to the server."
+  ],
+  "TheServerReturnedAnUnexpectedResponseFormat": [
+    "Сервер прислал ответ в неожиданном формате.",
+    "The server returned an unexpected response format."
+  ],
+  "NoResponseReceivedCheckTheAddressAnd": [
+    "Не удалось получить ответ. Проверьте адрес и соединение.",
+    "No response received. Check the address and connection."
+  ],
+  "FileUnavailable": [
+    "Файл недоступен.",
+    "File unavailable."
+  ],
+  "DownloadCanceled": [
+    "Загрузка отменена.",
+    "Download canceled."
+  ],
+  "CouldNotOpenTheAttachment": [
+    "Не удалось открыть вложение.",
+    "Could not open the attachment."
+  ],
+  "CouldNotOpenTheDestinationFile": [
+    "Не удалось открыть файл для сохранения.",
+    "Could not open the destination file."
+  ],
+  "CouldNotDownloadTheFile": [
+    "Не удалось скачать файл.",
+    "Could not download the file."
+  ],
+  "CouldNotOpenTheDownloadsFolder": [
+    "Не удалось открыть папку «Загрузки».",
+    "Could not open the Downloads folder."
+  ],
+  "CouldNotCreateAFileInDownloads": [
+    "Не удалось создать файл в папке «Загрузки».",
+    "Could not create a file in Downloads."
+  ],
+  "SavedToDownloads": [
+    "Сохранено в «Загрузки» — ",
+    "Saved to Downloads — "
+  ],
+  "CouldNotSaveTheVideoToDownloads": [
+    "Не удалось сохранить видео в папку «Загрузки».",
+    "Could not save the video to Downloads."
+  ],
+  "DownloadAttachment": [
+    "Скачать вложение",
+    "Download attachment"
+  ],
+  "FileSaved": [
+    "Файл сохранён.",
+    "File saved."
+  ],
+  "Open": [
+    "Открыть ",
+    "Open "
+  ],
+  "Download2": [
+    "Скачать",
+    "Download"
+  ],
+  "CloseViewer": [
+    "Закрыть просмотр",
+    "Close viewer"
+  ],
+  "PreviousAttachment": [
+    "Предыдущее вложение",
+    "Previous attachment"
+  ],
+  "NextAttachment": [
+    "Следующее вложение",
+    "Next attachment"
+  ],
+  "DownloadFile": [
+    "Скачать файл",
+    "Download file"
+  ],
+  "Loading": [
+    "Загружаем…",
+    "Loading…"
+  ],
+  "CouldNotOpenTheImage": [
+    "Не удалось открыть изображение.",
+    "Could not open the image."
+  ],
+  "YoutubeVideoIsPlaying": [
+    "Видео YouTube воспроизводится",
+    "YouTube video is playing"
+  ],
+  "ThisShortcutIsAlreadyAssigned": [
+    "Это сочетание уже назначено: ",
+    "This shortcut is already assigned: "
+  ],
+  "ShortcutsAreSavedInYourProfileThey": [
+    "Сочетания сохраняются в вашем профиле. Когда вы вводите текст в Nimbo, горячие клавиши приостановлены. Сочетания с модификаторами, зарегистрированные Windows, работают и в других приложениях.",
+    "Shortcuts are saved in your profile. They are suspended while you type in Nimbo. Shortcuts with modifiers registered with Windows also work in other apps."
+  ],
+  "Shortcut": [
+    "Сочетание: ",
+    "Shortcut: "
+  ],
+  "RemoveShortcut": [
+    "Убрать сочетание: ",
+    "Remove shortcut: "
+  ],
+  "PressAKeyOrButton": [
+    "Нажмите клавишу или кнопку…",
+    "Press a key or button…"
+  ],
+  "RestoreDefaults": [
+    "Вернуть стандартные",
+    "Restore defaults"
+  ],
+  "ConfirmDeletion": [
+    "Подтвердить удаление",
+    "Confirm deletion"
+  ],
+  "CancelDeletion": [
+    "Отменить удаление",
+    "Cancel deletion"
+  ],
+  "CancelReply": [
+    "Отменить ответ",
+    "Cancel reply"
+  ],
+  "Reply": [
+    "Ответ: ",
+    "Reply: "
+  ],
+  "MessageDeleted": [
+    "Сообщение удалено",
+    "Message deleted"
+  ],
+  "EditMessage": [
+    "Редактировать сообщение",
+    "Edit message"
+  ],
+  "CtrlEnterToSave": [
+    "Ctrl + Enter — сохранить",
+    "Ctrl + Enter to save"
+  ],
+  "YouCanAttachUpTo10Files": [
+    "Можно прикрепить до 10 файлов к сообщению.",
+    "You can attach up to 10 files per message."
+  ],
+  "SelectNonEmptyFiles": [
+    "Выберите непустые файлы.",
+    "Select non-empty files."
+  ],
+  "MaximumFileSize1Mb": [
+    "Максимальный размер файла — %1 МБ.",
+    "Maximum file size: %1 MB."
+  ],
+  "TotalAttachmentSizeUpTo1Mb": [
+    "Общий размер вложений — до %1 МБ.",
+    "Total attachment size: up to %1 MB."
+  ],
+  "B2": [
+    " Б",
+    " B"
+  ],
+  "Kb3": [
+    " КБ",
+    " KB"
+  ],
+  "CouldNotCheckFilePermissionsTryAttaching": [
+    "Не удалось проверить доступ к файлам. Попробуйте прикрепить файл ещё раз.",
+    "Could not check file permissions. Try attaching the file again."
+  ],
+  "FilesAreDisabledInThisChannelThe": [
+    "Файлы в этом канале выключены. Владелец может включить их в настройках каналов.",
+    "Files are disabled in this channel. The owner can enable them in channel settings."
+  ],
+  "Remove": [
+    "Убрать ",
+    "Remove "
+  ],
+  "Uploading1": [
+    "Загрузка · %1%",
+    "Uploading · %1%"
+  ],
+  "OnlyVisibleToYou": [
+    "Видно только вам",
+    "Only visible to you"
+  ],
+  "NotSent": [
+    "Не отправлено",
+    "Not sent"
+  ],
+  "Retry": [
+    "Повторить",
+    "Retry"
+  ],
+  "Remove2": [
+    "Убрать",
+    "Remove"
+  ],
+  "UnreadMessages": [
+    "Есть непрочитанные сообщения",
+    "Unread messages"
+  ],
+  "UnreadMentionsOrReplies": [
+    "Есть непрочитанные упоминания или ответы",
+    "Unread mentions or replies"
+  ],
+  "Profile": [
+    "Профиль",
+    "Profile"
+  ],
+  "MyServers2": [
+    "Мои серверы",
+    "My servers"
+  ],
+  "OpenServer": [
+    "Открыть сервер ",
+    "Open server "
+  ],
+  "Owner": [
+    "Владелец",
+    "Owner"
+  ],
+  "YouOwnThisServer": [
+    "Вы владелец",
+    "You own this server"
+  ],
+  "OwnerAtLastSignIn": [
+    "Владелец при последнем входе",
+    "Owner at last sign-in"
+  ],
+  "Unpin": [
+    "Открепить ",
+    "Unpin "
+  ],
+  "Pin": [
+    "Закрепить ",
+    "Pin "
+  ],
+  "Leave": [
+    "Покинуть",
+    "Leave"
+  ],
+  "NameInYourList": [
+    "Название в вашем списке",
+    "Name in your list"
+  ],
+  "Address": [
+    "Адрес",
+    "Address"
+  ],
+  "TransferOwnershipToAnotherMemberFirst": [
+    "Сначала передайте владение сервером другому участнику.",
+    "Transfer ownership to another member first."
+  ],
+  "LeaveThisServerYourProfileAndAvatar": [
+    "Покинуть сервер? Ваш профиль и аватар на нём удалятся. Отправленные сообщения останутся в чатах.",
+    "Leave this server? Your profile and avatar will be removed from this server. Messages you sent will remain in chat."
+  ],
+  "OpenThisServerToLeaveItAnd": [
+    "Откройте этот сервер, чтобы покинуть его и удалить себя из участников.",
+    "Open this server to leave it and remove your membership."
+  ],
+  "LeaveServer": [
+    "Покинуть сервер",
+    "Leave server"
+  ],
+  "OpenServer2": [
+    "Открыть сервер",
+    "Open server"
+  ],
+  "AddServer": [
+    "Добавить сервер",
+    "Add server"
+  ],
+  "NewServer": [
+    "Новый сервер",
+    "New server"
+  ],
+  "InvitationCode": [
+    "Код приглашения",
+    "Invitation code"
+  ],
+  "EnterTheAddressAndInvitationCode": [
+    "Введите адрес и код приглашения.",
+    "Enter the address and invitation code."
+  ],
+  "YouCanSaveUpTo64Servers": [
+    "Можно сохранить до 64 серверов.",
+    "You can save up to 64 servers."
+  ],
+  "ThisServerIsAlreadyInTheList": [
+    "Этот сервер уже есть в списке.",
+    "This server is already in the list."
+  ],
+  "TheServerReturnedAnInvalidResponse": [
+    "Сервер вернул некорректный ответ.",
+    "The server returned an invalid response."
+  ],
+  "DeleteAvatar": [
+    "Удалить аватар",
+    "Delete avatar"
+  ],
+  "ProfileName": [
+    "Имя профиля",
+    "Profile name"
+  ],
+  "NameOnThisServer": [
+    "Имя на этом сервере",
+    "Name on this server"
+  ],
+  "SaveProfile": [
+    "Сохранить профиль",
+    "Save profile"
+  ],
+  "ProfileSaved": [
+    "Профиль сохранён.",
+    "Profile saved."
+  ],
+  "Profiles": [
+    "Профили",
+    "Profiles"
+  ],
+  "ImportANimboProfileOrDownloadYour": [
+    "Загрузите профиль .nimbo или скачайте текущий с именем, аватаром, горячими клавишами и списком серверов. Файл защищён паролем.",
+    "Import a .nimbo profile or download your current name, avatar, shortcuts and server list. The file is password-protected."
+  ],
+  "YourProfileIsStoredLocallyYouCan": [
+    "Это ваш локальный профиль, облачного аккаунта нет. Файл .nimbo позволяет перенести его на другое устройство и войти на совместимые серверы Nimbo. Храните резервную копию и пароль к ней: если удалить данные браузера без копии файла, список серверов и сохранённые доступы не восстановить.",
+    "Your profile is stored locally. You can use a .nimbo file to move it to another device and sign in to compatible Nimbo servers. Keep a backup and its password. If you clear local data without a backup, your server list and saved access cannot be recovered."
+  ],
+  "DownloadProfile": [
+    "Скачать профиль",
+    "Download profile"
+  ],
+  "ImportProfile": [
+    "Загрузить профиль",
+    "Import profile"
+  ],
+  "FilePassword": [
+    "Пароль файла",
+    "File password"
+  ],
+  "RepeatPassword": [
+    "Повторите пароль",
+    "Repeat password"
+  ],
+  "AtLeast6CharactersThePasswordStays": [
+    "От 6 символов. Пароль не отправляется на сервер; восстановить его нельзя.",
+    "At least 6 characters. The password stays on this device and cannot be recovered."
+  ],
+  "DownloadNimbo": [
+    "Скачать .nimbo",
+    "Download .nimbo"
+  ],
+  "PasswordsDoNotMatch": [
+    "Пароли не совпадают.",
+    "Passwords do not match."
+  ],
+  "PasswordForTheImportedFile": [
+    "Пароль загружаемого файла",
+    "Password for the imported file"
+  ],
+  "TheFileIsTooLargeOrUnavailable": [
+    "Файл слишком большой или недоступен.",
+    "The file is too large or unavailable."
+  ],
+  "InvalidEncryptedFile": [
+    "Некорректный зашифрованный файл.",
+    "Invalid encrypted file."
+  ],
+  "CouldNotOpenTheProfileCheckThe": [
+    "Не удалось открыть профиль. Проверьте файл.",
+    "Could not open the profile. Check the file."
+  ],
+  "CouldNotOpenTheProfileCheckThe2": [
+    "Не удалось открыть профиль. Проверьте файл и пароль.",
+    "Could not open the profile. Check the file and password."
+  ],
+  "OnThisDevice": [
+    "В этом браузере   ",
+    "On this device   "
+  ],
+  "CurrentProfile": [
+    "Текущий профиль",
+    "Current profile"
+  ],
+  "Servers": [
+    "Серверов: ",
+    "Servers: "
+  ],
+  "SignIn": [
+    "Войти",
+    "Sign in"
+  ],
+  "InvitationCodeForFirstSignIn": [
+    "Код приглашения для первого входа",
+    "Invitation code for first sign-in"
+  ],
+  "SwitchingEndsTheCurrentCallIfThis": [
+    "При переключении текущий звонок завершится. Если профиль ещё не был на этом сервере, он присоединится как новый участник.",
+    "Switching ends the current call. If this profile has never joined the server, it will join as a new member."
+  ],
+  "Switch": [
+    "Переключиться",
+    "Switch"
+  ],
+  "RemoveProfile": [
+    "Удалить профиль ",
+    "Remove profile "
+  ],
+  "RemoveThisProfileFromThisDeviceDownloaded": [
+    "Удалить профиль из этого браузера? Скачанные файлы и профиль на сервере останутся.",
+    "Remove this profile from this device? Downloaded files and the server profile will be kept."
+  ],
+  "YouWillBeSignedOutOfThis": [
+    " Вы выйдете из текущего профиля.",
+    " You will be signed out of this profile."
+  ],
+  "RemoveProfile2": [
+    "Удалить профиль",
+    "Remove profile"
+  ],
+  "SignOutOfProfile": [
+    "Выйти из профиля",
+    "Sign out of profile"
+  ],
+  "Monitors": [
+    "Мониторы",
+    "Monitors"
+  ],
+  "Applications": [
+    "Программы",
+    "Applications"
+  ],
+  "Share": [
+    "Поделиться",
+    "Share"
+  ],
+  "Monitor12": [
+    "Монитор %1 · %2",
+    "Monitor %1 · %2"
+  ],
+  "NoSourcesAvailable": [
+    "Нет доступных источников",
+    "No sources available"
+  ],
+  "ChooseAvatar": [
+    "Выбрать аватар",
+    "Choose avatar"
+  ],
+  "ImagesJpgJpegPngWebp": [
+    "Изображения (*.jpg *.jpeg *.png *.webp)",
+    "Images (*.jpg *.jpeg *.png *.webp)"
+  ],
+  "Avatar": [
+    "Аватар",
+    "Avatar"
+  ],
+  "ChooseAPngJpegOrWebpImage": [
+    "Выберите PNG, JPEG или WebP до 8 МБ.",
+    "Choose a PNG, JPEG or WebP image up to 8 MB."
+  ],
+  "CropAvatar": [
+    "Кадрирование аватара",
+    "Crop avatar"
+  ],
+  "MoveTheImageAndAdjustTheZoom": [
+    "Переместите изображение и выберите масштаб.",
+    "Move the image and adjust the zoom."
+  ],
+  "Zoom100": [
+    "Масштаб   100%",
+    "Zoom   100%"
+  ],
+  "Zoom": [
+    "Масштаб",
+    "Zoom"
+  ],
+  "Zoom1": [
+    "Масштаб   %1%",
+    "Zoom   %1%"
+  ],
+  "Apply": [
+    "Применить",
+    "Apply"
+  ],
+  "Settings": [
+    "Настройки",
+    "Settings"
+  ],
+  "CameraEffects": [
+    "Эффекты камеры",
+    "Camera effects"
+  ],
+  "CloseEffects": [
+    "Закрыть эффекты",
+    "Close effects"
+  ],
+  "General": [
+    "Общие",
+    "General"
+  ],
+  "Sound": [
+    "Звук",
+    "Sound"
+  ],
+  "Channels": [
+    "Каналы",
+    "Channels"
+  ],
+  "MembersAndRoles": [
+    "Участники и роли",
+    "Members and roles"
+  ],
+  "KeyboardShortcuts": [
+    "Горячие клавиши",
+    "Keyboard shortcuts"
+  ],
+  "Language": [
+    "Язык",
+    "Language"
+  ],
+  "Russian": [
+    "Русский",
+    "Русский"
+  ],
+  "DefaultCamera": [
+    "Камера по умолчанию",
+    "Default camera"
+  ],
+  "SystemDefault": [
+    "По умолчанию",
+    "System default"
+  ],
+  "HeadphonesSpeakers": [
+    "Наушники / динамики",
+    "Headphones / speakers"
+  ],
+  "RefreshDeviceList": [
+    "Обновить список устройств",
+    "Refresh device list"
+  ],
+  "CheckingDevices": [
+    "Проверяем устройства…",
+    "Checking devices…"
+  ],
+  "SystemDefault2": [
+    "По умолчанию (",
+    "System default ("
+  ],
+  "TheSelectedDeviceWasDisconnectedUsingThe": [
+    "Выбранное устройство отключено. Используется устройство по умолчанию.",
+    "The selected device was disconnected. Using the system default."
+  ],
+  "Effects": [
+    "Эффекты",
+    "Effects"
+  ],
+  "MicrophoneProcessing": [
+    "Обработка микрофона",
+    "Microphone processing"
+  ],
+  "NoiseSuppression": [
+    "Шумоподавление",
+    "Noise suppression"
+  ],
+  "Off": [
+    "Выключено",
+    "Off"
+  ],
+  "ChannelsAreManagedByTheOwnerAnd": [
+    "Каналами управляют владелец и назначенные им администраторы.",
+    "Channels are managed by the owner and designated administrators."
+  ],
+  "ManageRoles": [
+    "Управление ролями",
+    "Manage roles"
+  ],
+  "Invitations": [
+    "Приглашения",
+    "Invitations"
+  ],
+  "ManageMembers": [
+    "Управление участниками",
+    "Manage members"
+  ],
+  "Member": [
+    "Участник: ",
+    "Member: "
+  ],
+  "VoiceVolume": [
+    "Громкость голоса",
+    "Voice volume"
+  ],
+  "VoiceVolume1": [
+    "Громкость голоса · %1%",
+    "Voice volume · %1%"
+  ],
+  "AllowPosting": [
+    "Разрешить писать",
+    "Allow posting"
+  ],
+  "RestrictPosting": [
+    "Запретить писать",
+    "Restrict posting"
+  ],
+  "Value24Hours": [
+    "24 часа",
+    "24 hours"
+  ],
+  "DisconnectFromVoice": [
+    "Отключить от голосовой",
+    "Disconnect from voice"
+  ],
+  "NoActionsAvailable": [
+    "Нет доступных действий",
+    "No actions available"
+  ],
+  "MessageFrom": [
+    "Сообщение от ",
+    "Message from "
+  ],
+  "Edited": [
+    " · изменено",
+    " · edited"
+  ],
+  "Reaction": [
+    " реакцию",
+    " reaction"
+  ],
+  "Member2": [
+    "Участник",
+    "Member"
+  ],
+  "AddReaction": [
+    "Добавить реакцию",
+    "Add reaction"
+  ],
+  "ReplyToMessage": [
+    "Ответить на сообщение",
+    "Reply to message"
+  ],
+  "Reply2": [
+    "Ответить",
+    "Reply"
+  ],
+  "Edit3": [
+    "Редактировать",
+    "Edit"
+  ],
+  "DeleteMessageFrom": [
+    "Удалить сообщение от ",
+    "Delete message from "
+  ],
+  "TheVoiceEngineStoppedReconnectToContinue": [
+    "Голосовой движок завершился. Подключитесь ещё раз.",
+    "The voice engine stopped. Reconnect to continue."
+  ],
+  "CouldNotStartNimbovoiceExeCheckYour": [
+    "Не удалось запустить NimboVoice.exe. Проверьте комплект приложения.",
+    "Could not start NimboVoice.exe. Check your installation."
+  ],
+  "CouldNotOpenTheLocalConnection": [
+    "Не удалось открыть локальный канал связи.",
+    "Could not open the local connection."
+  ],
+  "VoiceEngineConnectionError": [
+    "Ошибка связи с голосовым движком.",
+    "Voice engine connection error."
+  ],
+  "SignInToNimbo": [
+    "Войти в Nimbo",
+    "Sign in to Nimbo"
+  ],
+  "SignInWithYourNimboFileTo": [
+    "Войдите через свой файл .nimbo. Для первого подключения к серверу нужны имя и код приглашения.",
+    "Sign in with your .nimbo file. To join a server for the first time, enter your name and invitation code."
+  ],
+  "SignInWithANimboFile": [
+    "Войти через файл .nimbo",
+    "Sign in with a .nimbo file"
+  ],
+  "ProtectedProfile": [
+    "Защищённый профиль",
+    "Protected profile"
+  ],
+  "OpenProfile": [
+    "Открыть профиль",
+    "Open profile"
+  ],
+  "OrSignInWithAnInvitationCode": [
+    "или войдите по коду приглашения",
+    "or sign in with an invitation code"
+  ],
+  "SavedProfile": [
+    "Сохранённый профиль",
+    "Saved profile"
+  ],
+  "ServerAddress": [
+    "Адрес сервера",
+    "Server address"
+  ],
+  "EnterTheServerAddress": [
+    "Введите адрес сервера.",
+    "Enter the server address."
+  ],
+  "WhatShouldWeCallYou": [
+    "Как к вам обращаться?",
+    "What should we call you?"
+  ],
+  "CodeFromTheOrganizer": [
+    "Код от организатора",
+    "Code from the organizer"
+  ],
+  "YourName": [
+    "Ваше имя",
+    "Your name"
+  ],
+  "AccessCode": [
+    "Код доступа",
+    "Access code"
+  ],
+  "YourMicrophoneTurnsOnWhenYouJoin": [
+    "При подключении к голосовой комнате включится микрофон. Камера включается отдельно.",
+    "Your microphone turns on when you join a voice channel. You can turn on the camera separately."
+  ],
+  "CouldNotOpenTheSavedProfileRestore": [
+    "Не удалось открыть сохранённый профиль. Восстановите его из файла .nimbo.",
+    "Could not open the saved profile. Restore it from a .nimbo file."
+  ],
+  "CouldNotSaveTheProfileLibrary": [
+    "Не удалось сохранить библиотеку профилей.",
+    "Could not save the profile library."
+  ],
+  "YouCanStoreUpTo16Profiles": [
+    "Можно хранить до 16 профилей.",
+    "You can store up to 16 profiles."
+  ],
+  "CouldNotUpdateTheBackupProfileFile": [
+    "Не удалось обновить резервный файл профиля.",
+    "Could not update the backup profile file."
+  ],
+  "CouldNotReadTheProfileFile": [
+    "Не удалось прочитать файл профиля.",
+    "Could not read the profile file."
+  ],
+  "Decrypting": [
+    "Расшифровываем…",
+    "Decrypting…"
+  ],
+  "WrongPasswordOrDamagedFile": [
+    "Неверный пароль или файл повреждён.",
+    "Wrong password or damaged file."
+  ],
+  "ThisIsALocalProfileYouNeed": [
+    "Это локальный профиль. Для первого подключения к этому серверу потребуется код приглашения.",
+    "This is a local profile. You need an invitation code the first time you connect to this server."
+  ],
+  "ProfileUpdatedNewServersWereAddedAnd": [
+    "Профиль обновлён. Новые серверы добавлены, существующие доступы сохранены.",
+    "Profile updated. New servers were added and existing access was kept."
+  ],
+  "ProfileImportedYouCanSwitchToIt": [
+    "Профиль загружен. Можно переключиться на него ниже.",
+    "Profile imported. You can switch to it below."
+  ],
+  "AnInvitationCodeIsRequiredForThe": [
+    "Для первого подключения нужен код приглашения.",
+    "An invitation code is required for the first connection."
+  ],
+  "CouldNotSwitchProfiles": [
+    "Не удалось переключить профиль.",
+    "Could not switch profiles."
+  ],
+  "TheServerDidNotReturnAProfile": [
+    "Сервер не вернул ключ профиля.",
+    "The server did not return a profile key."
+  ],
+  "ProtectedNimboFileDownloaded": [
+    "Защищённый файл .nimbo скачан.",
+    "Protected .nimbo file downloaded."
+  ],
+  "CouldNotSaveTheProfileCheckThe": [
+    "Не удалось сохранить профиль. Проверьте пароль и папку.",
+    "Could not save the profile. Check the password and folder."
+  ],
+  "EnterTheServerAddressYourNameAnd": [
+    "Введите адрес сервера, имя и код доступа.",
+    "Enter the server address, your name and access code."
+  ],
+  "ThisProfileHasNoKeyForThe": [
+    "В профиле нет ключа этого сервера.",
+    "This profile has no key for the server."
+  ],
+  "Connecting": [
+    "Подключаемся…",
+    "Connecting…"
+  ],
+  "NoSignInTokenReceived": [
+    "Не получен токен входа.",
+    "No sign-in token received."
+  ],
+  "MuteChannelNotifications": [
+    "Выключить уведомления канала",
+    "Mute channel notifications"
+  ],
+  "EnableChannelNotifications": [
+    "Включить уведомления канала",
+    "Enable channel notifications"
+  ],
+  "TurnOffCamera": [
+    "Выключить камеру",
+    "Turn off camera"
+  ],
+  "StopSharing": [
+    "Остановить показ",
+    "Stop sharing"
+  ],
+  "CouldNotEnableBlurTheCameraIs": [
+    "Не удалось включить размытие. Камера продолжает работать.",
+    "Could not enable blur. The camera is still on."
+  ],
+  "UnmuteMicrophone": [
+    "Включить микрофон",
+    "Unmute microphone"
+  ],
+  "MuteMicrophone": [
+    "Выключить микрофон",
+    "Mute microphone"
+  ],
+  "InsecureMediaServerAddress": [
+    "Небезопасный адрес медиасервера.",
+    "Insecure media server address."
+  ],
+  "Disconnect": [
+    "Отключиться",
+    "Disconnect"
+  ],
+  "Connect": [
+    "Подключиться",
+    "Connect"
+  ],
+  "SettingsSoundAndVideo": [
+    "Настройки · Звук и видео",
+    "Settings · Sound and video"
+  ],
+  "Speakers": [
+    "Динамики",
+    "Speakers"
+  ],
+  "AudioDevicesWillChangeOnTheNext": [
+    "Аудиоустройства изменятся при следующем подключении.",
+    "Audio devices will change on the next connection."
+  ],
+  "Members": [
+    "Участники",
+    "Members"
+  ],
+  "ChooseServer": [
+    "Выбрать сервер",
+    "Choose server"
+  ],
+  "MyProfile": [
+    "Мой профиль",
+    "My profile"
+  ],
+  "ChannelNotifications": [
+    "Уведомления канала",
+    "Channel notifications"
+  ],
+  "BackToRoom": [
+    "К комнате",
+    "Back to room"
+  ],
+  "ShowEarlierMessages": [
+    "Показать предыдущие сообщения",
+    "Show earlier messages"
+  ],
+  "JoinTheConversation": [
+    "Присоединяйтесь к разговору.",
+    "Join the conversation."
+  ],
+  "CameraAndScreenSharingQuality": [
+    "Качество видео и демонстрации",
+    "Camera and screen sharing quality"
+  ],
+  "Auto": [
+    "Авто",
+    "Auto"
+  ],
+  "AttachAFileNupTo10Files": [
+    "Прикрепить файл\nДо 10 файлов · всего до 20 МБ · отправятся вместе с сообщением",
+    "Attach a file\nUp to 10 files · 20 MB total · sent with your message"
+  ],
+  "AttachFiles": [
+    "Прикрепить файлы",
+    "Attach files"
+  ],
+  "WriteAMessageToMention": [
+    "Написать… @ — упомянуть",
+    "Write a message… @ to mention"
+  ],
+  "AddEmoji": [
+    "Добавить эмодзи",
+    "Add emoji"
+  ],
+  "SendMessage": [
+    "Отправить сообщение",
+    "Send message"
+  ],
+  "FindEmoji": [
+    "Найти эмодзи",
+    "Find emoji"
+  ],
+  "SmileJoyHappySmileLaughSweatTears": [
+    "улыбка|радость|счастье|улыбка|смех|пот|слёзы смех|хохот|улыбка|подмигивание|смущение|любовь|любовь|поцелуй|круто|думаю|удивление|грусть|плач|злость|взрыв|праздник|сон|рукопожатие|нравится да|нет плохо|аплодисменты|ура|спасибо|сила|глаза|сердце любовь|разбитое сердце|огонь|искры|праздник|сто отлично|да готово|нет|ракета|кофе|игра|кот|собака|радуга|музыка",
+    "smile|joy|happy|smile|laugh|sweat|tears of joy|laugh|smile|wink|blush|love|love|kiss|cool|thinking|surprise|sad|cry|angry|explode|party|sleep|handshake|like yes|no bad|clap|celebrate|thanks|strong|eyes|heart love|broken heart|fire|sparkles|party|hundred great|yes done|no|rocket|coffee|game|cat|dog|rainbow|music"
+  ],
+  "NoResults": [
+    "Ничего не найдено",
+    "No results"
+  ],
+  "ConnectionIsHealthy": [
+    "Соединение в порядке",
+    "Connection is healthy"
+  ],
+  "CouldNotRefreshTheChannelList": [
+    "Не удалось обновить список каналов",
+    "Could not refresh the channel list"
+  ],
+  "CallConnectionLost": [
+    "Потеря связи в звонке",
+    "Call connection lost"
+  ],
+  "UnstableCallConnection": [
+    "Нестабильная связь в звонке",
+    "Unstable call connection"
+  ],
+  "Ms": [
+    " мс",
+    " ms"
+  ],
+  "CheckingConnection": [
+    "Проверяем соединение",
+    "Checking connection"
+  ],
+  "APlaceForFriends": [
+    "Место для своих",
+    "A place for friends"
+  ],
+  "TextChannels": [
+    "Текстовые",
+    "Text channels"
+  ],
+  "VoiceChannels": [
+    "Голосовые",
+    "Voice channels"
+  ],
+  "RoomActivityTime": [
+    "Время активности комнаты",
+    "Room activity time"
+  ],
+  "LeaveRoom": [
+    "Выйти из комнаты: ",
+    "Leave room: "
+  ],
+  "Members1": [
+    "Участники %1",
+    "Members %1"
+  ],
+  "ConnectingToTheConversation": [
+    "Подключаемся к разговору…",
+    "Connecting to the conversation…"
+  ],
+  "LeaveVoiceChannel": [
+    "Выйти из голосовой комнаты",
+    "Leave voice channel"
+  ],
+  "Volume2": [
+    "Громкость: ",
+    "Volume: "
+  ],
+  "MuteMicrophone2": [
+    "Выключить микрофон: ",
+    "Mute microphone: "
+  ],
+  "TurnOffCamera2": [
+    "Выключить камеру: ",
+    "Turn off camera: "
+  ],
+  "ExpandScreen": [
+    "Развернуть экран: ",
+    "Expand screen: "
+  ],
+  "StopScreenSharing": [
+    "Остановить демонстрацию: ",
+    "Stop screen sharing: "
+  ],
+  "Join": [
+    "Присоединиться",
+    "Join"
+  ],
+  "OnlyVideoIsAvailableForIndividualWindows": [
+    "Для отдельного окна доступно только видео",
+    "Only video is available for individual windows"
+  ],
+  "ShareAudioFromOtherAppsWithoutNimbo": [
+    "Звук других приложений без голосов Nimbo · Windows 20348 или новее",
+    "Share audio from other apps without Nimbo voices · Windows build 20348 or later"
+  ],
+  "ReturnToCall": [
+    "Вернуться в звонок · ",
+    "Return to call · "
+  ],
+  "TurnOnCamera": [
+    "Включить камеру",
+    "Turn on camera"
+  ],
+  "StopScreenSharing2": [
+    "Остановить показ экрана",
+    "Stop screen sharing"
+  ],
+  "ShareScreen": [
+    "Показать экран",
+    "Share screen"
+  ],
+  "LeaveRoom2": [
+    "Выйти из комнаты",
+    "Leave room"
+  ],
+  "Leave2": [
+    "Выйти",
+    "Leave"
+  ],
+  "Close": [
+    "Закрыть",
+    "Close"
+  ],
+  "YouHaveUnsentAttachmentsWaitForThem": [
+    "Есть неотправленные вложения. Дождитесь отправки или удалите их перед переключением сервера.",
+    "You have unsent attachments. Wait for them to finish or remove them before switching servers."
+  ],
+  "ConnectingTo": [
+    "Подключаемся: ",
+    "Connecting to: "
+  ],
+  "TheServerDidNotRespondInTime2": [
+    "Сервер не ответил вовремя.",
+    "The server did not respond in time."
+  ],
+  "InvalidServerWorkspace": [
+    "Некорректное пространство сервера.",
+    "Invalid server workspace."
+  ],
+  "NoServerSessionReceived": [
+    "Не получена сессия сервера.",
+    "No server session received."
+  ],
+  "CouldNotOpenTheYoutubePlayerOpen": [
+    "Не удалось открыть плеер YouTube. Открыть в браузере",
+    "Could not open the YouTube player. Open in browser"
+  ],
+  "InvalidMediaServerAddressOrInvitation": [
+    "Некорректный адрес медиасервера или приглашение.",
+    "Invalid media server address or invitation."
+  ],
+  "CouldNotConnectToTheMediaServer": [
+    "Не удалось подключиться к медиасерверу.",
+    "Could not connect to the media server."
+  ],
+  "CouldNotPublishTheMicrophoneToThe": [
+    "Не удалось опубликовать микрофон в комнате.",
+    "Could not publish the microphone to the room."
+  ],
+  "CouldNotConfigureMicrophoneProcessing": [
+    "Не удалось настроить обработку микрофона.",
+    "Could not configure microphone processing."
+  ],
+  "MicrophoneUnavailableChooseAMicrophoneInSound": [
+    "Микрофон недоступен. Выберите микрофон в настройках звука.",
+    "Microphone unavailable. Choose a microphone in Sound settings."
+  ],
+  "AudioOutputUnavailableChooseSpeakersInSound": [
+    "Выход звука недоступен. Выберите динамики в настройках звука.",
+    "Audio output unavailable. Choose speakers in Sound settings."
+  ],
+  "ConnectedLocalMediaTest": [
+    "Подключено · локальный медиатест",
+    "Connected · local media test"
+  ],
+  "Disconnected": [
+    "Отключено",
+    "Disconnected"
+  ],
+  "MicrophoneUnavailableChooseOneInSoundSettings": [
+    "Микрофон недоступен. Выберите его в настройках звука.",
+    "Microphone unavailable. Choose one in Sound settings."
+  ],
+  "CouldNotChangeMicrophoneStateTheCall": [
+    "Не удалось изменить состояние микрофона. Звонок завершён.",
+    "Could not change microphone state. The call has ended."
+  ],
+  "ScreenSharingContinuesWithoutAudioCapturingOther": [
+    "Экран передаётся без звука. Захват других приложений с исключением Nimbo требует Windows сборки 20348 или новее и доступного аудиоустройства.",
+    "Screen sharing continues without audio. Capturing other apps while excluding Nimbo requires Windows build 20348 or later and an available audio device."
+  ],
+  "CouldNotSwitchMicrophonesCheckTheActive": [
+    "Не удалось переключить микрофон. Проверьте активный микрофон ниже и выберите устройство ещё раз.",
+    "Could not switch microphones. Check the active microphone below and select the device again."
+  ],
+  "CouldNotSwitchOutputCheckTheSystem": [
+    "Не удалось переключить выход. Проверьте системный выход.",
+    "Could not switch output. Check the system output device."
+  ],
+  "VideoSourceUnavailable": [
+    "Источник видео недоступен.",
+    "Video source unavailable."
+  ],
+  "MicrophoneDisconnectedConnectADeviceAndUnmute": [
+    "Микрофон отключён. Подключите устройство и включите микрофон.",
+    "Microphone disconnected. Connect a device and unmute the microphone."
+  ],
+  "AudioDeviceDisconnectedOrUnavailableSelectA": [
+    "Аудиоустройство отключено или недоступно. Выберите устройство и подключитесь снова.",
+    "Audio device disconnected or unavailable. Select a device and reconnect."
+  ],
+  "VideoSourceUnavailable2": [
+    "Источник видео недоступен. ",
+    "Video source unavailable. "
+  ],
+  "CouldNotCaptureAFrameFromThe": [
+    "Не удалось получить кадр от выбранного источника.",
+    "Could not capture a frame from the selected source."
+  ],
+  "CouldNotSendVideo": [
+    "Не удалось отправить видео.",
+    "Could not send video."
+  ],
+  "SystemAudioUnavailable": [
+    "Системный звук недоступен.",
+    "System audio unavailable."
+  ],
+  "Reconnecting": [
+    "Восстанавливаем соединение…",
+    "Reconnecting…"
+  ],
+  "ConnectionRestored": [
+    "Соединение восстановлено",
+    "Connection restored"
+  ],
+  "CouldNotEnableAudioProcessing": [
+    "Не удалось включить обработку звука.",
+    "Could not enable audio processing."
+  ],
+  "SystemLanguage": [
+    "Язык системы",
+    "System language"
+  ],
+  "English": [
+    "English",
+    "English"
+  ],
+  "ServerTextRoomUnavailable": [
+    "Текстовая комната недоступна",
+    "Text room unavailable"
+  ],
+  "ServerThisHistoryPageIsOutOfDate": [
+    "Страница истории устарела",
+    "This history page is out of date"
+  ],
+  "ServerChooseAnEmojiFromTheList": [
+    "Выберите эмодзи из списка",
+    "Choose an emoji from the list"
+  ],
+  "ServerInvalidRequestOrigin": [
+    "Недопустимый источник запроса",
+    "Invalid request origin"
+  ],
+  "ServerSignInToNimbo": [
+    "Войдите в Nimbo",
+    "Sign in to Nimbo"
+  ],
+  "ServerFileUnavailable": [
+    "Файл недоступен",
+    "File unavailable"
+  ],
+  "ServerPreviewUnavailable": [
+    "Предпросмотр недоступен",
+    "Preview unavailable"
+  ],
+  "ServerTheServerIsAlreadyReceivingFilesTry": [
+    "Сервер уже принимает файлы. Повторите чуть позже.",
+    "The server is already receiving files. Try again shortly."
+  ],
+  "ServerFileStorageIsNotConfigured": [
+    "Файловое хранилище не настроено",
+    "File storage is not configured"
+  ],
+  "ServerAFileUploadIsRequired": [
+    "Нужна загрузка файла",
+    "A file upload is required"
+  ],
+  "ServerCouldNotReadTheFileCheckThe": [
+    "Не удалось прочитать файл. Проверьте размер вложений.",
+    "Could not read the file. Check the attachment size."
+  ],
+  "ServerDuplicateUploadField": [
+    "Повторное поле загрузки",
+    "Duplicate upload field"
+  ],
+  "ServerYouCanAttachUpTo10Files": [
+    "Можно прикрепить до 10 файлов к сообщению",
+    "You can attach up to 10 files per message"
+  ],
+  "ServerInvalidFileName": [
+    "Некорректное имя файла",
+    "Invalid file name"
+  ],
+  "ServerTheFileIsEmptyOrExceedsThe": [
+    "Пустой файл или превышен лимит вложений сервера",
+    "The file is empty or exceeds the server attachment limit"
+  ],
+  "ServerFieldIsTooLong": [
+    "Слишком длинное поле",
+    "Field is too long"
+  ],
+  "ServerInvalidMentions": [
+    "Некорректные упоминания",
+    "Invalid mentions"
+  ],
+  "ServerUnknownUploadField": [
+    "Неизвестное поле загрузки",
+    "Unknown upload field"
+  ],
+  "ServerInvalidMessageWithAttachment": [
+    "Некорректное сообщение с файлом",
+    "Invalid message with attachment"
+  ],
+  "ServerLinkUnavailable": [
+    "Ссылка недоступна",
+    "Link unavailable"
+  ],
+  "ServerTooManyRequests": [
+    "Слишком много запросов",
+    "Too many requests"
+  ],
+  "ServerTryAgainLater": [
+    "Попробуйте позже",
+    "Try again later"
+  ],
+  "ServerCouldNotPrepareInvitations": [
+    "Не удалось подготовить приглашения",
+    "Could not prepare invitations"
+  ],
+  "ServerAJsonRequestIsRequired": [
+    "Нужен JSON-запрос",
+    "A JSON request is required"
+  ],
+  "ServerTooManyAttemptsWaitAMinute": [
+    "Слишком много попыток. Подождите минуту.",
+    "Too many attempts. Wait a minute."
+  ],
+  "ServerInvalidRequest": [
+    "Некорректный запрос",
+    "Invalid request"
+  ],
+  "ServerThisFileDoesNotGrantAccessTo": [
+    "В файле нет действующего доступа к этому серверу. Для первого входа нужен код приглашения.",
+    "This file does not grant access to this server. An invitation code is required for the first sign-in."
+  ],
+  "ServerInvalidProfileNameOrKey": [
+    "Некорректное имя или ключ профиля",
+    "Invalid profile name or key"
+  ],
+  "ServerSignInWithAnInvitationFirst": [
+    "Сначала войдите по приглашению",
+    "Sign in with an invitation first"
+  ],
+  "ServerNamesMustContain1To40Characters": [
+    "Имя должно содержать от 1 до 40 символов",
+    "Names must contain 1 to 40 characters"
+  ],
+  "ServerTestAdministratorIsNotConfigured": [
+    "Тестовый администратор не настроен",
+    "Test administrator is not configured"
+  ],
+  "ServerRoomUnavailable": [
+    "Комната недоступна",
+    "Room unavailable"
+  ],
+  "ServerCouldNotCreateASession": [
+    "Не удалось создать сессию",
+    "Could not create a session"
+  ],
+  "ServerAnUpdateIsInstallingWaitAFew": [
+    "Идёт установка обновления. Подождите несколько секунд.",
+    "An update is installing. Wait a few seconds."
+  ],
+  "ServerSignInToNimboAgain": [
+    "Войдите в Nimbo заново",
+    "Sign in to Nimbo again"
+  ],
+  "ServerTooManyNotifications": [
+    "Слишком много уведомлений",
+    "Too many notifications"
+  ],
+  "ServerMessagesCanContainUpTo8000": [
+    "Сообщение: до 8000 символов",
+    "Messages can contain up to 8,000 characters"
+  ],
+  "ServerCouldNotTurnOffTheParticipantS": [
+    "Не удалось выключить медиа участника. Повторите действие.",
+    "Could not turn off the participant’s media. Try again."
+  ],
+  "ServerMethodUnavailable": [
+    "Метод недоступен",
+    "Method unavailable"
+  ],
+  "ServerHeaderUnavailable": [
+    "Заголовок недоступен",
+    "Header unavailable"
+  ],
+  "ServerANimboClientIsRequired": [
+    "Нужен клиент Nimbo",
+    "A Nimbo client is required"
+  ],
+  "ServerNamesMustBe140CharactersAvatars": [
+    "Имя: 1–40 символов. Аватар: JPEG или PNG до 256×256 и 48 КБ.",
+    "Names must be 1–40 characters. Avatars must be JPEG or PNG, up to 256×256 and 48 KB."
+  ],
+  "ServerInvalidCallState": [
+    "Некорректное состояние звонка",
+    "Invalid call state"
+  ],
+  "ServerTooManyReconnections": [
+    "Слишком много переподключений",
+    "Too many reconnections"
+  ],
+  "ServerUpdateServiceUnavailable": [
+    "Служба обновлений пока недоступна",
+    "Update service unavailable"
+  ],
+  "ServerTheServiceCannotCheckForUpdatesRight": [
+    "Служба сейчас не может проверить обновления",
+    "The service cannot check for updates right now"
+  ],
+  "ServerCouldNotRequestACheck": [
+    "Не удалось запросить проверку",
+    "Could not request a check"
+  ],
+  "ServerTheCheckTookTooLongTryAgain": [
+    "Проверка заняла слишком много времени. Попробуйте ещё раз.",
+    "The check took too long. Try again."
+  ],
+  "ServerPreviousVersionUnavailable": [
+    "Предыдущая версия сейчас недоступна",
+    "Previous version unavailable"
+  ],
+  "ServerRefreshReleaseInformation": [
+    "Обновите сведения о релизе",
+    "Refresh release information"
+  ],
+  "ServerCouldNotQueueTheUpdate": [
+    "Не удалось поставить обновление в очередь",
+    "Could not queue the update"
+  ],
+  "ServerAnUpdateIsAlreadyQueued": [
+    "Обновление уже ожидает установки",
+    "An update is already queued"
+  ],
+  "ServerUpdateQueueError": [
+    "Ошибка очереди обновлений",
+    "Update queue error"
+  ],
+  "ServerOnlyTheOwnerCanChangeStorageSettings": [
+    "Настройки хранилища доступны только владельцу",
+    "Only the owner can change storage settings"
+  ],
+  "ServerTheMinimumLimitIs8Mb": [
+    "Минимальный лимит — 8 МБ",
+    "The minimum limit is 8 MB"
+  ],
+  "ServerCouldNotSaveChangesTryAgain": [
+    "Не удалось сохранить изменения. Повторите попытку.",
+    "Could not save changes. Try again."
+  ],
+  "ServerTooManyAttemptsWaitAMinuteError": [
+    "Слишком часто. Подождите минуту.",
+    "Too many attempts. Wait a minute."
+  ],
+  "ServerOnlyTheServerConsoleCanAssignOwnership": [
+    "Владелец назначается только через консоль сервера",
+    "Only the server console can assign ownership"
+  ],
+  "ServerUnknownIcon": [
+    "Неизвестная иконка",
+    "Unknown icon"
+  ],
+  "ServerMessagesMustContain1To8000": [
+    "Сообщение: от 1 до 8000 символов",
+    "Messages must contain 1 to 8,000 characters"
+  ],
+  "ServerTheOwnerCodeIsInvalidOrExpired": [
+    "Код владельца недействителен или истёк",
+    "The owner code is invalid or expired"
+  ],
+  "ServerProfileBlocked": [
+    "Профиль заблокирован",
+    "Profile blocked"
+  ],
+  "ServerMemberLimitReached": [
+    "Достигнут лимит участников",
+    "Member limit reached"
+  ],
+  "ServerTheSectionListHasChanged": [
+    "Список секций изменился",
+    "The section list has changed"
+  ],
+  "ServerInvalidSectionOrder": [
+    "Некорректный порядок секций",
+    "Invalid section order"
+  ],
+  "ServerTheChannelListHasChangedRefreshSettings": [
+    "Список каналов изменился. Обновите настройки.",
+    "The channel list has changed. Refresh settings."
+  ],
+  "ServerPostingPermissionsApplyOnlyToTextChannels": [
+    "Настройка записи доступна только текстовым каналам",
+    "Posting permissions apply only to text channels"
+  ],
+  "ServerChooseWhoCanPostInThisChannel": [
+    "Выберите, кто может писать в канал",
+    "Choose who can post in this channel"
+  ],
+  "ServerUnknownOrDuplicateRole": [
+    "Неизвестная или повторная роль",
+    "Unknown or duplicate role"
+  ],
+  "ServerNoAccessToThisChannel": [
+    "Нет доступа к каналу",
+    "No access to this channel"
+  ],
+  "ServerOnlySelectedRolesCanPostInThis": [
+    "В этом канале могут писать только выбранные роли",
+    "Only selected roles can post in this channel"
+  ],
+  "ServerAModeratorHasTemporarilyRestrictedPosting": [
+    "Возможность писать временно ограничена модератором",
+    "A moderator has temporarily restricted posting"
+  ],
+  "ServerMessageUnavailable": [
+    "Сообщение недоступно",
+    "Message unavailable"
+  ],
+  "ServerMessageNotFound": [
+    "Сообщение не найдено",
+    "Message not found"
+  ],
+  "ServerTextChannelUnavailable": [
+    "Текстовый канал недоступен",
+    "Text channel unavailable"
+  ],
+  "ServerPostingIsTemporarilyRestricted": [
+    "Отправка сообщений временно ограничена",
+    "Posting is temporarily restricted"
+  ],
+  "ServerTheOwnerHasDisabledFileUploads": [
+    "Загрузка файлов отключена владельцем",
+    "The owner has disabled file uploads"
+  ],
+  "ServerManageAttachmentsInGeneralServerSettings": [
+    "Вложениями управляют в общих настройках сервера",
+    "Manage attachments in general server settings"
+  ],
+  "ServerTheMessageYouAreReplyingToIs": [
+    "Сообщение для ответа недоступно",
+    "The message you are replying to is unavailable"
+  ],
+  "ServerTheAttachmentLimitHasChanged": [
+    "Лимит вложений изменился",
+    "The attachment limit has changed"
+  ],
+  "ServerNotEnoughSpaceForTheFileThe": [
+    "Недостаточно места для файла. Владелец может освободить хранилище.",
+    "Not enough space for the file. The owner can free up storage."
+  ],
+  "ServerLowDiskSpace": [
+    "На диске мало свободного места",
+    "Low disk space"
+  ],
+  "ServerInvitationsCanLastOneMinuteToOne": [
+    "Срок приглашения: от минуты до года или без срока",
+    "Invitations can last one minute to one year or never expire"
+  ],
+  "ServerUseASingleLineLabelUpTo": [
+    "Подпись должна быть одной строкой до 80 символов",
+    "Use a single-line label up to 80 characters"
+  ],
+  "ServerYouCanCreateUpTo100Active": [
+    "Можно создать не больше 100 активных приглашений",
+    "You can create up to 100 active invitations"
+  ],
+  "ServerUseUpTo50MentionsPerMessage": [
+    "Не более 50 упоминаний в сообщении",
+    "Use up to 50 mentions per message"
+  ],
+  "ServerUnknownMention": [
+    "Неизвестное упоминание",
+    "Unknown mention"
+  ],
+  "ServerParticipantUnavailable": [
+    "Участник недоступен",
+    "Participant unavailable"
+  ],
+  "ServerThisRoleCannotBeMentioned": [
+    "Эту роль нельзя упомянуть",
+    "This role cannot be mentioned"
+  ],
+  "ServerOnlyTheOwnerCanMentionAdministrators": [
+    "Администраторов может упоминать только владелец",
+    "Only the owner can mention administrators"
+  ],
+  "ServerTheMentionHasChangedSelectItAgain": [
+    "Упоминание изменилось. Выберите его заново через @",
+    "The mention has changed. Select it again using @"
+  ],
+  "ServerYouCanEditOnlyYourOwnMessages": [
+    "Можно изменять только свои сообщения",
+    "You can edit only your own messages"
+  ],
+  "ServerThisMessageHasChangedOpenTheEditor": [
+    "Сообщение уже изменилось. Откройте редактирование заново.",
+    "This message has changed. Open the editor again."
+  ],
+  "ServerEnterAMessage": [
+    "Введите текст сообщения",
+    "Enter a message"
+  ],
+  "ServerTransferServerOwnershipToAnotherParticipantFirst": [
+    "Сначала передайте владение сервером другому участнику",
+    "Transfer server ownership to another participant first"
+  ],
+  "ServerParticipantNotFound": [
+    "Участник не найден",
+    "Participant not found"
+  ],
+  "ServerTheOwnerCannotBeDisconnectedOrBlocked": [
+    "Владельца нельзя отключить или заблокировать",
+    "The owner cannot be disconnected or blocked"
+  ],
+  "ServerBlocksCanLastOneMinuteToOne": [
+    "Срок блокировки: от минуты до года или навсегда",
+    "Blocks can last one minute to one year or be permanent"
+  ],
+  "ServerChooseADurationFromOneMinuteTo": [
+    "Срок: от минуты до недели",
+    "Choose a duration from one minute to one week"
+  ],
+  "ServerUnknownAction": [
+    "Неизвестное действие",
+    "Unknown action"
+  ],
+  "ServerCouldNotDisconnectTheParticipantFromVoice": [
+    "Не удалось отключить от голосовой. Повторите действие.",
+    "Could not disconnect the participant from voice. Try again."
+  ],
+  "ServerTheProfileWasBlockedButItsCall": [
+    "Профиль заблокирован, но завершить текущий звонок не удалось. Повторите отключение.",
+    "The profile was blocked but its call is still active. Try disconnecting again."
+  ],
+  "ServerInsufficientPermissions": [
+    "Недостаточно прав",
+    "Insufficient permissions"
+  ],
+  "ServerCheckTheRoleNameAndPermissions": [
+    "Проверьте название и разрешения роли",
+    "Check the role name and permissions"
+  ],
+  "ServerUnknownOrDuplicatePermission": [
+    "Неизвестное или повторное разрешение",
+    "Unknown or duplicate permission"
+  ],
+  "ServerOnlyTheOwnerCanRenameTheOwner": [
+    "Название роли владельца может менять только владелец",
+    "Only the owner can rename the owner role"
+  ],
+  "ServerTheOwnerRoleCanOnlyBeRenamed": [
+    "Роль владельца можно только переименовать; её права закреплены",
+    "The owner role can only be renamed. Its permissions are fixed"
+  ],
+  "ServerUpTo64RolesAreSupported": [
+    "Не более 64 ролей",
+    "Up to 64 roles are supported"
+  ],
+  "ServerRoleNotFound": [
+    "Роль не найдена",
+    "Role not found"
+  ],
+  "ServerTheBaseRoleCanOnlyBeRenamed": [
+    "Базовую роль можно только переименовать",
+    "The base role can only be renamed"
+  ],
+  "ServerTheBaseAdministratorRoleCannotBeRemoved": [
+    "Базовую роль администратора нельзя удалить",
+    "The base administrator role cannot be removed"
+  ],
+  "ServerYouCannotChangeYourOwnRoleOr": [
+    "Нельзя изменять свою роль или роль с более широкими правами",
+    "You cannot change your own role or a role with greater permissions"
+  ],
+  "ServerYouCannotGrantPermissionsYouDoNot": [
+    "Нельзя выдать разрешения, которых у вас нет",
+    "You cannot grant permissions you do not have"
+  ],
+  "ServerOnlyTheOwnerCanChangeThisParticipant": [
+    "Роли этого участника может изменить только владелец; свои роли менять нельзя",
+    "Only the owner can change this participant’s roles. You cannot change your own roles"
+  ],
+  "ServerTooManyRoles": [
+    "Слишком много ролей",
+    "Too many roles"
+  ],
+  "ServerInsufficientPermissionsToChangeThisParticipantS": [
+    "Недостаточно прав для изменения ролей участника",
+    "Insufficient permissions to change this participant’s roles"
+  ],
+  "ServerChannelAndSectionTypesMustMatch": [
+    "Тип канала должен совпадать с типом секции",
+    "Channel and section types must match"
+  ],
+  "ServerSectionNotFound": [
+    "Секция не найдена",
+    "Section not found"
+  ],
+  "ServerKeepAtLeastOneSection": [
+    "Оставьте хотя бы одну секцию",
+    "Keep at least one section"
+  ],
+  "ServerMoveOrDeleteTheChannelsInThis": [
+    "Сначала перенесите или удалите каналы секции",
+    "Move or delete the channels in this section first"
+  ],
+  "ServerSectionNamesMustContain160Characters": [
+    "Название секции: 1–60 символов",
+    "Section names must contain 1–60 characters"
+  ],
+  "ServerYouCanCreateUpTo32Sections": [
+    "Можно создать до 32 секций",
+    "You can create up to 32 sections"
+  ],
+  "ServerSelectASectionType": [
+    "Выберите тип секции",
+    "Select a section type"
+  ],
+  "ServerTheServerStorageLimitHasBeenReached": [
+    "Лимит хранилища сервера исчерпан. Владелец может очистить историю или увеличить лимит.",
+    "The server storage limit has been reached. The owner can clear history or increase the limit."
+  ],
+  "ServerTheServerIsLowOnDiskSpace": [
+    "На диске сервера мало свободного места. Новые данные временно не принимаются.",
+    "The server is low on disk space and is temporarily refusing new data."
+  ],
+  "ServerOnlyTheOwnerCanChangeStorageSettingsError": [
+    "Только владелец может менять хранилище",
+    "Only the owner can change storage settings"
+  ],
+  "ServerTheLimitCannotExceedDiskCapacity": [
+    "Лимит не может превышать объём диска",
+    "The limit cannot exceed disk capacity"
+  ],
+  "ServerFileSizeMustBeBetween1Mb": [
+    "Размер файла должен быть от 1 МБ до 80% лимита хранения, максимум 1536 МБ",
+    "File size must be between 1 MB and 80% of the storage limit, up to 1536 MB"
+  ],
+  "ServerTheInvitationIsInvalidOrHasExpired": [
+    "Приглашение недействительно или срок его действия истёк",
+    "The invitation is invalid or has expired"
+  ],
+  "ServerTheOwnerHasBlockedAccessForThis": [
+    "Доступ этого профиля заблокирован владельцем.",
+    "The owner has blocked access for this profile."
+  ],
+  "ServerTestParticipantLimitReached": [
+    "Достигнут лимит участников теста",
+    "Test participant limit reached"
+  ],
+  "ServerAdministratorsCanOnlyPromoteRegularMembersTo": [
+    "Администратор может только назначить обычного участника администратором",
+    "Administrators can only promote regular members to administrators"
+  ],
+  "ServerOnlyTheAdministratorRoleCanBeAssigned": [
+    "Можно назначить или снять только роль администратора",
+    "Only the administrator role can be assigned or removed"
+  ],
+  "ServerNamesMustContain160Characters": [
+    "Название: от 1 до 60 символов",
+    "Names must contain 1–60 characters"
+  ],
+  "ServerInvalidServerAvatar": [
+    "Некорректный аватар сервера",
+    "Invalid server avatar"
+  ],
+  "ServerLabelsCanContainUpTo200Characters": [
+    "Подпись: до 200 символов",
+    "Labels can contain up to 200 characters"
+  ],
+  "ServerNamesMustBe160CharactersAnd": [
+    "Название: 1–60 символов, описание: до 200",
+    "Names must be 1–60 characters and descriptions up to 200"
+  ],
+  "ServerSelectAVoiceOrTextRoom": [
+    "Выберите голосовую или текстовую комнату",
+    "Select a voice or text room"
+  ],
+  "ServerTestRoomLimitReached64IncludingArchived": [
+    "Достигнут лимит комнат теста (64, включая архив)",
+    "Test room limit reached (64, including archived rooms)"
+  ],
+  "ServerThisRoomHasAlreadyBeenDeleted": [
+    "Комната уже удалена",
+    "This room has already been deleted"
+  ],
+  "GameOverlay": [
+    "Игровой оверлей",
+    "Game overlay"
+  ],
+  "EnableGameOverlay": [
+    "Включить игровой оверлей",
+    "Enable game overlay"
+  ],
+  "DisableGameOverlay": [
+    "Выключить игровой оверлей",
+    "Disable game overlay"
+  ],
+  "OverlayHelp": [
+    "Когда участник говорит, его аватарка и имя становятся ярче. Для игры выберите оконный режим или режим без рамок.",
+    "A speaker’s avatar and name brighten while they talk. Use windowed or borderless mode in games."
+  ],
+  "OverlayPosition": [
+    "Положение на экране",
+    "Screen position"
+  ],
+  "OverlayMonitor": [
+    "Монитор",
+    "Monitor"
+  ],
+  "OverlayPrimaryMonitor": [
+    "Основной монитор",
+    "Primary monitor"
+  ],
+  "OverlayPeopleOpacity": [
+    "Непрозрачность аватарок и ников",
+    "Avatar and name opacity"
+  ],
+  "OverlayBackgroundOpacity": [
+    "Непрозрачность фона",
+    "Background opacity"
+  ],
+  "TestGameOverlay": [
+    "Проверить оверлей",
+    "Test overlay"
+  ],
+  "InkPen": [
+    "Рисовать",
+    "Draw"
+  ],
+  "InkChecking": [
+    "Проверяем доступ к рисованию…",
+    "Checking drawing access…"
+  ],
+  "InkAskPresenter": [
+    "Рисование станет доступно, когда ведущий даст разрешение.",
+    "You can draw once the presenter allows it."
+  ],
+  "InkNeedsPermission": [
+    "Рисование выключено ведущим",
+    "Drawing is turned off by the presenter"
+  ],
+  "InkUnavailable": [
+    "Для рисования нужны совместимые версии сервера и клиента ведущего",
+    "Drawing requires a compatible server and presenter app"
+  ],
+  "InkClearMine": [
+    "Стереть мои рисунки",
+    "Clear my drawings"
+  ],
+  "InkClearAll": [
+    "Стереть все рисунки",
+    "Clear all drawings"
+  ],
+  "InkOnDesktop": [
+    "Рисовать на экране",
+    "Draw on screen"
+  ],
+  "InkExitHint": [
+    "Esc — закончить рисование",
+    "Esc to finish drawing"
+  ],
+  "InkSendFailed": [
+    "Не удалось передать рисунок в звонок.",
+    "Could not send the drawing to the call."
+  ],
+  "MoveMembers": [
+    "Перенос участников между голосовыми каналами",
+    "Move members between voice channels"
+  ],
+  "VoiceMoveFailed": [
+    "Перенос не завершён. Попробуйте ещё раз.",
+    "The move did not complete. Please try again."
+  ],
+  "StopOverlayPreview": [
+    "Завершить проверку",
+    "Stop preview"
+  ],
+  "MemberOnline": [
+    "В сети",
+    "Online"
+  ]
+}

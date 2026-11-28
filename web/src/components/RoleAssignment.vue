@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import type { Member, Role } from '../composables/useWorkspace';
 import { permitted } from '../composables/roles';
@@ -93,19 +94,19 @@ onBeforeUnmount(() => {
     ref="trigger"
     type="button"
     class="soft-button"
-    :aria-label="'Роли: ' + member.name"
+    :aria-label="t('Roles2') + ' ' + member.name"
     :aria-expanded="open"
     aria-haspopup="dialog"
     @click="toggle"
   >
-    Роли</button
+    {{ t('Roles') }}</button
   ><Teleport to="body"
     ><div
       v-if="open"
       ref="panel"
       class="role-popover"
       role="dialog"
-      :aria-label="'Роли: ' + member.name"
+      :aria-label="t('Roles2') + ' ' + member.name"
       :style="{ left: left + 'px', top: top + 'px' }"
     >
       <strong>{{ member.name }}</strong
@@ -118,9 +119,9 @@ onBeforeUnmount(() => {
           :disabled="busy || !role.permissions.every((p) => permitted(self, p))"
           @change="set(role.id, ($event.target as HTMLInputElement).checked)"
         /><span>{{ role.name }}</span></label
-      ><small v-if="roles.length < 2">Нет дополнительных ролей</small>
-      <p v-if="error" role="alert">{{ error }}</p>
-      <span class="sr-only" role="status">{{ busy ? 'Сохраняем роли…' : '' }}</span>
+      ><small v-if="roles.length < 2">{{ t('NoAdditionalRoles') }}</small>
+      <p v-if="error" role="alert">{{ uiMessage(error) }}</p>
+      <span class="sr-only" role="status">{{ busy ? t('WebSavingRoles') : '' }}</span>
     </div></Teleport
   >
 </template>

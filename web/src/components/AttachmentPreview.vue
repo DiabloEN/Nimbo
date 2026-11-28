@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import AppIcon from './AppIcon.vue';
 import AudioAttachment from './AudioAttachment.vue';
@@ -121,8 +122,8 @@ function backdrop(e: MouseEvent) {
 function sizeLabel() {
   const bytes = props.size || props.file?.size || 0;
   return bytes < 1024 * 1024
-    ? `${(bytes / 1024).toFixed(1)} КБ`
-    : `${(bytes / 1024 / 1024).toFixed(2)} МБ`;
+    ? t('Web1KB', (bytes / 1024).toFixed(1))
+    : t('Web1MB', (bytes / 1024 / 1024).toFixed(2));
 }
 const host = ref<HTMLElement>(),
   url = ref(''),
@@ -219,13 +220,13 @@ function failed() {
           type="button"
           class="image-open"
           :disabled="!url"
-          :aria-label="'Открыть ' + name"
+          :aria-label="t('Open') + ' ' + name"
           @click="open"
         >
           <img v-if="url" :src="url" :alt="name" @load="measured" @error="failed" /><span
             v-else
             class="media-placeholder"
-            aria-label="Изображение"
+            :aria-label="t('WebImage')"
           />
         </button>
         <button
@@ -233,7 +234,7 @@ function failed() {
           type="button"
           class="video-open"
           :disabled="!url"
-          :aria-label="'Открыть видео ' + name"
+          :aria-label="t('WebOpenVideo') + ' ' + name"
           @click="open"
         >
           <video
@@ -273,8 +274,8 @@ function failed() {
             v-if="media?.kind === 'video' && !compact"
             type="button"
             class="media-action"
-            aria-label="Открыть видео крупно"
-            title="Открыть видео крупно"
+            :aria-label="t('ExpandVideo')"
+            :title="t('ExpandVideo')"
             @click="open"
           >
             <svg
@@ -293,8 +294,8 @@ function failed() {
             type="button"
             class="media-action"
             :disabled="downloading"
-            :aria-label="'Скачать ' + name"
-            :title="downloading ? 'Загрузка…' : 'Скачать'"
+            :aria-label="t('Download2') + ' ' + name"
+            :title="downloading ? t('WebLoading') : t('Download2')"
             @click="emit('download')"
           >
             <AppIcon name="download" :size="18" />
@@ -319,9 +320,9 @@ function failed() {
         >
           <AppIcon name="download" :size="20" /><span
             >{{ name }}<small>{{ sizeLabel() }}</small></span
-          ><small>{{ downloading ? 'Загрузка…' : 'Скачать' }}</small>
+          ><small>{{ downloading ? t('WebLoading') : t('Download2') }}</small>
         </button>
-        <p v-if="error" class="field-help">{{ error }}</p>
+        <p v-if="error" class="field-help">{{ uiMessage(error) }}</p>
       </template>
     </template>
   </div>
@@ -345,7 +346,7 @@ function failed() {
         ><button
           type="button"
           class="media-action"
-          aria-label="Закрыть просмотр"
+          :aria-label="t('CloseViewer')"
           autofocus
           @click="close"
         >
@@ -353,7 +354,7 @@ function failed() {
         </button>
       </header>
       <p v-if="!viewItem.src" class="viewer-loading" role="status">
-        {{ viewError || 'Загружаем…' }}
+        {{ uiMessage(viewError) || t('Loading') }}
       </p>
       <img v-else-if="viewKind === 'image'" :src="viewItem.src" :alt="viewItem.name" /><video
         v-else
@@ -365,12 +366,16 @@ function failed() {
         preload="metadata"
         :aria-label="viewItem.name"
       />
-      <nav v-if="galleryCount > 1" class="gallery-navigation" aria-label="Вложения сообщения">
+      <nav
+        v-if="galleryCount > 1"
+        class="gallery-navigation"
+        :aria-label="t('WebMessageAttachments')"
+      >
         <button
           type="button"
           class="media-action viewer-control gallery-previous"
           :disabled="viewIndex === 0"
-          aria-label="Предыдущее вложение"
+          :aria-label="t('PreviousAttachment')"
           @click="step(-1)"
         >
           <svg
@@ -387,7 +392,7 @@ function failed() {
           type="button"
           class="media-action viewer-control gallery-next"
           :disabled="viewIndex === galleryCount - 1"
-          aria-label="Следующее вложение"
+          :aria-label="t('NextAttachment')"
           @click="step(1)"
         >
           <svg
@@ -407,8 +412,8 @@ function failed() {
         type="button"
         class="media-action viewer-control viewer-download"
         :disabled="downloading"
-        aria-label="Скачать файл"
-        title="Скачать"
+        :aria-label="t('DownloadFile')"
+        :title="t('Download2')"
         @click="emit('download', gallery ? viewIndex : undefined)"
       >
         <AppIcon name="download" :size="20" />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import SoftButton from './SoftButton.vue';
 import { ref, watch, onBeforeUnmount } from 'vue';
 import type { LocalNoiseEngine } from '../composables/audioLab';
@@ -160,20 +161,20 @@ onBeforeUnmount(stop);
   <div class="audio-tests">
     <div class="button-row">
       <SoftButton :disabled="inCall || mode === 'sound'" @click="start('mic')">
-        {{ mode === 'mic' ? 'Остановить проверку' : 'Проверить микрофон' }}</SoftButton
+        {{ mode === 'mic' ? t('StopTest') : t('TestMicrophone') }}</SoftButton
       ><SoftButton :disabled="mode === 'mic'" @click="start('sound')">
-        {{ mode === 'sound' ? 'Остановить звук' : 'Проверить звук' }}
+        {{ mode === 'sound' ? t('StopSound') : t('TestSound') }}
       </SoftButton>
     </div>
     <progress
       v-if="mode === 'mic'"
       :value="level"
       max="100"
-      aria-label="Уровень микрофона"
+      :aria-label="t('MicrophoneLevel')"
     ></progress>
     <p v-if="inCall" class="field-help">
-      Для прослушивания своего микрофона выйдите из голосовой комнаты.
+      {{ t('LeaveTheVoiceChannelToListenTo') }}
     </p>
-    <p v-if="note" class="field-help" role="status">{{ note }}</p>
+    <p v-if="note" class="field-help" role="status">{{ uiMessage(note) }}</p>
   </div>
 </template>

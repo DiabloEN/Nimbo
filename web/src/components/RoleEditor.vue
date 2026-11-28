@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { computed, nextTick, ref } from 'vue';
 import type { Member, Role } from '../composables/useWorkspace';
 import { permissionLabels, permitted } from '../composables/roles';
@@ -85,15 +86,16 @@ function confirmRemoval(role: Role) {
   removal.value = role;
 }
 function describe(role: Role) {
-  if (role.id === 'owner') return 'Все права владельца закреплены. Можно изменить только название.';
+  if (role.id === 'owner') return t('TheOwnerHasAllPermissionsOnlyThe');
   return (
-    role.permissions.map((p) => permissionLabels[p]).join(' · ') || 'Без дополнительных разрешений'
+    role.permissions.map((p) => uiMessage(permissionLabels[p])).join(' · ') ||
+    t('NoAdditionalPermissions')
   );
 }
 </script>
 <template>
   <section ref="root" class="role-editor">
-    <p class="field-help">Участнику можно выдать несколько ролей. Их разрешения складываются.</p>
+    <p class="field-help">{{ t('MembersCanHaveSeveralRolesTheirPermissions') }}</p>
     <ul class="managed-list role-list">
       <li
         v-for="role in displayedRoles"
@@ -111,16 +113,16 @@ function describe(role: Role) {
             <input
               v-model="name"
               class="role-name-input"
-              aria-label="Название роли"
-              placeholder="Название роли"
+              :aria-label="t('RoleName')"
+              :placeholder="t('RoleName')"
               required
               maxlength="40"
               :disabled="busy"
             />
             <div v-if="nameOnly(role.id)" class="role-edit-actions">
-              <button class="soft-button" :disabled="busy">Сохранить</button
+              <button class="soft-button" :disabled="busy">{{ t('Save') }}</button
               ><button type="button" class="text-button" :disabled="busy" @click="cancel">
-                Отмена
+                {{ t('Cancel') }}
               </button>
             </div>
           </div>
@@ -133,17 +135,17 @@ function describe(role: Role) {
                   type="checkbox"
                   :value="id"
                   :disabled="busy || !permitted(self, id)"
-                /><span>{{ title }}</span></label
+                /><span>{{ uiMessage(title) }}</span></label
               >
             </div>
             <div class="role-edit-actions">
-              <button class="primary" :disabled="busy">Сохранить</button
+              <button class="primary" :disabled="busy">{{ t('Save') }}</button
               ><button type="button" class="text-button" :disabled="busy" @click="cancel">
-                Отмена
+                {{ t('Cancel') }}
               </button>
             </div>
           </div>
-          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+          <p v-if="error" class="form-error" role="alert">{{ uiMessage(error) }}</p>
         </form>
         <template v-else>
           <div class="role-summary">
@@ -154,38 +156,38 @@ function describe(role: Role) {
             <button
               class="soft-button"
               :disabled="busy"
-              :aria-label="'Изменить роль ' + role.name"
+              :aria-label="t('EditRole') + ' ' + role.name"
               @click="edit(role)"
             >
-              Изменить</button
+              {{ t('Edit2') }}</button
             ><button
               v-if="!['member', 'admin', 'owner'].includes(role.id)"
               class="soft-button"
               :disabled="busy"
-              :aria-label="'Удалить роль ' + role.name"
+              :aria-label="t('DeleteRole3') + ' ' + role.name"
               @click="confirmRemoval(role)"
             >
-              Удалить
+              {{ t('Delete3') }}
             </button>
           </div>
         </template>
         <div v-if="removal?.id === role.id" class="role-removal" role="alert">
-          <h3>Удалить роль «{{ role.name }}»?</h3>
+          <h3>{{ t('DeleteRole2') }}{{ role.name }}»?</h3>
           <p class="field-help">
-            Она будет снята со всех участников ({{
-              members.filter((m) => m.roleIds?.includes(role.id)).length
-            }}). Остальные роли сохранятся.
+            {{ t('WebItWillBeRemovedFromAllMembers')
+            }}{{ members.filter((m) => m.roleIds?.includes(role.id)).length
+            }}{{ t('WebTheirOtherRolesWillBeKept') }}
           </p>
-          <p v-if="error" class="form-error">{{ error }}</p>
+          <p v-if="error" class="form-error">{{ uiMessage(error) }}</p>
           <div class="role-edit-actions">
             <button
               class="danger-button"
               :disabled="busy"
               @click="run(() => mutate('/api/roles/' + role.id, 'DELETE'))"
             >
-              Удалить роль</button
+              {{ t('DeleteRole3') }}</button
             ><button type="button" class="text-button" :disabled="busy" @click="cancel">
-              Отмена
+              {{ t('Cancel') }}
             </button>
           </div>
         </div>
@@ -196,7 +198,7 @@ function describe(role: Role) {
       class="soft-button create-role"
       @click="edit()"
     >
-      Создать роль
+      {{ t('CreateRole') }}
     </button>
   </section>
 </template>

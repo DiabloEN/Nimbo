@@ -1,3 +1,4 @@
+import { t } from '../i18n';
 import type { Member, Role } from './useWorkspace';
 export const permissionLabels: Record<string, string> = {
   manage_server: 'Название, подпись и аватар сервера',
@@ -9,7 +10,7 @@ export const permissionLabels: Record<string, string> = {
   manage_roles: 'Создание и назначение ролей',
 };
 export function roleLabel(member: Member | undefined, roles: Role[]) {
-  if (member?.role === 'owner') return roles.find((r) => r.id === 'owner')?.name || 'Владелец';
+  if (member?.role === 'owner') return roles.find((r) => r.id === 'owner')?.name || t('Owner');
   const ids = member?.roleIds ?? (member?.role === 'admin' ? ['admin'] : []);
   return (
     ids
@@ -17,7 +18,7 @@ export function roleLabel(member: Member | undefined, roles: Role[]) {
       .filter(Boolean)
       .join(', ') ||
     roles.find((r) => r.id === 'member')?.name ||
-    'Участник'
+    t('Member2')
   );
 }
 export function permitted(member: Member | undefined, permission: string) {

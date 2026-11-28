@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { computed, nextTick, onBeforeUnmount, ref } from 'vue';
 import { returnLink } from '../composables/serverLinks';
 import AppIcon from './AppIcon.vue';
@@ -26,10 +27,10 @@ async function copy() {
 </script>
 <template>
   <div class="member-server-link">
-    <button type="button" class="soft-button" title="Скопировать ссылку на сервер" @click="copy">
+    <button type="button" class="soft-button" :title="t('WebCopyServerLink')" @click="copy">
       <span class="link-label">
         <AppIcon name="copy" :size="13" />
-        <span aria-live="polite">{{ copied ? 'Скопировано' : 'Ссылка на сервер' }}</span>
+        <span aria-live="polite">{{ copied ? t('Copied') : t('WebServerLink') }}</span>
       </span>
     </button>
     <input
@@ -37,7 +38,7 @@ async function copy() {
       ref="field"
       :value="url"
       readonly
-      aria-label="Ссылка на сервер для копирования"
+      :aria-label="t('WebServerLinkToCopy')"
       @focus="field?.select()"
     />
   </div>

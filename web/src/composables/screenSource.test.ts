@@ -1,6 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { locale } from '../i18n';
 import { screenSurface, screenTrackName, screenSourceLabel } from './screenSource';
 describe('screen source labels', () => {
+  beforeEach(() => {
+    locale.value = 'ru';
+  });
+  it('updates the source label when the display language changes', () => {
+    const name = screenTrackName('window');
+    expect(screenSourceLabel(screenSurface(name))).toBe('окно');
+    locale.value = 'en';
+    expect(screenSourceLabel(screenSurface(name))).toBe('window');
+    expect(screenSourceLabel(screenSurface('screen'))).toBe('stream');
+  });
   it.each([
     ['browser', 'вкладка'],
     ['window', 'окно'],

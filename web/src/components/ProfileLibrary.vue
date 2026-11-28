@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { ref } from 'vue';
 import PasswordInput from './PasswordInput.vue';
 import AppIcon from './AppIcon.vue';
@@ -134,16 +135,12 @@ async function remove() {
 </script>
 <template>
   <section class="editor-fill profile-library" aria-labelledby="library-title">
-    <h3 id="library-title">Профили</h3>
+    <h3 id="library-title">{{ t('Profiles') }}</h3>
     <p class="field-help">
-      Загрузите профиль .nimbo или скачайте текущий с именем, аватаром, горячими клавишами и списком
-      серверов. Файл защищён паролем.
+      {{ t('ImportANimboProfileOrDownloadYour') }}
     </p>
     <p class="profile-local-note">
-      Это ваш локальный профиль, облачного аккаунта нет. Файл .nimbo позволяет перенести его на
-      другое устройство и войти на совместимые серверы Nimbo. Храните резервную копию и пароль к
-      ней: если удалить данные браузера без копии файла, список серверов и сохранённые доступы не
-      восстановить.
+      {{ t('YourProfileIsStoredLocallyYouCan') }}
     </p>
     <div class="library-actions">
       <button
@@ -155,9 +152,10 @@ async function remove() {
           exportOpen = true;
         "
       >
-        Скачать профиль</button
+        {{ t('DownloadProfile') }}</button
       ><label class="file-button" :class="{ disabled: busy || exporting }"
-        >Загрузить профиль<input
+        >{{ t('ImportProfile')
+        }}<input
           type="file"
           accept=".nimbo,.json,application/json,application/octet-stream"
           :disabled="busy || exporting"
@@ -167,7 +165,8 @@ async function remove() {
     <form v-if="exportOpen" class="library-form" @submit.prevent="download">
       <div class="library-fields">
         <label
-          >Пароль файла<PasswordInput
+          >{{ t('FilePassword')
+          }}<PasswordInput
             v-model="password"
             required
             minlength="6"
@@ -175,7 +174,8 @@ async function remove() {
             autocomplete="new-password"
             :disabled="exporting" /></label
         ><label
-          >Повторите пароль<PasswordInput
+          >{{ t('RepeatPassword')
+          }}<PasswordInput
             v-model="repeat"
             required
             minlength="6"
@@ -185,19 +185,20 @@ async function remove() {
         /></label>
       </div>
       <p class="field-help">
-        От 6 символов. Пароль не отправляется на сервер; восстановить его нельзя.
+        {{ t('AtLeast6CharactersThePasswordStays') }}
       </p>
       <div class="button-row">
         <button class="primary" :disabled="exporting">
-          {{ exporting ? 'Шифруем…' : 'Скачать .nimbo' }}</button
+          {{ exporting ? t('WebEncrypting') : t('DownloadNimbo') }}</button
         ><button type="button" class="text-button" :disabled="exporting" @click="reset">
-          Отмена
+          {{ t('Cancel') }}
         </button>
       </div>
     </form>
     <form v-if="encrypted" class="library-form" @submit.prevent="unlock">
       <label
-        >Пароль загружаемого файла<PasswordInput
+        >{{ t('PasswordForTheImportedFile')
+        }}<PasswordInput
           v-model="importPassword"
           required
           minlength="6"
@@ -206,13 +207,15 @@ async function remove() {
           :disabled="busy"
       /></label>
       <div class="button-row">
-        <button class="primary" :disabled="busy">{{ busy ? 'Открываем…' : 'Загрузить' }}</button
-        ><button type="button" class="text-button" :disabled="busy" @click="reset">Отмена</button>
+        <button class="primary" :disabled="busy">{{ busy ? t('WebOpening') : t('Upload') }}</button
+        ><button type="button" class="text-button" :disabled="busy" @click="reset">
+          {{ t('Cancel') }}
+        </button>
       </div>
     </form>
     <div class="saved-profiles">
       <h4>
-        В этом браузере <span>{{ profiles.length }}</span>
+        {{ t('OnThisDevice') }} <span>{{ profiles.length }}</span>
       </h4>
       <ul>
         <li v-for="entry in profiles" :key="entry.id">
@@ -227,8 +230,8 @@ async function remove() {
               <strong>{{ entry.profile.name }}</strong
               ><small>{{
                 entry.id === activeId
-                  ? 'Текущий профиль'
-                  : 'Серверов: ' + entry.profile.servers.length
+                  ? t('CurrentProfile')
+                  : t('Servers') + ' ' + entry.profile.servers.length
               }}</small>
             </div>
             <button
@@ -236,16 +239,16 @@ async function remove() {
               type="button"
               class="soft-button switch-profile"
               :disabled="busy || exporting"
-              :aria-label="'Переключиться на ' + entry.profile.name"
+              :aria-label="t('WebSwitchTo') + ' ' + entry.profile.name"
               @click="beginSwitch(entry.id)"
             >
-              Войти</button
+              {{ t('SignIn') }}</button
             ><button
               type="button"
               class="remove-profile"
               :disabled="busy || exporting"
-              :aria-label="'Удалить профиль ' + entry.profile.name"
-              title="Удалить из браузера"
+              :aria-label="t('RemoveProfile2') + ' ' + entry.profile.name"
+              :title="t('WebRemoveFromBrowser')"
               @click="
                 reset();
                 removing = entry.id;
@@ -260,7 +263,8 @@ async function remove() {
             @submit.prevent="activate"
           >
             <label
-              >Код приглашения для первого входа<input
+              >{{ t('InvitationCodeForFirstSignIn')
+              }}<input
                 v-model="code"
                 type="password"
                 required
@@ -269,35 +273,33 @@ async function remove() {
                 :disabled="busy"
             /></label>
             <p class="field-help">
-              При переключении текущий звонок завершится. Если профиль ещё не был на этом сервере,
-              он присоединится как новый участник.
+              {{ t('SwitchingEndsTheCurrentCallIfThis') }}
             </p>
             <div class="button-row">
               <button class="primary" :disabled="busy">
-                {{ busy ? 'Входим…' : 'Переключиться' }}</button
+                {{ busy ? t('WebSigningIn') : t('Switch') }}</button
               ><button type="button" class="text-button" :disabled="busy" @click="reset">
-                Отмена
+                {{ t('Cancel') }}
               </button>
             </div>
           </form>
           <div v-if="removing === entry.id" class="library-form">
             <p class="field-help">
-              Удалить профиль из этого браузера? Скачанные файлы и профиль на сервере останутся.{{
-                entry.id === activeId ? ' Вы выйдете из текущего профиля.' : ''
-              }}
+              {{ t('RemoveThisProfileFromThisDeviceDownloaded')
+              }}{{ entry.id === activeId ? ' ' + t('YouWillBeSignedOutOfThis') : '' }}
             </p>
             <div class="button-row">
               <button type="button" class="danger-button" :disabled="busy" @click="remove">
-                Удалить профиль</button
+                {{ t('RemoveProfile2') }}</button
               ><button type="button" class="text-button" :disabled="busy" @click="reset">
-                Отмена
+                {{ t('Cancel') }}
               </button>
             </div>
           </div>
         </li>
       </ul>
     </div>
-    <p v-if="note" class="field-help" role="status">{{ note }}</p>
+    <p v-if="note" class="field-help" role="status">{{ uiMessage(note) }}</p>
   </section>
 </template>
 <style scoped>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { readServerLink } from '../composables/serverLinks';
 const props = defineProps<{
@@ -8,9 +9,16 @@ const props = defineProps<{
   message: string;
   request: (path: string) => Promise<any>;
 }>();
-type Card = { title?: string; description?: string; image?: string; price?: string };
+type Card = {
+  title?: string;
+  description?: string;
+  image?: string;
+  price?: string;
+};
+const localCard = ref<'WebNimboInviteCard' | 'WebNimboServerCard'>();
 const root = ref<HTMLElement>();
 const card = ref<Card>({});
+const linkTitle = computed(() => (localCard.value ? t(localCard.value) : card.value.title));
 const playing = ref(false);
 const visible = ref(false);
 const url = computed(() => new URL(props.href));
@@ -50,12 +58,13 @@ watch(
       current = false;
     });
     card.value = {};
+    localCard.value = undefined;
     playing.value = false;
     if (!visible.value) return;
     const link = readServerLink(props.href);
     if (link) {
+      localCard.value = link.code ? 'WebNimboInviteCard' : 'WebNimboServerCard';
       card.value = {
-        title: link.code ? 'Приглашение в Nimbo.' : 'Сервер Nimbo.',
         image: '/favicon.svg',
       };
       return;
@@ -77,11 +86,11 @@ watch(
 </script>
 <template>
   <div ref="root" class="preview-anchor">
-    <div v-if="youtube || card.title" class="link-card">
+    <div v-if="youtube || linkTitle" class="link-card">
       <iframe
         v-if="playing && youtube"
         :src="'https://www.youtube-nocookie.com/embed/' + youtube + '?autoplay=1'"
-        title="Видео YouTube"
+        :title="t('YoutubeVideo')"
         referrerpolicy="strict-origin-when-cross-origin"
         allow="autoplay; fullscreen; picture-in-picture"
         allowfullscreen
@@ -90,20 +99,18 @@ watch(
         v-else-if="youtube"
         type="button"
         class="video-preview"
-        :aria-label="
-          card.title ? 'Воспроизвести видео: ' + card.title : 'Воспроизвести видео YouTube'
-        "
+        :aria-label="linkTitle ? t('PlayVideo') + ' ' + linkTitle : t('PlayYoutubeVideo')"
         @click="playing = true"
       >
         <img v-if="card.image" alt="" :src="card.image" />
-        <span class="video-title">{{ card.title || 'Видео YouTube' }}</span>
+        <span class="video-title">{{ linkTitle || t('YoutubeVideo') }}</span>
         <span class="video-play" aria-hidden="true">▶</span>
       </button>
       <a v-else :href="href" target="_blank" rel="noopener noreferrer">
         <img v-if="card.image" alt="" :src="card.image" />
         <div>
           <small>{{ url.hostname }}</small
-          ><strong>{{ card.title }}</strong> <span v-if="card.price">{{ card.price }}</span>
+          ><strong>{{ linkTitle }}</strong> <span v-if="card.price">{{ card.price }}</span>
           <p v-if="card.description">{{ card.description }}</p>
         </div>
       </a>

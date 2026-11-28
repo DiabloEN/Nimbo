@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import AppIcon from './AppIcon.vue';
 defineProps<{ enabled?: boolean; available?: boolean; busy?: boolean }>();
 const emit = defineEmits<{ toggle: [] }>();
@@ -10,13 +11,13 @@ const emit = defineEmits<{ toggle: [] }>();
     :class="{ enabled }"
     :disabled="busy || !available"
     :aria-pressed="!!enabled"
-    :aria-label="enabled ? 'Выключить звук демонстрации' : 'Передавать звук демонстрации'"
+    :aria-label="enabled ? t('TurnOffSharedAudio') : t('ShareSystemAudio')"
     :title="
       !available
-        ? 'Браузер не передал звук. Запустите показ заново со звуком окна приложения или вкладки'
+        ? t('WebBrowserDidNotShareAudio')
         : enabled
-          ? 'Выключить звук демонстрации'
-          : 'Передавать звук демонстрации'
+          ? t('TurnOffSharedAudio')
+          : t('ShareSystemAudio')
     "
     @click="emit('toggle')"
   >

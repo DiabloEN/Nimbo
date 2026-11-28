@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import ChannelPostingSettings from './ChannelPostingSettings.vue';
 import AppSelect from './AppSelect.vue';
 import ChannelIconPicker from './ChannelIconPicker.vue';
@@ -271,7 +272,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
 </script>
 <template>
   <div class="channel-editor">
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ uiMessage(error) }}</p>
     <TransitionGroup name="order" tag="div"
       ><section
         v-for="group in groups"
@@ -287,8 +288,8 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
           <button
             class="drag-handle"
             :disabled="busy || !!editing || !!adding"
-            :aria-label="`Переместить секцию ${group.title}`"
-            title="Перетащите или используйте стрелки вверх/вниз"
+            :aria-label="t('WebMoveSection1', group.title)"
+            :title="t('DragOrUseTheUpAndDown')"
             @pointerdown="startPointer($event, 'section', group.kind, group.kind)"
             @keydown="keyboard($event, 'section', group.kind, group.kind)"
           >
@@ -302,7 +303,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             <input
               :id="'section-name-' + group.kind"
               v-model="sectionName"
-              aria-label="Название секции"
+              :aria-label="t('SectionName')"
               maxlength="60"
               required
               :disabled="busy"
@@ -311,8 +312,8 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
               type="submit"
               class="section-action"
               :disabled="busy"
-              aria-label="Сохранить название секции"
-              title="Сохранить"
+              :aria-label="t('SaveSectionName')"
+              :title="t('Save')"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path
@@ -327,7 +328,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
               type="button"
               class="section-action"
               :disabled="busy"
-              aria-label="Отменить переименование"
+              :aria-label="t('CancelRename')"
               @click="sectionEditing = null"
             >
               <AppIcon name="close" :size="16" />
@@ -337,23 +338,23 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             v-else
             class="section-name"
             :disabled="busy"
-            :aria-label="'Изменить секцию ' + group.title"
+            :aria-label="t('EditSection') + ' ' + group.title"
             @click="editSection(sections.find((s) => s.id === group.kind))"
           >
             {{ group.title }}</button
-          ><span class="section-kind">{{ group.type === 'voice' ? 'Голосовая' : 'Текстовая' }}</span
+          ><span class="section-kind">{{ group.type === 'voice' ? t('Voice') : t('Text') }}</span
           ><button
             v-if="!group.channels.length && sections.length > 1"
             class="text-button"
             :disabled="busy"
-            :aria-label="'Удалить пустую секцию ' + group.title"
+            :aria-label="t('DeleteEmptySection') + ' ' + group.title"
             @click="run(() => mutate('/api/sections/' + group.kind, 'DELETE'))"
           >
             <AppIcon name="close" :size="16" /></button
           ><button
             class="text-button"
             :disabled="busy"
-            :aria-label="`Добавить канал: ${group.title}`"
+            :aria-label="t('WebAddChannel1', group.title)"
             @click="
               cancel();
               targetSection = group.kind;
@@ -361,7 +362,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
               icon = group.type === 'voice' ? 'sound' : 'hash';
             "
           >
-            <AppIcon name="plus" :size="16" />Добавить
+            <AppIcon name="plus" :size="16" />{{ t('Add') }}
           </button>
         </header>
         <TransitionGroup name="order" tag="ul"
@@ -378,8 +379,8 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             <button
               class="drag-handle"
               :disabled="busy || !!editing || !!adding"
-              :aria-label="`Переместить канал ${ch.name}`"
-              title="Перетащите или используйте стрелки вверх/вниз"
+              :aria-label="t('WebMoveChannel1', ch.name)"
+              :title="t('DragOrUseTheUpAndDown')"
               @pointerdown="startPointer($event, 'channel', ch.id, ch.section || ch.kind)"
               @keydown="keyboard($event, 'channel', ch.id, ch.section || ch.kind)"
             >
@@ -392,12 +393,12 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             <form v-if="editing === ch.id" class="inline-channel-form" @submit.prevent="save">
               <ChannelIconPicker v-model="icon" :disabled="busy" /><input
                 v-model="name"
-                :aria-label="`Название канала ${ch.name}`"
+                :aria-label="t('WebChannelName1', ch.name)"
                 required
                 maxlength="60"
                 :disabled="busy"
                 @keydown.esc.prevent="cancel"
-              /><select v-model="targetSection" aria-label="Секция канала" :disabled="busy">
+              /><select v-model="targetSection" :aria-label="t('ChannelSection')" :disabled="busy">
                 <option
                   v-for="s in sections.filter((s) => s.kind === ch.kind)"
                   :key="s.id"
@@ -414,16 +415,16 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
                 type="submit"
                 class="text-button"
                 :disabled="busy"
-                aria-label="Сохранить канал"
-                title="Сохранить"
+                :aria-label="t('SaveChannel')"
+                :title="t('Save')"
               >
                 ✓</button
               ><button
                 type="button"
                 class="text-button"
                 :disabled="busy"
-                aria-label="Отменить изменения канала"
-                title="Отмена"
+                :aria-label="t('CancelChannelChanges')"
+                :title="t('Cancel')"
                 @click="cancel"
               >
                 <AppIcon name="close" :size="16" />
@@ -432,20 +433,20 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             <template v-else
               ><strong
                 >{{ ch.name
-                }}<small v-if="ch.posting?.mode === 'roles'" class="posting-hint"
-                  >Запись по ролям</small
-                ></strong
+                }}<small v-if="ch.posting?.mode === 'roles'" class="posting-hint">{{
+                  t('PostByRole')
+                }}</small></strong
               ><button
                 class="text-button"
                 :disabled="busy"
-                :aria-label="`Изменить ${ch.name}`"
+                :aria-label="t('WebEdit1', ch.name)"
                 @click="edit(ch)"
               >
-                Изменить</button
+                {{ t('Edit2') }}</button
               ><button
                 class="icon-button"
                 :disabled="busy"
-                :aria-label="`Удалить ${ch.name}`"
+                :aria-label="t('WebDelete1', ch.name)"
                 @click="removal = ch"
               >
                 <AppIcon name="close" :size="17" /></button
@@ -458,18 +459,18 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
         >
           <ChannelIconPicker v-model="icon" :disabled="busy" /><input
             v-model="name"
-            aria-label="Название нового канала"
-            placeholder="Название канала"
+            :aria-label="t('NewChannelName')"
+            :placeholder="t('ChannelName')"
             required
             maxlength="60"
             @keydown.esc="cancel"
-          /><button class="text-button" :disabled="busy">Создать</button
+          /><button class="text-button" :disabled="busy">{{ t('Create') }}</button
           ><button
             type="button"
             class="text-button"
             :disabled="busy"
-            aria-label="Отменить изменения канала"
-            title="Отмена"
+            :aria-label="t('CancelChannelChanges')"
+            :title="t('Cancel')"
             @click="cancel"
           >
             <AppIcon name="close" :size="16" /></button
@@ -486,34 +487,34 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
         <input
           id="new-section-name"
           v-model="sectionName"
-          aria-label="Название новой секции"
-          placeholder="Название секции"
+          :aria-label="t('NewSectionName')"
+          :placeholder="t('SectionName')"
           required
           maxlength="60"
           :disabled="busy"
           @keydown.esc.prevent="sectionEditing = null"
         /><AppSelect
           id="new-section-kind"
-          label="Тип секции"
+          :label="t('SectionType')"
           v-model="sectionKind"
           :disabled="busy"
           :options="[
-            { value: 'voice', label: 'Голосовая' },
-            { value: 'text', label: 'Текстовая' },
+            { value: 'voice', label: t('Voice') },
+            { value: 'text', label: t('Text') },
           ]"
-        /><button type="submit" class="text-button" :disabled="busy">Создать</button
+        /><button type="submit" class="text-button" :disabled="busy">{{ t('Create') }}</button
         ><button
           type="button"
           class="section-action"
           :disabled="busy"
-          aria-label="Отменить создание секции"
+          :aria-label="t('CancelCreatingSection')"
           @click="sectionEditing = null"
         >
           <AppIcon name="close" :size="16" />
         </button>
       </form>
       <button v-else class="text-button" :disabled="busy" @click="editSection()">
-        <AppIcon name="plus" :size="16" />Добавить секцию
+        <AppIcon name="plus" :size="16" />{{ t('AddSection') }}
       </button>
     </div>
     <Teleport to="body"
@@ -528,9 +529,9 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
       </div></Teleport
     >
     <div v-if="removal" class="editor-fill" role="alert">
-      <h3>Удалить «{{ removal.name }}»?</h3>
+      <h3>{{ t('Delete2') }}{{ removal.name }}»?</h3>
       <p class="field-help">
-        Канал и его история будут удалены с сервера без возможности восстановления.
+        {{ t('TheChannelAndItsHistoryWillBe') }}
       </p>
       <div class="button-row">
         <button
@@ -543,8 +544,10 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             })
           "
         >
-          Удалить канал</button
-        ><button class="text-button" :disabled="busy" @click="removal = undefined">Отмена</button>
+          {{ t('DeleteChannel') }}</button
+        ><button class="text-button" :disabled="busy" @click="removal = undefined">
+          {{ t('Cancel') }}
+        </button>
       </div>
     </div>
   </div>

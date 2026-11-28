@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t } from '../i18n';
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import EffectPicker from './EffectPicker.vue';
 import AppIcon from './AppIcon.vue';
@@ -22,8 +23,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
     <button
       ref="trigger"
       type="button"
-      aria-label="Эффекты камеры"
-      title="Эффекты камеры"
+      :aria-label="t('CameraEffects')"
+      :title="t('CameraEffects')"
       :aria-expanded="open"
       aria-controls="quick-effects-panel"
       :class="{ active: enabled }"
@@ -36,11 +37,11 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
       id="quick-effects-panel"
       class="quick-effects-panel"
       role="group"
-      aria-label="Эффекты камеры"
+      :aria-label="t('CameraEffects')"
     >
       <header>
-        <strong role="status">{{ busy ? 'Применяем эффект…' : 'Эффекты камеры' }}</strong
-        ><button type="button" aria-label="Закрыть эффекты" @click="close">
+        <strong role="status">{{ busy ? t('WebApplyingEffect') : t('CameraEffects') }}</strong
+        ><button type="button" :aria-label="t('CloseEffects')" @click="close">
           <AppIcon name="close" :size="18" />
         </button>
       </header>
@@ -51,7 +52,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
         :busy="busy"
         @select="emit('select', $event)"
       />
-      <p v-if="note" class="field-help" role="status">{{ note }}</p>
+      <p v-if="note" class="field-help" role="status">{{ uiMessage(note) }}</p>
     </div>
   </div>
 </template>

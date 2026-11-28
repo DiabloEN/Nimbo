@@ -1,3 +1,4 @@
+import { locale } from '../i18n';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Room } from 'livekit-client';
 import { useAudioDevices } from './useAudioDevices';
@@ -36,6 +37,7 @@ describe('useAudioDevices', () => {
     return state;
   }
   beforeEach(() => {
+    locale.value = 'ru';
     media = {
       enumerateDevices: vi.fn().mockResolvedValue([]),
       getUserMedia: vi.fn(),
@@ -62,6 +64,26 @@ describe('useAudioDevices', () => {
     expect(state.inputs.value).toHaveLength(1);
     expect(state.note.value).toContain('Обновить список устройств');
     expect(state.busy.value).toBe(false);
+  });
+
+  it('localizes capture status but keeps a real microphone name verbatim', () => {
+    const state = create();
+    expect(state.actualInput.value).toBe('Микрофон не захватывается');
+    locale.value = 'en';
+    expect(state.actualInput.value).toBe('Microphone not capturing');
+    const raw = { readyState: 'live', label: 'Микрофон активен' };
+    const room = {
+      on: vi.fn(),
+      off: vi.fn(),
+      localParticipant: {
+        getTrackPublication: () => ({ track: { mediaStreamTrack: raw } }),
+      },
+    } as unknown as Room;
+    state.bindRoom(room);
+    expect(state.actualInput.value).toBe('Микрофон активен');
+    raw.label = '';
+    state.bindRoom(room);
+    expect(state.actualInput.value).toBe('Microphone active');
   });
 
   it('names the default input and output using the browser aliases', async () => {

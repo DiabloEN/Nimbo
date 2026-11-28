@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
 import { useMiniPlayer } from '../composables/useMiniPlayer';
 import AppIcon from './AppIcon.vue';
@@ -140,8 +141,8 @@ onBeforeUnmount(() => {
         <button
           v-if="person.local"
           class="person-leave"
-          aria-label="Выйти из голосовой комнаты"
-          title="Выйти из комнаты"
+          :aria-label="t('LeaveVoiceChannel')"
+          :title="t('LeaveRoom2')"
           @click="emit('leave')"
         >
           <AppIcon name="exit" :size="18" /></button
@@ -149,10 +150,10 @@ onBeforeUnmount(() => {
           ><span
             v-if="person.reconnecting"
             class="reconnecting-dot"
-            aria-label="Переподключается"
-            title="Переподключается"
+            :aria-label="t('WebReconnectingIndicator')"
+            :title="t('WebReconnectingIndicator')"
           ></span
-          ><span v-else-if="person.speaking" class="wave" aria-label="Говорит"
+          ><span v-else-if="person.speaking" class="wave" :aria-label="t('WebSpeaking')"
             ><i></i><i></i><i></i><i></i></span
           ><AppIcon v-else-if="!person.mic" name="mic-off" :size="14"
         /></span>
@@ -162,7 +163,7 @@ onBeforeUnmount(() => {
             :key="tile.id"
             :ref="(el) => host(tile.id, el)"
             class="media-slot camera-slot"
-            :aria-label="`Камера: ${person.name}`"
+            :aria-label="t('WebCamera1', person.name)"
           ></div
         ></template>
         <div v-else-if="screensFor(person.identity).length" class="camera-placeholder">
@@ -180,7 +181,7 @@ onBeforeUnmount(() => {
         <button
           v-if="!person.local"
           class="participant-volume"
-          :aria-label="`Громкость: ${person.name}`"
+          :aria-label="t('WebVolume1', person.name)"
           @click="emit('person-menu', person, $event)"
         >
           <AppIcon name="headphones" :size="16" />
@@ -190,8 +191,8 @@ onBeforeUnmount(() => {
             v-if="person.mic"
             type="button"
             :disabled="moderationBusy"
-            :aria-label="`Выключить микрофон: ${person.name}`"
-            title="Выключить микрофон участника"
+            :aria-label="t('WebMuteMicrophone1', person.name)"
+            :title="t('WebMuteParticipantSMicrophone')"
             @click="emit('moderate-media', person, 'mute_mic')"
           >
             <AppIcon name="mic-off" :size="16" /></button
@@ -199,8 +200,8 @@ onBeforeUnmount(() => {
             v-if="cameraFor(person.identity)"
             type="button"
             :disabled="moderationBusy"
-            :aria-label="`Выключить камеру: ${person.name}`"
-            title="Выключить камеру участника"
+            :aria-label="t('WebTurnOffCamera1', person.name)"
+            :title="t('WebTurnOffParticipantSCamera')"
             @click="emit('moderate-media', person, 'mute_camera')"
           >
             <AppIcon name="camera-off" :size="16" />
@@ -208,7 +209,8 @@ onBeforeUnmount(() => {
         </div>
         <div class="person-caption">
           <strong
-            >{{ person.name }}<span v-if="person.local || person.ownProfile"> · вы</span></strong
+            >{{ person.name
+            }}<span v-if="person.local || person.ownProfile"> {{ t('You') }}</span></strong
           >
         </div>
       </article>
@@ -218,16 +220,16 @@ onBeforeUnmount(() => {
           class="media-slot screen-slot"
           :class="{ 'capture-paused': tile.paused }"
           :style="{ aspectRatio: tile.aspectRatio || 16 / 9 }"
-          :aria-label="`Демонстрация: ${person.name}`"
+          :aria-label="t('WebSharedScreenBy', person.name)"
         >
-          <span v-if="tile.paused" class="capture-pause-note">Трансляция приостановлена</span>
+          <span v-if="tile.paused" class="capture-pause-note">{{ t('WebPausedStream') }}</span>
         </div>
         <div v-if="person.canModerateMedia" class="media-admin-actions screen-admin-actions">
           <button
             type="button"
             :disabled="moderationBusy"
-            :aria-label="`Остановить демонстрацию: ${person.name}`"
-            title="Остановить демонстрацию участника"
+            :aria-label="t('WebStopSharing1', person.name)"
+            :title="t('WebStopParticipantSScreenShare')"
             @click="emit('moderate-media', person, 'mute_screen')"
           >
             <AppIcon name="screen-off" :size="18" />
@@ -246,11 +248,11 @@ onBeforeUnmount(() => {
         </div>
         <button
           class="expand-screen"
-          :aria-label="`Развернуть трансляцию: ${person.name}`"
-          title="Развернуть трансляцию"
+          :aria-label="t('WebExpandSharedScreenBy', person.name)"
+          :title="t('ExpandStream')"
           @click="enlarge(tile)"
         >
-          <AppIcon name="expand" :size="18" /><span>Развернуть</span>
+          <AppIcon name="expand" :size="18" /><span>{{ t('Expand') }}</span>
         </button>
       </article>
     </div>
@@ -263,7 +265,7 @@ onBeforeUnmount(() => {
       :class="{ 'stream-mini': minimized }"
       :style="minimized ? mini.style.value : undefined"
       role="region"
-      aria-label="Просмотр трансляции"
+      :aria-label="t('StreamViewer')"
       @keydown.esc.stop.prevent="minimized ? close() : minimize(true)"
     >
       <header>
@@ -274,12 +276,10 @@ onBeforeUnmount(() => {
           v-if="expanded && !expanded.local && audibleScreens?.has(expanded.participantId)"
           type="button"
           class="icon-button"
-          aria-label="Заглушить звук трансляции у себя"
+          :aria-label="t('WebMuteStreamAudioForMe')"
           :aria-pressed="mutedScreens?.has(expanded.participantId)"
           :title="
-            mutedScreens?.has(expanded.participantId)
-              ? 'Включить звук у себя'
-              : 'Выключить звук у себя'
+            mutedScreens?.has(expanded.participantId) ? t('WebUnmuteForMe') : t('WebMuteForMe')
           "
           @click="emit('toggle-screen-playback', expanded.participantId)"
         >
@@ -294,12 +294,8 @@ onBeforeUnmount(() => {
           class="icon-button"
           :disabled="screenAudioBusy"
           :aria-pressed="!!screenAudio"
-          :aria-label="
-            screenAudio ? 'Выключить звук своей трансляции' : 'Включить звук своей трансляции'
-          "
-          :title="
-            screenAudio ? 'Выключить звук своей трансляции' : 'Включить звук своей трансляции'
-          "
+          :aria-label="screenAudio ? t('WebMuteMyStreamAudio') : t('WebUnmuteMyStreamAudio')"
+          :title="screenAudio ? t('WebMuteMyStreamAudio') : t('WebUnmuteMyStreamAudio')"
           @click="emit('toggle-screen-audio')"
         >
           <AppIcon :name="screenAudio ? 'sound' : 'sound-off'" :size="16" />
@@ -307,16 +303,16 @@ onBeforeUnmount(() => {
         <button
           v-if="minimized"
           class="icon-button"
-          aria-label="Развернуть трансляцию"
-          title="Развернуть"
+          :aria-label="t('ExpandStream')"
+          :title="t('Expand')"
           @click="expanded && enlarge(expanded)"
         >
           <AppIcon name="expand" :size="18" /></button
         ><button
           v-else
           class="icon-button"
-          aria-label="Свернуть трансляцию"
-          title="Свернуть в мини-плеер"
+          :aria-label="t('MinimizeStream')"
+          :title="t('SwitchToMiniPlayer')"
           @click="minimize(true)"
         >
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -324,8 +320,8 @@ onBeforeUnmount(() => {
           </svg></button
         ><button
           class="icon-button"
-          aria-label="Закрыть просмотр трансляции"
-          title="Закрыть просмотр"
+          :aria-label="t('CloseStreamViewer')"
+          :title="t('CloseViewer')"
           @click="close"
         >
           <AppIcon name="close" :size="18" />
@@ -337,15 +333,15 @@ onBeforeUnmount(() => {
           class="media-slot enlarged-slot"
           :class="{ 'capture-paused': expanded?.paused }"
         >
-          <span v-if="expanded?.paused" class="capture-pause-note">Трансляция приостановлена</span>
+          <span v-if="expanded?.paused" class="capture-pause-note">{{ t('WebPausedStream') }}</span>
         </div>
       </div>
       <button
         v-if="minimized"
         type="button"
         class="mini-resize"
-        aria-label="Изменить размер трансляции"
-        title="Изменить размер"
+        :aria-label="t('WebResizeStream')"
+        :title="t('Resize')"
         @pointerdown="mini.start($event, 'resize')"
         @keydown.left.prevent="mini.grow(-16)"
         @keydown.right.prevent="mini.grow(16)"

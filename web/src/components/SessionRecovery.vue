@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import AppIcon from './AppIcon.vue';
 defineProps<{ failed: boolean; busy: boolean }>();
 defineEmits<{ retry: [] }>();
@@ -8,16 +9,18 @@ defineEmits<{ retry: [] }>();
     <section class="session-recovery" aria-labelledby="recovery-title">
       <span class="brand">nimbo<span>.</span></span>
       <div class="modal-symbol"><AppIcon name="network" :size="26" /></div>
-      <h1 id="recovery-title">{{ failed ? 'Восстанавливаем связь' : 'Восстанавливаем вход…' }}</h1>
+      <h1 id="recovery-title">
+        {{ failed ? t('WebRestoringConnection') : t('WebRestoringSignIn') }}
+      </h1>
       <p class="field-help" role="status">
         {{
           failed
-            ? 'Сервер пока не отвечает. Повторяем подключение автоматически; заново входить не нужно.'
-            : 'Проверяем сохранённую сессию.'
+            ? t('WebTheServerIsNotRespondingReconnectingAutomaticallyYouDo')
+            : t('WebCheckingYourSavedSession')
         }}
       </p>
       <button v-if="failed" class="soft-button" :disabled="busy" @click="$emit('retry')">
-        {{ busy ? 'Подключаемся…' : 'Повторить подключение' }}
+        {{ busy ? t('Connecting') : t('WebRetryConnection') }}
       </button>
     </section>
   </main>

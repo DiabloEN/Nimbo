@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import AppIcon from './AppIcon.vue';
 defineProps<{ enabled: boolean; busy: boolean; strength?: number }>();
 const emit = defineEmits<{ strength: [value: number]; select: [value: boolean] }>();
 </script>
 <template>
-  <div class="effect-options" role="group" aria-label="Эффекты камеры">
+  <div class="effect-options" role="group" :aria-label="t('CameraEffects')">
     <div v-for="blur in [false, true]" :key="String(blur)" class="effect-choice">
       <button
         type="button"
@@ -16,11 +17,11 @@ const emit = defineEmits<{ strength: [value: number]; select: [value: boolean] }
       >
         <span class="effect-photo" :class="{ blur }" aria-hidden="true"></span
         ><span class="effect-option-caption"
-          ><strong>{{ blur ? 'Размытый фон' : 'Без эффектов' }}</strong
+          ><strong>{{ blur ? t('BlurredBackground') : t('NoEffects') }}</strong
           ><AppIcon v-if="enabled === blur" name="check" :size="17"
         /></span></button
-      ><label v-if="blur && enabled" class="blur-strength" title="Сила размытия"
-        ><span class="sr-only">Сила размытия</span
+      ><label v-if="blur && enabled" class="blur-strength" :title="t('BlurStrength')"
+        ><span class="sr-only">{{ t('BlurStrength') }}</span
         ><input
           type="range"
           min="1"

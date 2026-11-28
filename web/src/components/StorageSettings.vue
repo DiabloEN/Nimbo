@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t, locale } from '../i18n';
 import SoftButton from './SoftButton.vue';
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 const props = defineProps<{
@@ -52,9 +53,9 @@ const changed = computed(
 function size(n: number) {
   const unit = n >= 1024 ** 3 ? 3 : n >= 1024 ** 2 ? 2 : n >= 1024 ? 1 : 0;
   return (
-    new Intl.NumberFormat('ru', { maximumFractionDigits: 1 }).format(n / 1024 ** unit) +
+    new Intl.NumberFormat(locale.value, { maximumFractionDigits: 1 }).format(n / 1024 ** unit) +
     ' ' +
-    ['Б', 'КБ', 'МБ', 'ГБ'][unit]
+    uiMessage(['Б', 'КБ', 'МБ', 'ГБ'][unit])
   );
 }
 async function load(initial = false) {
@@ -95,33 +96,34 @@ onBeforeUnmount(() => clearInterval(timer));
 </script>
 <template>
   <section class="storage-settings">
-    <h3>Хранилище сервера</h3>
+    <h3>{{ t('ServerStorage') }}</h3>
     <div v-if="data" class="storage-meter">
       <div>
         <strong>{{ size(data.usedBytes) }}</strong
-        ><span>из {{ size(data.policy.limitBytes) }}</span>
+        ><span>{{ t('Of') }} {{ size(data.policy.limitBytes) }}</span>
       </div>
       <progress
         :value="data.usedBytes"
         :max="data.policy.limitBytes"
-        aria-label="Занятое место"
-      /><small>Сообщений: {{ data.messages }}</small>
+        :aria-label="t('SpaceUsed')"
+      /><small>{{ t('Messages2') }} {{ data.messages }}</small>
       <dl v-if="data.breakdown" class="storage-breakdown">
         <div v-for="[key, label] in categories" :key="key">
-          <dt>{{ label }}</dt>
+          <dt>{{ uiMessage(label) }}</dt>
           <dd>{{ size(data.breakdown[key!] || 0) }}</dd>
         </div>
       </dl>
       <p v-if="data.disk">
-        Свободно на разделе хранилища: {{ size(data.disk.freeBytes) }} из
-        {{ size(data.disk.totalBytes) }}
+        {{
+          t('FreeSpaceOnTheStorageVolume1', size(data.disk.freeBytes), size(data.disk.totalBytes))
+        }}
       </p>
-      <p v-else>Показатели диска недоступны.</p>
+      <p v-else>{{ t('DiskUsageUnavailable') }}</p>
     </div>
     <form @submit.prevent="save">
       <div class="storage-limit-row">
         <div class="storage-limit-card">
-          <label for="storage-limit">Лимит хранения</label>
+          <label for="storage-limit">{{ t('StorageLimit') }}</label>
           <div class="storage-value">
             <input
               id="storage-limit"
@@ -138,11 +140,11 @@ onBeforeUnmount(() => clearInterval(timer));
             <span id="storage-unit" class="storage-unit">GB</span>
           </div>
           <p v-if="maxLimit" id="storage-limit-help" class="field-help">
-            Максимум — {{ maxLimit.toLocaleString('ru') }} ГБ.
+            {{ t('Maximum') }} {{ maxLimit.toLocaleString(locale) }} {{ t('Gb3') }}
           </p>
         </div>
         <div v-if="data?.policy.maxFileBytes !== undefined" class="storage-limit-card">
-          <label for="file-limit">Макс. размер файла для загрузки в чат</label>
+          <label for="file-limit">{{ t('MaximumChatUploadSize') }}</label>
           <div class="storage-value">
             <input
               id="file-limit"
@@ -159,28 +161,25 @@ onBeforeUnmount(() => clearInterval(timer));
             <span id="file-unit" class="storage-unit">MB</span>
           </div>
           <p id="file-limit-help" class="field-help">
-            До
+            {{ t('UpTo') }}
             {{
               fileMaximum >= 1024 && fileMaximum % 512 === 0
-                ? (fileMaximum / 1024).toLocaleString('ru') + ' ГБ'
-                : fileMaximum.toLocaleString('ru') + ' МБ'
-            }}, в пределах 80% лимита.
+                ? (fileMaximum / 1024).toLocaleString(locale) + ' ' + t('Gb2')
+                : fileMaximum.toLocaleString(locale) + ' ' + t('Mb2')
+            }}{{ t('Within80OfTheLimit') }}
           </p>
         </div>
-        <SoftButton type="submit" :disabled="busy || !changed">Обновить</SoftButton>
+        <SoftButton type="submit" :disabled="busy || !changed">{{ t('Update') }}</SoftButton>
       </div>
       <p v-if="data?.legacyDisabledFiles" class="field-help">
-        После обновления лимитов вложения станут доступны во всех текстовых каналах с правом
-        отправки.
+        {{ t('OnceTheLimitsAreUpdatedAttachmentsWill') }}
       </p>
       <p class="field-help">
-        При заполнении 90% лимита удаляются самые старые сообщения в чатах. Удаление необратимо.
-        Если уменьшить лимит хранения и нажать «Обновить», лишняя история удалится сразу. Профили,
-        аватары и каналы сохраняются.
+        {{ t('WhenStorageReaches90OfTheLimit') }}
       </p>
     </form>
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
-    <p v-if="note" class="field-help" role="status">{{ note }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ uiMessage(error) }}</p>
+    <p v-if="note" class="field-help" role="status">{{ uiMessage(note) }}</p>
   </section>
 </template>
 <style scoped>

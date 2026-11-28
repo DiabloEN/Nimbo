@@ -1,4 +1,5 @@
-import { ref } from 'vue';
+import { t, type MessageKey } from '../i18n';
+import { computed, ref } from 'vue';
 import { Track, type LocalAudioTrack, type Room, type RoomEvent } from 'livekit-client';
 import { isLocalNoiseEngine, useAudioLab } from './audioLab';
 
@@ -8,12 +9,20 @@ export interface AudioDeviceOption {
 }
 type AudioKind = 'audioinput' | 'audiooutput';
 const activeDeviceChanged = 'activeDeviceChanged' as RoomEvent.ActiveDeviceChanged;
-const defaults = {
-  audioinput: { deviceId: 'default', label: 'По умолчанию (название недоступно)' },
-  audiooutput: { deviceId: 'default', label: 'По умолчанию (название недоступно)' },
-};
+function namedOption(
+  deviceId: string,
+  key: MessageKey,
+  ...args: (string | number)[]
+): AudioDeviceOption {
+  return {
+    deviceId,
+    get label() {
+      return t(key, ...args);
+    },
+  };
+}
 
-function defaultLabel(devices: MediaDeviceInfo[], kind: AudioKind): string {
+function defaultOption(devices: MediaDeviceInfo[], kind: AudioKind): AudioDeviceOption {
   const alias = devices.find((device) => device.kind === kind && device.deviceId === 'default');
   // Only the browser's default alias identifies the system choice; list order does not.
   const matches = alias?.groupId
@@ -29,7 +38,9 @@ function defaultLabel(devices: MediaDeviceInfo[], kind: AudioKind): string {
   const label = (matches.length === 1 ? matches[0]!.label : alias?.label || '')
     .replace(/^(?:default|по умолчанию|системный)\s*[-–—:]\s*/i, '')
     .trim();
-  return `По умолчанию (${label || 'название недоступно'})`;
+  return label
+    ? namedOption('default', 'WebSystemDefault1', label)
+    : namedOption('default', 'WebSystemDefaultNameUnavailable');
 }
 
 function permissionMessage(error: unknown): string {
@@ -53,17 +64,30 @@ export function useAudioDevices() {
     typeof HTMLMediaElement !== 'undefined' &&
     typeof (HTMLMediaElement.prototype as HTMLMediaElement & { setSinkId?: unknown }).setSinkId ===
       'function';
-  const inputs = ref<AudioDeviceOption[]>([{ ...defaults.audioinput }]);
-  const outputs = ref<AudioDeviceOption[]>([{ ...defaults.audiooutput }]);
+  const inputs = ref<AudioDeviceOption[]>([
+    namedOption('default', 'WebSystemDefaultNameUnavailable'),
+  ]);
+  const outputs = ref<AudioDeviceOption[]>([
+    namedOption('default', 'WebSystemDefaultNameUnavailable'),
+  ]);
   const inputId = ref('default');
   const outputId = ref('default');
-  const actualInput = ref('Микрофон не захватывается');
+  const capturedInput = ref<{ deviceId?: string; label: string }>();
+  const actualInput = computed(() => {
+    const captured = capturedInput.value;
+    if (!captured) return t('WebMicrophoneNotCapturing');
+    return (
+      inputs.value.find((device) => device.deviceId === captured.deviceId)?.label ||
+      captured.label ||
+      t('WebMicrophoneActive')
+    );
+  });
   try {
     inputId.value = localStorage.getItem('nimbo-input-device') || 'default';
     outputId.value = localStorage.getItem('nimbo-output-device') || 'default';
   } catch {}
   const cameraId = ref('default'),
-    cameras = ref<AudioDeviceOption[]>([{ deviceId: 'default', label: 'Камера по умолчанию' }]);
+    cameras = ref<AudioDeviceOption[]>([namedOption('default', 'DefaultCamera')]);
   const busy = ref(false);
   const note = ref('');
   let room: Room | null = null;
@@ -94,11 +118,8 @@ export function useAudioDevices() {
     const settings =
       (track as LocalAudioTrack | undefined)?.getSourceTrackSettings?.() || raw?.getSettings?.();
     if (current !== room) return;
-    const label = inputs.value.find((d) => d.deviceId === settings?.deviceId)?.label;
-    actualInput.value =
-      raw?.readyState === 'live'
-        ? label || raw.label || 'Микрофон активен'
-        : 'Микрофон не захватывается';
+    capturedInput.value =
+      raw?.readyState === 'live' ? { deviceId: settings?.deviceId, label: raw.label } : undefined;
   }
   function bindRoom(next: Room | null) {
     if (disposed) return;
@@ -294,22 +315,30 @@ export function useAudioDevices() {
       const devices = await media.enumerateDevices();
       if (disposed || version !== refreshVersion) return;
       cameras.value = [
-        { deviceId: 'default', label: 'Камера по умолчанию' },
+        namedOption('default', 'DefaultCamera'),
         ...devices
           .filter((d) => d.kind === 'videoinput' && d.deviceId && d.deviceId !== 'default')
-          .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Камера ${i + 1}` })),
+          .map((d, i) =>
+            d.label
+              ? { deviceId: d.deviceId, label: d.label }
+              : namedOption(d.deviceId, 'WebCamera1Alt', i + 1),
+          ),
       ];
       for (const kind of ['audioinput', 'audiooutput'] as const) {
         const seen = new Set(['default']);
-        const options = [{ deviceId: 'default', label: defaultLabel(devices, kind) }];
+        const options = [defaultOption(devices, kind)];
         for (const device of devices) {
           if (device.kind !== kind || !device.deviceId || seen.has(device.deviceId)) continue;
           seen.add(device.deviceId);
-          options.push({
-            deviceId: device.deviceId,
-            label:
-              device.label || `${kind === 'audioinput' ? 'Микрофон' : 'Выход'} ${options.length}`,
-          });
+          options.push(
+            device.label
+              ? { deviceId: device.deviceId, label: device.label }
+              : namedOption(
+                  device.deviceId,
+                  kind === 'audioinput' ? 'WebMicrophoneNumber' : 'WebOutputNumber',
+                  options.length,
+                ),
+          );
         }
         const selected = currentId(kind).value;
         const hasVisibleLabels = devices.some((device) => device.label);
@@ -320,10 +349,7 @@ export function useAudioDevices() {
             if (disposed || version !== refreshVersion) return;
           }
           if (currentId(kind).value !== 'default') {
-            options.push({
-              deviceId: currentId(kind).value,
-              label: 'Выбранное устройство недоступно',
-            });
+            options.push(namedOption(currentId(kind).value, 'WebSelectedDeviceUnavailable'));
           }
         }
         (kind === 'audioinput' ? inputs : outputs).value = options;

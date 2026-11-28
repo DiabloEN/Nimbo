@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n';
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
 import type { Member } from '../composables/useWorkspace';
 const props = defineProps<{
@@ -17,7 +18,7 @@ const anchor = ref<HTMLElement>(),
 const people = computed(() =>
   props.users.map((id) => ({
     id,
-    name: props.members.find((m) => m.id === id)?.name || 'Участник',
+    name: props.members.find((m) => m.id === id)?.name || t('Member2'),
   })),
 );
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -100,7 +101,9 @@ onBeforeUnmount(() => {
       class="reaction-chip"
       :class="{ selected: users.includes(selfId) }"
       :aria-pressed="users.includes(selfId)"
-      :aria-label="`${emoji}: ${users.length}. ${users.includes(selfId) ? 'Убрать' : 'Добавить'} реакцию`"
+      :aria-label="
+        t('Web123Reaction', emoji, users.length, users.includes(selfId) ? t('Remove2') : t('Add'))
+      "
       :aria-describedby="open ? id : undefined"
       :aria-disabled="disabled || undefined"
       @click="!disabled && emit('toggle')"

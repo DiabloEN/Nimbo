@@ -1,0 +1,1174 @@
+{
+  "WebSignInToThisServer": [
+    "Войти на этот сервер",
+    "Sign in to this server"
+  ],
+  "WebServersInTheFile": [
+    "Серверов в файле:",
+    "Servers in the file:"
+  ],
+  "WebThisProfileWillBeSavedInThisBrowserYour": [
+    ". Профиль сохранится в этом браузере; остальные профили останутся.",
+    ". This profile will be saved in this browser. Your other profiles will be kept."
+  ],
+  "WebSignInWithThisProfile": [
+    "Войти с этим профилем",
+    "Sign in with this profile"
+  ],
+  "WebChooseAProfile": [
+    "Выберите профиль",
+    "Choose a profile"
+  ],
+  "WebCheckingCode": [
+    "Проверяем код…",
+    "Checking code…"
+  ],
+  "WebOpenTheFirstChat": [
+    ": открыть первый чат",
+    ": open the first chat"
+  ],
+  "WebServerAvatar": [
+    "Аватар сервера",
+    "Server avatar"
+  ],
+  "WebVoiceRooms": [
+    "Голосовые комнаты",
+    "Voice rooms"
+  ],
+  "WebConnect": [
+    "Подключиться:",
+    "Connect:"
+  ],
+  "WebConnecting": [
+    "Подключение…",
+    "Connecting…"
+  ],
+  "WebReconnecting": [
+    "Переподключается…",
+    "Reconnecting…"
+  ],
+  "WebTextChannels": [
+    "Текстовые каналы",
+    "Text channels"
+  ],
+  "WebTextRooms": [
+    "Текстовые комнаты",
+    "Text rooms"
+  ],
+  "WebNoRoomsYet": [
+    "Комнат пока нет.",
+    "No rooms yet."
+  ],
+  "WebUpdateAvailable": [
+    "Доступно обновление",
+    "Update available"
+  ],
+  "WebSettingsUpdateAvailable": [
+    "Настройки · Доступно обновление",
+    "Settings · Update available"
+  ],
+  "WebVoiceRoomParticipants": [
+    "Участники голосовой комнаты",
+    "Voice room participants"
+  ],
+  "WebReconnectingAlt": [
+    "Восстанавливаем связь…",
+    "Reconnecting…"
+  ],
+  "WebJoinRoom": [
+    "Подключиться к комнате",
+    "Join room"
+  ],
+  "WebSettingsSections": [
+    "Разделы настроек",
+    "Settings sections"
+  ],
+  "WebActiveSource": [
+    "Фактический источник:",
+    "Active source:"
+  ],
+  "WebScreenSharingIsUnavailableInThisBrowser": [
+    "Показ экрана недоступен в этом браузере",
+    "Screen sharing is unavailable in this browser"
+  ],
+  "WebServerMembers": [
+    "Участники сервера",
+    "Server members"
+  ],
+  "WebCloseInvitation": [
+    "Закрыть приглашение",
+    "Close invitation"
+  ],
+  "WebInviteYourFriends": [
+    "Позовите своих.",
+    "Invite your friends."
+  ],
+  "WebCreateInvitationsInMembersAndRoles": [
+    "Приглашения создаются в настройках «Участники и роли».",
+    "Create invitations in Members and roles."
+  ],
+  "WebRoomLink": [
+    "Ссылка на комнату",
+    "Room link"
+  ],
+  "WebCopyLink": [
+    "Скопировать ссылку",
+    "Copy link"
+  ],
+  "WebToInviteANewMemberUseAnActiveInvitation": [
+    "Для нового участника используйте активное приглашение из настроек сервера.",
+    "To invite a new member, use an active invitation from server settings."
+  ],
+  "WebTheServerIsNotRespondingReconnecting": [
+    "Сервер не отвечает. Пробуем восстановить соединение…",
+    "The server is not responding. Reconnecting…"
+  ],
+  "WebServerNotResponding": [
+    "Сервер не отвечает",
+    "Server not responding"
+  ],
+  "WebCouldNotSaveCameraSettingsToTheProfile": [
+    "Не удалось сохранить настройки камеры в профиле.",
+    "Could not save camera settings to the profile."
+  ],
+  "WebWorkspace": [
+    "Пространство",
+    "Workspace"
+  ],
+  "WebN": [
+    "Н",
+    "N"
+  ],
+  "WebCouldNotConnectCheckTheServerStatusAndVersion": [
+    "Не удалось подключиться. Проверьте доступность и версию сервера.",
+    "Could not connect. Check the server status and version."
+  ],
+  "WebCouldNotSaveTheAvatarOnTheServerSelect": [
+    "Аватар пока не удалось сохранить на сервере. Нажмите «Сохранить профиль», чтобы повторить.",
+    "Could not save the avatar on the server. Select Save profile to try again."
+  ],
+  "WebYouCanStoreUpTo16ProfilesRemoveAn": [
+    "Можно хранить до 16 профилей. Сначала удалите ненужный.",
+    "You can store up to 16 profiles. Remove an unused profile first."
+  ],
+  "WebCouldNotOpenTheServer": [
+    "Не удалось открыть сервер.",
+    "Could not open the server."
+  ],
+  "WebChooseARoomAndJoinWhenYouReReady": [
+    "Выберите комнату и подключитесь, когда будете готовы.",
+    "Choose a room and join when you're ready."
+  ],
+  "WebYourSavedSignInIsNoLongerValidSign": [
+    "Сохранённый вход больше не действует. Войдите заново или обратитесь к владельцу.",
+    "Your saved sign-in is no longer valid. Sign in again or contact the owner."
+  ],
+  "WebCouldNotSaveYourProfileInTheBrowserDownload": [
+    "Профиль не сохранился в браузере. Скачайте его файл.",
+    "Could not save your profile in the browser. Download a copy."
+  ],
+  "WebOpenThisServerToLeaveIt": [
+    "Откройте этот сервер, чтобы покинуть его.",
+    "Open this server to leave it."
+  ],
+  "WebSignInToThisServerToRemoveYourMembership": [
+    "Войдите на сервер, чтобы удалить своё участие.",
+    "Sign in to this server to remove your membership."
+  ],
+  "WebCouldNotLeaveTheServer": [
+    "Не удалось покинуть сервер.",
+    "Could not leave the server."
+  ],
+  "WebYouLeftTheServerYourProfileHasBeenRemoved": [
+    "Вы покинули сервер. Ваш профиль удалён из списка участников.",
+    "You left the server. Your profile has been removed from its member list."
+  ],
+  "WebTheBrowserCouldNotSaveTheSelectedProfile": [
+    "Браузер не сохранил выбранный профиль.",
+    "The browser could not save the selected profile."
+  ],
+  "WebCouldNotSignOutOfTheProfile": [
+    "Не удалось выйти из профиля.",
+    "Could not sign out of the profile."
+  ],
+  "WebTheFileIsTooLarge": [
+    "Файл слишком большой.",
+    "The file is too large."
+  ],
+  "WebAnAdministratorDeletedTheRoom": [
+    "Комната удалена администратором.",
+    "An administrator deleted the room."
+  ],
+  "WebLinkCopied": [
+    "Ссылка скопирована",
+    "Link copied"
+  ],
+  "WebCouldNotCopyTheLinkSelectItToCopy": [
+    "Не удалось скопировать. Ссылку можно выделить вручную.",
+    "Could not copy the link. Select it to copy it manually."
+  ],
+  "WebTheServiceIsUnavailableTryRefreshingThePage": [
+    "Сервис пока недоступен. Попробуйте обновить страницу.",
+    "The service is unavailable. Try refreshing the page."
+  ],
+  "WebMBInclusiveLargerFilesArePostedWithoutScanning": [
+    "МБ включительно. Файлы крупнее публикуются без проверки.",
+    "MB inclusive. Larger files are posted without scanning."
+  ],
+  "WebCheckingDatabases": [
+    "Проверяем базы…",
+    "Checking databases…"
+  ],
+  "WebNothingSelected": [
+    "Не выбрано",
+    "Nothing selected"
+  ],
+  "WebImage": [
+    "Изображение",
+    "Image"
+  ],
+  "WebOpenVideo": [
+    "Открыть видео",
+    "Open video"
+  ],
+  "WebLoading": [
+    "Загрузка…",
+    "Loading…"
+  ],
+  "WebMessageAttachments": [
+    "Вложения сообщения",
+    "Message attachments"
+  ],
+  "WebPreviewUnavailableYouCanDownloadTheFile": [
+    "Предпросмотр недоступен. Файл можно скачать.",
+    "Preview unavailable. You can download the file."
+  ],
+  "Web1KB": [
+    "%1 КБ",
+    "%1 KB"
+  ],
+  "Web1MB": [
+    "%1 МБ",
+    "%1 MB"
+  ],
+  "WebCannotPreviewThisFormatYouCanDownloadTheFile": [
+    "Этот формат не удалось показать. Файл можно скачать.",
+    "Cannot preview this format. You can download the file."
+  ],
+  "WebPause": [
+    "Приостановить",
+    "Pause"
+  ],
+  "WebPlay": [
+    "Воспроизвести",
+    "Play"
+  ],
+  "WebDownload": [
+    "Скачать",
+    "Download"
+  ],
+  "WebLoadingAlt": [
+    "Загрузка…",
+    "Loading…"
+  ],
+  "WebPlaybackPosition": [
+    "Позиция воспроизведения:",
+    "Playback position:"
+  ],
+  "WebOf": [
+    "из",
+    "of"
+  ],
+  "WebBuffering": [
+    "Буферизация",
+    "Buffering"
+  ],
+  "WebEllipsis": [
+    "···",
+    "···"
+  ],
+  "WebBuiltIntoTheBrowser": [
+    "Встроенное в браузер",
+    "Built into the browser"
+  ],
+  "WebCouldNotStartTheTestCheckPermissionsAndSelected": [
+    "Не удалось запустить проверку. Проверьте разрешения и выбранные устройства.",
+    "Could not start the test. Check permissions and selected devices."
+  ],
+  "WebCouldNotPrepareTheAvatarChooseAnotherImage": [
+    "Не удалось подготовить аватар. Выберите другое изображение.",
+    "Could not prepare the avatar. Choose another image."
+  ],
+  "WebAvatarFile": [
+    "Файл аватара",
+    "Avatar file"
+  ],
+  "WebSpeaking": [
+    "Говорит",
+    "Speaking"
+  ],
+  "WebCamera1": [
+    "Камера: %1",
+    "Camera: %1"
+  ],
+  "WebVolume1": [
+    "Громкость: %1",
+    "Volume: %1"
+  ],
+  "WebMuteMicrophone1": [
+    "Выключить микрофон: %1",
+    "Mute microphone: %1"
+  ],
+  "WebMuteParticipantSMicrophone": [
+    "Выключить микрофон участника",
+    "Mute participant's microphone"
+  ],
+  "WebTurnOffCamera1": [
+    "Выключить камеру: %1",
+    "Turn off camera: %1"
+  ],
+  "WebTurnOffParticipantSCamera": [
+    "Выключить камеру участника",
+    "Turn off participant's camera"
+  ],
+  "WebScreen1": [
+    "Экран: %1",
+    "Screen: %1"
+  ],
+  "WebStopSharing1": [
+    "Остановить демонстрацию: %1",
+    "Stop sharing: %1"
+  ],
+  "WebStopParticipantSScreenShare": [
+    "Остановить демонстрацию участника",
+    "Stop participant's screen share"
+  ],
+  "WebExpandScreen1": [
+    "Развернуть экран: %1",
+    "Expand screen: %1"
+  ],
+  "WebExpandScreen": [
+    "Развернуть экран",
+    "Expand screen"
+  ],
+  "WebMuteStreamAudioForMe": [
+    "Заглушить звук трансляции у себя",
+    "Mute stream audio for me"
+  ],
+  "WebUnmuteForMe": [
+    "Включить звук у себя",
+    "Unmute for me"
+  ],
+  "WebMuteForMe": [
+    "Выключить звук у себя",
+    "Mute for me"
+  ],
+  "WebMuteMyStreamAudio": [
+    "Выключить звук своей трансляции",
+    "Mute my stream audio"
+  ],
+  "WebUnmuteMyStreamAudio": [
+    "Включить звук своей трансляции",
+    "Unmute my stream audio"
+  ],
+  "WebResizeStream": [
+    "Изменить размер трансляции",
+    "Resize stream"
+  ],
+  "WebMoveSection1": [
+    "Переместить секцию %1",
+    "Move section %1"
+  ],
+  "WebAddChannel1": [
+    "Добавить канал: %1",
+    "Add channel: %1"
+  ],
+  "WebMoveChannel1": [
+    "Переместить канал %1",
+    "Move channel %1"
+  ],
+  "WebChannelName1": [
+    "Название канала %1",
+    "Channel name %1"
+  ],
+  "WebEdit1": [
+    "Изменить %1",
+    "Edit %1"
+  ],
+  "WebDelete1": [
+    "Удалить %1",
+    "Delete %1"
+  ],
+  "WebEnterASectionName": [
+    "Введите название секции.",
+    "Enter a section name."
+  ],
+  "WebMuteNotificationsForAllChatMessages": [
+    "Выключить уведомления обо всех сообщениях чата",
+    "Mute notifications for all chat messages"
+  ],
+  "WebEnableNotificationsForAllChatMessages": [
+    "Включить уведомления обо всех сообщениях чата",
+    "Enable notifications for all chat messages"
+  ],
+  "WebAllMessagesSoundOn": [
+    "Все сообщения: звук включён",
+    "All messages: sound on"
+  ],
+  "WebAllMessagesSoundOffMentionsAndRepliesAlwaysNotify": [
+    "Все сообщения: звук выключен. Упоминания и ответы оповещают всегда.",
+    "All messages: sound off. Mentions and replies always notify you."
+  ],
+  "WebTextChat": [
+    "Текстовый чат",
+    "Text chat"
+  ],
+  "WebAttachAFile": [
+    "Прикрепить файл",
+    "Attach a file"
+  ],
+  "WebUpTo10FilesSentWithYourMessage": [
+    "До 10 файлов · отправятся вместе с сообщением",
+    "Up to 10 files · sent with your message"
+  ],
+  "WebEdited": [
+    "изменено",
+    "edited"
+  ],
+  "WebUploading": [
+    "Загрузка ·",
+    "Uploading ·"
+  ],
+  "WebDeleteMessage": [
+    "Удаление сообщения",
+    "Delete message"
+  ],
+  "WebOnlySelectedRolesCanPostInThisChannel": [
+    "В этом канале могут писать только выбранные роли.",
+    "Only selected roles can post in this channel."
+  ],
+  "WebSendingMessagesIsRestrictedUntil": [
+    "Отправка сообщений ограничена до",
+    "Sending messages is restricted until"
+  ],
+  "WebWhoToMention": [
+    "Кого упомянуть",
+    "Who to mention"
+  ],
+  "WebMention": [
+    "Упомянуть",
+    "Mention"
+  ],
+  "WebNoOneFound": [
+    "Никого не найдено",
+    "No one found"
+  ],
+  "WebReadOnlyChannel": [
+    "Канал только для чтения",
+    "Read-only channel"
+  ],
+  "Web1Of8000CharactersEntered": [
+    "Введено %1 из 8000 символов",
+    "%1 of 8000 characters entered"
+  ],
+  "Web1B": [
+    "%1 Б",
+    "%1 B"
+  ],
+  "WebTheOwnerHasDisabledAttachmentsInThisChannel": [
+    "Вложения в этом канале выключены владельцем.",
+    "The owner has disabled attachments in this channel."
+  ],
+  "WebEmoji": [
+    "Эмодзи",
+    "Emoji"
+  ],
+  "WebAddAServer": [
+    "Добавление сервера",
+    "Add a server"
+  ],
+  "WebConnectingYourProfileToTheServer": [
+    "Подключаем профиль к серверу…",
+    "Connecting your profile to the server…"
+  ],
+  "WebCouldNotJoin": [
+    "Не удалось присоединиться.",
+    "Could not join."
+  ],
+  "WebServerAddedYouCanCloseThisWindow": [
+    "Сервер добавлен. Можно закрыть это окно.",
+    "Server added. You can close this window."
+  ],
+  "WebAddAServerFromYourNimboProfile": [
+    "Добавьте сервер из своего профиля Nimbo.",
+    "Add a server from your Nimbo profile."
+  ],
+  "WebYouWereMentioned": [
+    "Упоминание для вас",
+    "You were mentioned"
+  ],
+  "WebShortcutsWorkInTheActiveNimboTabWhileYou": [
+    "Работают в активной вкладке Nimbo, когда вы не вводите текст. Сохраняются для вашего профиля в этом браузере. Системные сочетания могут перехватываться браузером или ОС.",
+    "Shortcuts work in the active Nimbo tab while you are not typing. They are saved for your profile in this browser. The browser or operating system may intercept some shortcuts."
+  ],
+  "WebRemoveShortcut": [
+    "Убрать сочетание",
+    "Remove shortcut"
+  ],
+  "WebTheBrowserDidNotRecognizeThisKeyTryAnother": [
+    "Браузер не распознал эту клавишу. Попробуйте другую.",
+    "The browser did not recognize this key. Try another."
+  ],
+  "WebCouldNotCopySelectTheInvitationManually": [
+    "Не удалось скопировать. Выделите приглашение вручную.",
+    "Could not copy. Select the invitation manually."
+  ],
+  "WebVoiceVolume": [
+    "Громкость голоса ·",
+    "Voice volume ·"
+  ],
+  "WebEncrypting": [
+    "Шифруем…",
+    "Encrypting…"
+  ],
+  "WebOpening": [
+    "Открываем…",
+    "Opening…"
+  ],
+  "WebSwitchTo": [
+    "Переключиться на",
+    "Switch to"
+  ],
+  "WebRemoveFromBrowser": [
+    "Удалить из браузера",
+    "Remove from browser"
+  ],
+  "WebSigningIn": [
+    "Входим…",
+    "Signing in…"
+  ],
+  "WebAdministrator": [
+    "Администратор",
+    "Administrator"
+  ],
+  "WebLastSignIn": [
+    "· последний вход",
+    "· last sign-in"
+  ],
+  "WebSigningOut": [
+    "Выходим…",
+    "Signing out…"
+  ],
+  "WebEditServer": [
+    "Изменить сервер",
+    "Edit server"
+  ],
+  "WebConnectingAlt": [
+    "Подключаем…",
+    "Connecting…"
+  ],
+  "WebTheNameMustContain160Characters": [
+    "Название должно содержать от 1 до 60 символов.",
+    "The name must contain 1–60 characters."
+  ],
+  "WebEnterYourNameInYourProfileFirst": [
+    "Сначала укажите своё имя в профиле.",
+    "Enter your name in your profile first."
+  ],
+  "WebEnterTheInvitationCode": [
+    "Введите код приглашения.",
+    "Enter the invitation code."
+  ],
+  "WebVideoQuality": [
+    "Качество видео",
+    "Video quality"
+  ],
+  "WebSendAndReceive": [
+    "Отправка и приём",
+    "Send and receive"
+  ],
+  "WebAutoBasedOnConnection": [
+    "Авто · по соединению",
+    "Auto · based on connection"
+  ],
+  "WebUpTo360pDataSaver": [
+    "До 360p · экономия",
+    "Up to 360p · data saver"
+  ],
+  "WebUpTo720pHD": [
+    "До 720p · HD",
+    "Up to 720p · HD"
+  ],
+  "WebUpTo1080pFullHD": [
+    "До 1080p · Full HD",
+    "Up to 1080p · Full HD"
+  ],
+  "WebApplyingEffect": [
+    "Применяем эффект…",
+    "Applying effect…"
+  ],
+  "Web123Reaction": [
+    "%1: %2. %3 реакцию",
+    "%1: %2. %3 reaction"
+  ],
+  "WebSavingRoles": [
+    "Сохраняем роли…",
+    "Saving roles…"
+  ],
+  "WebItWillBeRemovedFromAllMembers": [
+    "Она будет снята со всех участников (",
+    "It will be removed from all members ("
+  ],
+  "WebTheirOtherRolesWillBeKept": [
+    "). Остальные роли сохранятся.",
+    "). Their other roles will be kept."
+  ],
+  "WebInstalled": [
+    "Установлено ·",
+    "Installed ·"
+  ],
+  "WebLatestRelease": [
+    "Последний релиз ·",
+    "Latest release ·"
+  ],
+  "WebWaitingForTheCallToEnd": [
+    "Ждём окончания звонка.",
+    "Waiting for the call to end."
+  ],
+  "WebRestoringSignIn": [
+    "Восстанавливаем вход…",
+    "Restoring sign-in…"
+  ],
+  "WebTheServerIsNotRespondingReconnectingAutomaticallyYouDo": [
+    "Сервер пока не отвечает. Повторяем подключение автоматически; заново входить не нужно.",
+    "The server is not responding. Reconnecting automatically. You do not need to sign in again."
+  ],
+  "WebCheckingYourSavedSession": [
+    "Проверяем сохранённую сессию.",
+    "Checking your saved session."
+  ],
+  "WebRetryConnection": [
+    "Повторить подключение",
+    "Retry connection"
+  ],
+  "WebFreeSpaceOnTheStorageVolume": [
+    "Свободно на разделе хранилища:",
+    "Free space on the storage volume:"
+  ],
+  "WebFound": [
+    "Найдено",
+    "Found"
+  ],
+  "WebTotal": [
+    "Всего",
+    "Total"
+  ],
+  "WebBlockAccess": [
+    "Заблокировать доступ",
+    "Block access"
+  ],
+  "WebMemberPages": [
+    "Страницы участников",
+    "Member pages"
+  ],
+  "WebSaved": [
+    "Сохранено.",
+    "Saved."
+  ],
+  "WebChooseNonemptyFilesUpTo1MB": [
+    "Выберите непустые файлы до %1 МБ.",
+    "Choose nonempty files up to %1 MB."
+  ],
+  "WebTheProfileFileIsTooLarge": [
+    "Файл профиля слишком большой.",
+    "The profile file is too large."
+  ],
+  "WebUnsupportedEncryptedProfileFormat": [
+    "Не поддерживаемый формат зашифрованного профиля.",
+    "Unsupported encrypted profile format."
+  ],
+  "WebEncryptionRequiresHTTPSAndAModernBrowser": [
+    "Для шифрования нужен HTTPS и современный браузер.",
+    "Encryption requires HTTPS and a modern browser."
+  ],
+  "WebTheFilePasswordMustContain6256Characters": [
+    "Пароль файла должен содержать от 6 до 256 символов.",
+    "The file password must contain 6–256 characters."
+  ],
+  "WebAllowTheServerWindowToOpenAndTryAdding": [
+    "Разрешите открытие окна сервера и повторите добавление.",
+    "Allow the server window to open and try adding the server again."
+  ],
+  "WebTheServerWindowWasClosedTryAddingTheServer": [
+    "Окно сервера закрыто. Повторите добавление.",
+    "The server window was closed. Try adding the server again."
+  ],
+  "WebTheServerDidNotRespondCheckItsAddressAnd": [
+    "Сервер не ответил. Проверьте адрес и повторите добавление.",
+    "The server did not respond. Check its address and try again."
+  ],
+  "WebRole": [
+    "Роль",
+    "Role"
+  ],
+  "WebEnterAServerAddressForExampleHttpsNimboExample": [
+    "Введите адрес сервера, например https://nimbo.example.com.",
+    "Enter a server address, for example https://nimbo.example.com."
+  ],
+  "WebEnterAnHTTPSServerAddressWithoutAPathUsername": [
+    "Нужен HTTPS-адрес сервера без пути, логина и пароля.",
+    "Enter an HTTPS server address without a path, username or password."
+  ],
+  "WebUnsupportedNimboProfileFile": [
+    "Это не поддерживаемый файл профиля Nimbo.",
+    "Unsupported Nimbo profile file."
+  ],
+  "WebInvalidServerAddress": [
+    "Некорректный адрес сервера.",
+    "Invalid server address."
+  ],
+  "WebInvalidServerEntryInTheProfile": [
+    "Некорректная запись сервера в профиле.",
+    "Invalid server entry in the profile."
+  ],
+  "WebTheImageIsTooComplexChooseAnotherAvatar": [
+    "Изображение слишком сложное. Выберите другой аватар.",
+    "The image is too complex. Choose another avatar."
+  ],
+  "WebTheBrowserCouldNotSaveYourChangesFreeUp": [
+    "Браузер не сохранил изменения. Освободите место или скачайте профиль.",
+    "The browser could not save your changes. Free up space or download your profile."
+  ],
+  "WebYouCanStoreUpTo16ProfilesRemoveAnAlt": [
+    "Можно хранить до 16 профилей. Удалите ненужный перед загрузкой нового.",
+    "You can store up to 16 profiles. Remove an unused one before importing another."
+  ],
+  "WebProfileNotFound": [
+    "Профиль не найден.",
+    "Profile not found."
+  ],
+  "WebInvalidAPIPath": [
+    "Недопустимый путь API.",
+    "Invalid API path."
+  ],
+  "WebInvalidAPIAddress": [
+    "Недопустимый адрес API.",
+    "Invalid API address."
+  ],
+  "WebCouldNotSignInToTheServer": [
+    "Не удалось войти на сервер.",
+    "Could not sign in to the server."
+  ],
+  "WebInvalidServerResponse": [
+    "Некорректный ответ сервера.",
+    "Invalid server response."
+  ],
+  "WebCouldNotLoadTheServer": [
+    "Не удалось загрузить сервер.",
+    "Could not load the server."
+  ],
+  "WebUploadInterruptedTrySendingAgain": [
+    "Загрузка прервана. Повторите отправку.",
+    "Upload interrupted. Try sending again."
+  ],
+  "WebRequestCancelled": [
+    "Запрос отменён.",
+    "Request cancelled."
+  ],
+  "WebTheServerIsNotRespondingReconnectingYouDoNot": [
+    "Сервер пока не отвечает. Повторяем подключение — заново входить не нужно.",
+    "The server is not responding. Reconnecting. You do not need to sign in again."
+  ],
+  "WebCouldNotSignOutOnTheServerCheckYour": [
+    "Не удалось выйти на сервере. Проверьте соединение и повторите выход.",
+    "Could not sign out on the server. Check your connection and try again."
+  ],
+  "WebCouldNotSignIn": [
+    "Не удалось войти.",
+    "Could not sign in."
+  ],
+  "WebTheBrowserCouldNotSaveTheProfileDownloadA": [
+    "Браузер не сохранил профиль. Скачайте файл в разделе «Мой профиль».",
+    "The browser could not save the profile. Download a copy from My profile."
+  ],
+  "WebCouldNotReachTheServerTryAgain": [
+    "Не удалось связаться с сервером. Попробуйте ещё раз.",
+    "Could not reach the server. Try again."
+  ],
+  "WebYellow": [
+    "Жёлтый",
+    "Yellow"
+  ],
+  "WebRed": [
+    "Красный",
+    "Red"
+  ],
+  "WebLightBlue": [
+    "Голубой",
+    "Light blue"
+  ],
+  "WebGreen": [
+    "Зелёный",
+    "Green"
+  ],
+  "WebPurple": [
+    "Фиолетовый",
+    "Purple"
+  ],
+  "WebWhite": [
+    "Белый",
+    "White"
+  ],
+  "WebOnlyYouCanSeeThisDrawingItCouldNot": [
+    "Рисунок виден только вам: не удалось отправить его участникам.",
+    "Only you can see this drawing. It could not be sent to the participants."
+  ],
+  "WebSystemDefaultNameUnavailable": [
+    "По умолчанию (название недоступно)",
+    "System default (name unavailable)"
+  ],
+  "WebSystemDefault1": [
+    "По умолчанию (%1)",
+    "System default (%1)"
+  ],
+  "WebNameUnavailable": [
+    "название недоступно",
+    "name unavailable"
+  ],
+  "WebMicrophoneAccessDeniedAllowItInTheSiteSettings": [
+    "Доступ к микрофону запрещён. Разрешите его в настройках этого сайта и попробуйте снова.",
+    "Microphone access denied. Allow it in the site settings and try again."
+  ],
+  "WebMicrophoneNotFoundConnectADeviceAndRefreshThe": [
+    "Микрофон не найден. Подключите устройство и обновите список.",
+    "Microphone not found. Connect a device and refresh the list."
+  ],
+  "WebMicrophoneUnavailableCheckIfAnotherApplicationIsUsingIt": [
+    "Микрофон недоступен: проверьте, не занят ли он другой программой.",
+    "Microphone unavailable. Check if another application is using it."
+  ],
+  "WebCouldNotAccessTheMicrophoneCheckTheDeviceAnd": [
+    "Не удалось получить доступ к микрофону. Проверьте устройство и разрешения сайта.",
+    "Could not access the microphone. Check the device and site permissions."
+  ],
+  "WebMicrophoneNotCapturing": [
+    "Микрофон не захватывается",
+    "Microphone not capturing"
+  ],
+  "WebMicrophoneActive": [
+    "Микрофон активен",
+    "Microphone active"
+  ],
+  "WebCouldNotApplyMicrophoneProcessingTryAgain": [
+    "Не удалось применить обработку микрофона. Попробуйте ещё раз.",
+    "Could not apply microphone processing. Try again."
+  ],
+  "WebThisBrowserUsesTheSystemOutputChooseHeadphonesIn": [
+    "Этот браузер использует системный выход. Выберите наушники в настройках системы.",
+    "This browser uses the system output. Choose headphones in your system settings."
+  ],
+  "WebCouldNotSwitchOutputTheCallContinuesCheckBrowser": [
+    "Не удалось переключить выход. Звонок продолжается; проверьте разрешения браузера или системный выход.",
+    "Could not switch output. The call continues. Check browser permissions or system output."
+  ],
+  "WebDevicesUnavailableOpenNimboOverHTTPSOrOnLocalhost": [
+    "Устройства недоступны. Откройте Nimbo через HTTPS или на localhost.",
+    "Devices unavailable. Open Nimbo over HTTPS or on localhost."
+  ],
+  "WebCamera1Alt": [
+    "Камера %1",
+    "Camera %1"
+  ],
+  "WebOutput": [
+    "Выход",
+    "Output"
+  ],
+  "WebSelectedDeviceUnavailable": [
+    "Выбранное устройство недоступно",
+    "Selected device unavailable"
+  ],
+  "WebNoMicrophonesAreVisibleYetSelectRefreshDeviceList": [
+    "Микрофоны пока не видны. Нажмите «Обновить список устройств» для доступа к списку.",
+    "No microphones are visible yet. Select Refresh device list to allow device access."
+  ],
+  "WebTheBrowserIsHidingDeviceNamesSelectRefreshDevice": [
+    "Браузер скрывает названия устройств. Нажмите «Обновить список устройств».",
+    "The browser is hiding device names. Select Refresh device list."
+  ],
+  "WebChooseTheOutputInYourSystemSettingsForThis": [
+    "В этом браузере выход выбирается в настройках системы.",
+    "Choose the output in your system settings for this browser."
+  ],
+  "WebCouldNotSwitch": [
+    "Не удалось переключить",
+    "Could not switch"
+  ],
+  "WebCouldNotReadTheDeviceListTryRefreshingIt": [
+    "Не удалось прочитать список устройств. Попробуйте обновить его ещё раз.",
+    "Could not read the device list. Try refreshing it again."
+  ],
+  "WebThisBrowserCannotShareYourScreenYouCanWatch": [
+    "Этот браузер не поддерживает показ своего экрана. Вы можете смотреть экран собеседника, а для своей демонстрации подключиться с компьютера.",
+    "This browser cannot share your screen. You can watch someone else's screen. To share your own, join from a computer."
+  ],
+  "WebCouldNotSwitchCamerasYourPreviousSelectionWasKept": [
+    "Не удалось переключить камеру. Сохранён предыдущий выбор.",
+    "Could not switch cameras. Your previous selection was kept."
+  ],
+  "WebEnterYourNameAndAccessCodeToJoin": [
+    "Введите имя и код доступа, чтобы присоединиться.",
+    "Enter your name and access code to join."
+  ],
+  "WebInTheRoom": [
+    "Вы в комнате",
+    "In the room"
+  ],
+  "WebNotConnected": [
+    "Не подключено",
+    "Not connected"
+  ],
+  "WebGuest": [
+    "Гость",
+    "Guest"
+  ],
+  "WebYouLeftTheRoom": [
+    "Вы вышли из комнаты.",
+    "You left the room."
+  ],
+  "WebConnectingRequiresHTTPSOrLocalhost": [
+    "Для подключения нужен HTTPS или localhost.",
+    "Connecting requires HTTPS or localhost."
+  ],
+  "WebConnectingToTheRoom": [
+    "Подключаемся к комнате…",
+    "Connecting to the room…"
+  ],
+  "WebEntryUnavailable": [
+    "Вход недоступен.",
+    "Entry unavailable."
+  ],
+  "WebEntryConfirmedEstablishingMediaConnection": [
+    "Вход подтверждён. Устанавливаем медиасоединение…",
+    "Entry confirmed. Establishing media connection…"
+  ],
+  "WebCouldNotApplyTheUploadLimitSelectTheMode": [
+    "Не удалось применить ограничение отправки. Выберите режим ещё раз.",
+    "Could not apply the upload limit. Select the mode again."
+  ],
+  "WebConnectionLostReconnecting": [
+    "Соединение потеряно. Пробуем восстановить…",
+    "Connection lost. Reconnecting…"
+  ],
+  "WebConnectionRestored": [
+    "Связь восстановлена.",
+    "Connection restored."
+  ],
+  "WebEntryConfirmedButTheMediaConnectionFailedCheckThe": [
+    "Вход подтверждён, но медиасоединение не установлено. Проверьте доступность медиасервера.",
+    "Entry confirmed, but the media connection failed. Check the media server."
+  ],
+  "WebConnectionEndedYouCanJoinAgain": [
+    "Связь завершена. Можно войти снова.",
+    "Connection ended. You can join again."
+  ],
+  "WebTheBrowserDidNotApplyTheUploadLimitSelect": [
+    "Браузер не применил ограничение отправки. Повторите выбор режима.",
+    "The browser did not apply the upload limit. Select the mode again."
+  ],
+  "WebConnectedWithoutAMicrophoneCheckPermissionAndYourSelected": [
+    "Вы подключены без микрофона: проверьте разрешение и выбранное устройство.",
+    "Connected without a microphone. Check permission and your selected device."
+  ],
+  "WebConnectedCouldNotSwitchAudioOutputCheckYourDevice": [
+    "Вы подключены. Выход звука не переключился — проверьте устройства в настройках.",
+    "Connected. Could not switch audio output. Check your device settings."
+  ],
+  "WebYouAreInTheRoom": [
+    "Вы в комнате.",
+    "You are in the room."
+  ],
+  "WebCouldNotConnectTryJoiningTheRoomAgain": [
+    "Не удалось подключиться. Попробуйте войти в комнату ещё раз.",
+    "Could not connect. Try joining the room again."
+  ],
+  "WebTheMediaServerRejectedTheConnectionRejoinTheRoom": [
+    "Медиасервер отклонил вход. Войдите в комнату ещё раз, чтобы получить новый допуск.",
+    "The media server rejected the connection. Rejoin the room for a new access token."
+  ],
+  "WebTheMediaConnectionTimedOutTryJoiningAgain": [
+    "Истекло время ожидания медиасоединения. Попробуйте войти ещё раз.",
+    "The media connection timed out. Try joining again."
+  ],
+  "WebCouldNotReachTheMediaServerCheckYourConnection": [
+    "Не удалось связаться с медиасервером. Проверьте подключение и повторите вход.",
+    "Could not reach the media server. Check your connection and try again."
+  ],
+  "WebTheCameraIsOnButTheBrowserDidNot": [
+    "Камера работает, но браузер не применил ограничение отправки. Повторите выбор режима.",
+    "The camera is on, but the browser did not apply the upload limit. Select the mode again."
+  ],
+  "WebYourScreenIsSharedWithoutAudioToShareSound": [
+    "Экран передаётся без звука. Чтобы поделиться звуком, выберите отдельную вкладку со звуком в поддерживаемом браузере.",
+    "Your screen is shared without audio. To share sound, choose a tab with audio in a supported browser."
+  ],
+  "WebCouldNotSwitchScreenShareAudioTryAgain": [
+    "Не удалось переключить звук демонстрации. Попробуйте ещё раз.",
+    "Could not switch screen share audio. Try again."
+  ],
+  "WebTheBrowserCouldNotChangeTheVideoSettingsTry": [
+    "Браузер не смог изменить параметры видео. Попробуйте ещё раз; звонок продолжается.",
+    "The browser could not change the video settings. Try again. Your call continues."
+  ],
+  "WebCamera": [
+    "камере",
+    "camera"
+  ],
+  "WebMicrophone": [
+    "микрофону",
+    "microphone"
+  ],
+  "WebScreen": [
+    "экрану",
+    "screen"
+  ],
+  "WebAccessToThe1WasDeniedOrCancelledCheck": [
+    "Доступ к %1 не разрешён или запрос отменён. Проверьте разрешение сайта и приложения в настройках конфиденциальности системы.",
+    "Access to the %1 was denied or cancelled. Check your site permissions and system privacy settings."
+  ],
+  "WebCouldNotStartCaptureAnotherBrowserOrApplicationMay": [
+    "Не удалось запустить захват: устройство может быть занято другим браузером или приложением. Выключите его там и попробуйте снова.",
+    "Could not start capture. Another browser or application may be using the device. Turn it off there and try again."
+  ],
+  "WebCameraNotFoundCheckItsConnection": [
+    "Камера не найдена. Проверьте её подключение.",
+    "Camera not found. Check its connection."
+  ],
+  "WebCaptureDeviceNotFoundCheckItsConnection": [
+    "Устройство захвата не найдено. Проверьте подключение.",
+    "Capture device not found. Check its connection."
+  ],
+  "WebTheDeviceDoesNotSupportTheseCaptureSettings": [
+    "Устройство не поддерживает запрошенные параметры захвата.",
+    "The device does not support these capture settings."
+  ],
+  "WebCouldNotStartCaptureTryAgainOrOpenNimbo": [
+    "Не удалось включить захват. Попробуйте ещё раз или откройте Nimbo в Chrome.",
+    "Could not start capture. Try again or open Nimbo in Chrome."
+  ],
+  "Web12TheCallContinues": [
+    "%1%2 Звонок продолжается.",
+    "%1%2 The call continues."
+  ],
+  "WebCouldNotChangeTheEffectInThisBrowserThe": [
+    "Не удалось изменить эффект в этом браузере. Камера продолжает работать.",
+    "Could not change the effect in this browser. The camera is still on."
+  ],
+  "WebInvalidShortcutsInTheProfile": [
+    "Некорректные горячие клавиши в профиле.",
+    "Invalid shortcuts in the profile."
+  ],
+  "WebCouldNotReadTheShortcuts": [
+    "Не удалось прочитать сочетания.",
+    "Could not read the shortcuts."
+  ],
+  "WebCouldNotSaveShortcutsInThisBrowser": [
+    "Не удалось сохранить сочетания в браузере.",
+    "Could not save shortcuts in this browser."
+  ],
+  "WebFriends": [
+    "Свои люди",
+    "Friends"
+  ],
+  "WebTheServerIsTemporarilyUnavailableReconnecting": [
+    "Сервер временно недоступен. Пробуем восстановить соединение…",
+    "The server is temporarily unavailable. Reconnecting…"
+  ],
+  "WebServiceUnavailableTryAgain": [
+    "Сервис недоступен. Попробуйте ещё раз.",
+    "Service unavailable. Try again."
+  ],
+  "WebMessageHistoryIsOutOfDate": [
+    "Страница истории устарела.",
+    "Message history is out of date."
+  ],
+  "WebWaitForTheNewOrderToBeSaved": [
+    "Дождитесь сохранения порядка.",
+    "Wait for the new order to be saved."
+  ],
+  "WebFileUnavailableTheMessageMayHaveAlreadyBeenDeleted": [
+    "Файл недоступен. Возможно, сообщение уже удалено.",
+    "File unavailable. The message may have already been deleted."
+  ],
+  "WebSettingsSaveLanguage": [
+    "Не удалось сохранить выбранный язык.",
+    "Could not save the selected language."
+  ],
+  "WebInvitationText": [
+    "Приглашение в Nimbo\nСсылка для входа: %1\nАдрес сервера: %2\nКод приглашения: %3",
+    "Invitation to Nimbo\nJoin link: %1\nServer address: %2\nInvitation code: %3"
+  ],
+  "WebMicrophoneNumber": [
+    "Микрофон %1",
+    "Microphone %1"
+  ],
+  "WebOutputNumber": [
+    "Выход %1",
+    "Output %1"
+  ],
+  "WebPreviousUnavailable": [
+    "Предыдущая версия больше недоступна.",
+    "The previous version is no longer available."
+  ],
+  "WebCheckGithubFailed": [
+    "Не удалось связаться с GitHub. Попробуйте ещё раз.",
+    "Could not reach GitHub. Try again."
+  ],
+  "WebReleaseUnavailable": [
+    "Выбранный релиз больше недоступен.",
+    "The selected release is no longer available."
+  ],
+  "WebReleaseChanged": [
+    "Релиз изменился. Проверьте новую версию.",
+    "The release changed. Check for updates again."
+  ],
+  "WebMissingVerifiedPackage": [
+    "У релиза нет подтверждённого неизменяемого пакета.",
+    "This release has no verified immutable package."
+  ],
+  "WebUpdateFailed": [
+    "Не удалось проверить или применить обновление. Подробности в журнале службы.",
+    "Could not check or install the update. See the service log for details."
+  ],
+  "WebParticipantReconnecting": [
+    "Восстанавливает связь",
+    "Reconnecting"
+  ],
+  "WebReconnectingIndicator": [
+    "Переподключается",
+    "Reconnecting"
+  ],
+  "WebRestoringConnection": [
+    "Восстанавливаем связь",
+    "Reconnecting"
+  ],
+  "LoadingNimbo": [
+    "Загрузка Nimbo.",
+    "Loading Nimbo."
+  ],
+  "WebTargetServer": [
+    "Сервер: %1",
+    "Server: %1"
+  ],
+  "WebMoveMemberFailed": [
+    "Не удалось перенести участника.",
+    "Could not move the participant."
+  ],
+  "WebRetryMemberMove": [
+    "Сервер не ответил. Повторите перенос.",
+    "The server did not respond. Try moving the participant again."
+  ],
+  "WebRoomPageTitle": [
+    "Nimbo · тестовая комната",
+    "Nimbo · Test room"
+  ]
+}

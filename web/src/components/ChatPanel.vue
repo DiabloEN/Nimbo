@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t, locale } from '../i18n';
 import { remoteServer } from '../composables/serverConnection';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { copyChatSelection } from '../composables/chatClipboard';
@@ -99,10 +100,10 @@ const attached = computed(() => fileDrafts.value[props.channel] || []);
 let policyVersion = 0;
 function fileSize(bytes: number) {
   return bytes < 1024
-    ? `${bytes} Б`
+    ? t('Web1B', bytes)
     : bytes < 1024 * 1024
-      ? `${(bytes / 1024).toFixed(1)} КБ`
-      : `${(bytes / 1024 / 1024).toFixed(2)} МБ`;
+      ? t('Web1KB', (bytes / 1024).toFixed(1))
+      : t('Web1MB', (bytes / 1024 / 1024).toFixed(2));
 }
 watch(
   () => [props.channel, props.active],
@@ -554,27 +555,28 @@ watch(
     target?.scrollIntoView({ block: 'center' });
   },
 );
-function time(value: number) {
-  return new Intl.DateTimeFormat('ru', {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(value);
-}
+const messageTime = computed(
+  () =>
+    new Intl.DateTimeFormat(locale.value, {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+);
 </script>
 <template>
-  <section ref="panel" class="chat-panel" aria-label="Текстовый чат">
+  <section ref="panel" class="chat-panel" :aria-label="t('WebTextChat')">
     <div v-if="dragging" class="file-drop-overlay">
-      <AppIcon name="paperclip" :size="28" /><strong>Прикрепить файл</strong
-      ><span>До 10 файлов · отправятся вместе с сообщением</span>
+      <AppIcon name="paperclip" :size="28" /><strong>{{ t('WebAttachAFile') }}</strong
+      ><span>{{ t('WebUpTo10FilesSentWithYourMessage') }}</span>
     </div>
     <div
       ref="list"
       @scroll.passive="updateScrollPosition"
       class="chat-messages"
       role="log"
-      aria-label="Сообщения"
+      :aria-label="t('Messages')"
       aria-live="polite"
       aria-relevant="additions text"
     >
@@ -585,7 +587,7 @@ function time(value: number) {
           :disabled="loadingOlder"
           @click="older"
         >
-          {{ loadingOlder ? 'Загрузка…' : 'Показать предыдущие сообщения' }}
+          {{ loadingOlder ? t('WebLoading') : t('ShowEarlierMessages') }}
         </button>
         <article
           v-for="message in messages"
@@ -607,14 +609,16 @@ function time(value: number) {
             <div class="message-meta">
               <strong>{{ message.name }}</strong
               ><time :datetime="new Date(message.createdAt).toISOString()">{{
-                time(message.createdAt)
+                messageTime.format(message.createdAt)
               }}</time
-              ><small v-if="message.editedAt" :title="time(message.editedAt)">изменено</small>
+              ><small v-if="message.editedAt" :title="messageTime.format(message.editedAt)">{{
+                t('WebEdited')
+              }}</small>
             </div>
             <div v-if="message.replyTo && !message.deleted" class="quoted-message">
               <strong>{{ quote(message)?.name }}</strong
               ><span>{{
-                quote(message)?.deleted ? 'Сообщение удалено' : quote(message)?.text
+                quote(message)?.deleted ? t('MessageDeleted') : quote(message)?.text
               }}</span>
             </div>
             <form v-if="editing?.id === message.id" class="message-edit" @submit.prevent="saveEdit">
@@ -622,26 +626,27 @@ function time(value: number) {
                 ref="editInput"
                 editing
                 :draft="editDraft"
-                label="Редактировать сообщение"
+                :label="t('EditMessage')"
                 :disabled="editBusy"
                 @change="editDraft = $event"
                 @cancel="editing = undefined"
                 @submit="saveEdit"
               />
               <div>
-                <button class="soft-button" :disabled="editBusy" type="submit">Сохранить</button
+                <button class="soft-button" :disabled="editBusy" type="submit">
+                  {{ t('Save') }}</button
                 ><button
                   class="text-button"
                   type="button"
                   :disabled="editBusy"
                   @click="editing = undefined"
                 >
-                  Отмена</button
-                ><small>Ctrl + Enter — сохранить</small>
+                  {{ t('Cancel') }}</button
+                ><small>{{ t('CtrlEnterToSave') }}</small>
               </div>
-              <small v-if="editError" role="alert">{{ editError }}</small>
+              <small v-if="editError" role="alert">{{ uiMessage(editError) }}</small>
             </form>
-            <p v-else-if="message.deleted" class="deleted-message">Сообщение удалено</p>
+            <p v-else-if="message.deleted" class="deleted-message">{{ t('MessageDeleted') }}</p>
             <FormattedMessage
               v-else
               :text="message.text"
@@ -714,14 +719,14 @@ function time(value: number) {
               <EmojiPicker
                 v-if="!mutedUntil"
                 icon="reaction-solid"
-                label="Добавить реакцию"
+                :label="t('AddReaction')"
                 @select="emit('react', message, $event)"
               /><button
                 v-if="!mutedUntil && canWrite !== false"
                 type="button"
                 class="icon-button"
-                aria-label="Ответить на сообщение"
-                title="Ответить"
+                :aria-label="t('ReplyToMessage')"
+                :title="t('Reply2')"
                 @click="reply(message)"
               >
                 <AppIcon name="reply-solid" :size="18" /></button
@@ -731,8 +736,8 @@ function time(value: number) {
                 "
                 class="icon-button"
                 type="button"
-                aria-label="Редактировать сообщение"
-                title="Редактировать"
+                :aria-label="t('EditMessage')"
+                :title="t('Edit3')"
                 @click="beginEdit(message)"
               >
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -747,9 +752,9 @@ function time(value: number) {
                 v-if="canModerate || message.authorId === selfId"
                 type="button"
                 class="icon-button"
-                :aria-label="'Удалить сообщение от ' + message.name"
+                :aria-label="t('DeleteMessageFrom') + ' ' + message.name"
                 :aria-expanded="deleting?.id === message.id"
-                title="Удалить"
+                :title="t('Delete3')"
                 @click="toggleDelete(message, $event)"
               >
                 <AppIcon name="trash-solid" :size="18" />
@@ -772,7 +777,7 @@ function time(value: number) {
           <div class="message-body">
             <div class="message-meta">
               <strong>{{ members?.find((m) => m.id === selfId)?.name }}</strong
-              ><small>Видно только вам</small>
+              ><small>{{ t('OnlyVisibleToYou') }}</small>
             </div>
             <FormattedMessage
               v-if="pending.text"
@@ -790,10 +795,10 @@ function time(value: number) {
             <div class="pending-status" role="status">
               <span>{{
                 pending.status === 'failed'
-                  ? 'Не отправлено'
+                  ? t('NotSent')
                   : pending.status === 'checking'
-                    ? 'Сохранение…'
-                    : 'Загрузка · ' + pending.progress + '%'
+                    ? t('WebSavingAttachment')
+                    : t('WebUploading') + ' ' + pending.progress + '%'
               }}</span
               ><template v-if="pending.status === 'failed'"
                 ><button
@@ -801,9 +806,10 @@ function time(value: number) {
                   :disabled="sending || canWrite === false || !!mutedUntil"
                   @click="retryPending?.(pending)"
                 >
-                  Повторить</button
-                ><button class="text-button" @click="dismissPending?.(pending.id)">Убрать</button
-                ><small>{{ pending.error }}</small></template
+                  {{ t('Retry') }}</button
+                ><button class="text-button" @click="dismissPending?.(pending.id)">
+                  {{ t('Remove2') }}</button
+                ><small>{{ uiMessage(pending.error) }}</small></template
               >
             </div>
           </div>
@@ -817,14 +823,14 @@ function time(value: number) {
         class="chat-delete-confirm"
         :style="deletePosition"
         role="group"
-        aria-label="Удаление сообщения"
+        :aria-label="t('WebDeleteMessage')"
         tabindex="-1"
       >
         <button
           type="button"
           class="icon-button confirm-delete"
-          aria-label="Подтвердить удаление"
-          title="Удалить"
+          :aria-label="t('ConfirmDeletion')"
+          :title="t('Delete3')"
           :disabled="deleteBusy"
           @click="confirmDelete"
         >
@@ -841,32 +847,34 @@ function time(value: number) {
         <button
           type="button"
           class="icon-button"
-          aria-label="Отменить удаление"
-          title="Отмена"
+          :aria-label="t('CancelDeletion')"
+          :title="t('Cancel')"
           :disabled="deleteBusy"
           @click="closeDelete(true)"
         >
           <AppIcon name="close" :size="16" />
         </button>
-        <span v-if="deleteError" class="delete-error" role="alert">{{ deleteError }}</span>
+        <span v-if="deleteError" class="delete-error" role="alert">{{
+          uiMessage(deleteError)
+        }}</span>
       </div>
     </Teleport>
     <p v-if="canWrite === false" class="field-help" role="status">
-      В этом канале могут писать только выбранные роли.
+      {{ t('WebOnlySelectedRolesCanPostInThisChannel') }}
     </p>
     <p v-if="mutedUntil" class="field-help" role="status">
-      Отправка сообщений ограничена до {{ time(mutedUntil) }}.
+      {{ t('WebSendingMessagesIsRestrictedUntil') }} {{ messageTime.format(mutedUntil) }}.
     </p>
     <div v-if="replyTarget" class="reply-draft">
       <div>
-        <strong>Ответ: {{ replyTarget.name }}</strong
-        ><span>{{ replyTarget.deleted ? 'Сообщение удалено' : replyTarget.text }}</span>
+        <strong>{{ t('Reply') }} {{ replyTarget.name }}</strong
+        ><span>{{ replyTarget.deleted ? t('MessageDeleted') : replyTarget.text }}</span>
       </div>
-      <button class="icon-button" aria-label="Отменить ответ" @click="replying = undefined">
+      <button class="icon-button" :aria-label="t('CancelReply')" @click="replying = undefined">
         <AppIcon name="close" :size="18" />
       </button>
     </div>
-    <p v-if="fileError" class="field-help" role="alert">{{ fileError }}</p>
+    <p v-if="fileError" class="field-help" role="alert">{{ uiMessage(fileError) }}</p>
     <div v-if="attached.length" class="file-draft-wrap">
       <div v-for="(file, index) in attached" :key="index" class="file-draft">
         <AttachmentPreview :file="file" :name="file.name" draft /><span
@@ -877,7 +885,7 @@ function time(value: number) {
           type="button"
           class="icon-button"
           :disabled="sending"
-          :aria-label="'Убрать ' + file.name"
+          :aria-label="t('Remove2') + ' ' + file.name"
           @click="fileDrafts[channel] = attached.filter((_, i) => i !== index)"
         >
           <AppIcon name="close" :size="16" />
@@ -890,9 +898,9 @@ function time(value: number) {
         id="mention-options"
         class="mention-options"
         role="listbox"
-        aria-label="Кого упомянуть"
+        :aria-label="t('WebWhoToMention')"
       >
-        <div class="mention-heading">Упомянуть</div>
+        <div class="mention-heading">{{ t('WebMention') }}</div>
         <button
           v-for="(choice, i) in choices"
           :id="'mention-option-' + i"
@@ -912,7 +920,7 @@ function time(value: number) {
             ><small>{{ choice.detail }}</small></span
           >
         </button>
-        <p v-if="!choices.length">Никого не найдено</p>
+        <p v-if="!choices.length">{{ t('WebNoOneFound') }}</p>
       </div>
       <form class="chat-compose" @submit.prevent="send">
         <input
@@ -927,20 +935,20 @@ function time(value: number) {
           type="button"
           class="icon-button"
           :disabled="canWrite === false || !!mutedUntil || sending"
-          aria-label="Прикрепить файл"
-          title="Прикрепить файл"
+          :aria-label="t('WebAttachAFile')"
+          :title="t('WebAttachAFile')"
           @click="fileInput?.click()"
         >
           <AppIcon name="paperclip" :size="20" /></button
-        ><label class="sr-only" for="message-input">Сообщение</label>
+        ><label class="sr-only" for="message-input">{{ t('Message') }}</label>
         <ChatEditor
           ref="input"
           :key="channel"
           input-id="message-input"
-          label="Сообщение"
+          :label="t('Message')"
           :draft="{ text: modelValue, format }"
           :disabled="canWrite === false || !!mutedUntil"
-          :placeholder="canWrite === false ? 'Канал только для чтения' : 'Написать… @ — упомянуть'"
+          :placeholder="canWrite === false ? t('WebReadOnlyChannel') : t('WriteAMessageToMention')"
           :expanded="mentionStart >= 0"
           :option="choices.length ? 'mention-option-' + activeChoice : undefined"
           @change="emit('draft-change', $event)"
@@ -953,7 +961,7 @@ function time(value: number) {
           v-if="modelValue.length >= 7800"
           class="chat-character-count"
           :class="{ limit: modelValue.length >= 8000 }"
-          :aria-label="`Введено ${modelValue.length} из 8000 символов`"
+          :aria-label="t('Web1Of8000CharactersEntered', modelValue.length)"
           >{{ modelValue.length }} / 8000</span
         ><EmojiPicker v-if="!mutedUntil && canWrite !== false" @select="insert" /><button
           class="primary chat-send"
@@ -963,7 +971,7 @@ function time(value: number) {
             sending ||
             (!modelValue.trim() && !attached.length)
           "
-          aria-label="Отправить сообщение"
+          :aria-label="t('SendMessage')"
         >
           <AppIcon name="arrow" :size="20" />
         </button>

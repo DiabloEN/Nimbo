@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { uiMessage, t, locale } from '../i18n';
 import { activeServer } from '../composables/serverConnection';
 import { invitationLink } from '../composables/serverLinks';
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -33,13 +34,16 @@ watch(
   },
   { flush: 'post' },
 );
-const dateFormat = new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
+const dateFormat = computed(
+  () =>
+    new Intl.DateTimeFormat(locale.value, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+);
 let timer: ReturnType<typeof setInterval> | undefined;
 let clearMarker: ReturnType<typeof setTimeout> | undefined;
 onMounted(() => {
@@ -89,7 +93,7 @@ async function copy(item: Invitation) {
 </script>
 <template>
   <section class="invitation-settings">
-    <p v-if="error" class="form-error" role="alert">{{ error }}</p>
+    <p v-if="error" class="form-error" role="alert">{{ uiMessage(error) }}</p>
     <ul v-if="active.length" ref="list" class="invitation-list">
       <li
         v-for="item in active"
@@ -97,69 +101,74 @@ async function copy(item: Invitation) {
         :data-new-invitation="item.id === createdId ? '' : undefined"
       >
         <div class="invitation-meta">
-          <strong>{{ item.singleUse ? 'Персональное' : 'Многоразовое' }}</strong>
-          <small v-if="item.id === createdId" role="status">Только что создано</small>
+          <strong>{{ item.singleUse ? t('Personal') : t('Reusable') }}</strong>
+          <small v-if="item.id === createdId" role="status">{{ t('JustCreated') }}</small>
           <button
             type="button"
             class="text-button"
             :disabled="busy"
-            :aria-label="'Отозвать приглашение ' + item.id"
+            :aria-label="t('RevokeInvitation') + ' ' + item.id"
             @click="run(() => request('/api/invitations/' + item.id, 'DELETE'))"
           >
-            Отозвать
+            {{ t('Revoke') }}
           </button>
         </div>
         <p v-if="item.label" class="invitation-label">{{ item.label }}</p>
         <p class="invitation-dates">
-          <span v-if="item.createdAt">Создано {{ dateFormat.format(item.createdAt) }}</span>
-          <span v-if="item.expiresAt">До {{ dateFormat.format(item.expiresAt) }}</span>
-          <span v-else>{{ item.singleUse ? 'До первого входа' : 'Без срока' }}</span>
+          <span v-if="item.createdAt"
+            >{{ t('Created') }} {{ dateFormat.format(item.createdAt) }}</span
+          >
+          <span v-if="item.expiresAt"
+            >{{ t('Until') }} {{ dateFormat.format(item.expiresAt) }}</span
+          >
+          <span v-else>{{ item.singleUse ? t('UntilFirstSignIn') : t('NoExpiry2') }}</span>
         </p>
         <input
           readonly
           :value="link(item)"
-          aria-label="Ссылка приглашения"
+          :aria-label="t('WebInviteLink')"
           @focus="($event.target as HTMLInputElement).select()"
         />
         <div class="invitation-actions">
           <button type="button" class="soft-button" @click="copy(item)">
-            {{ copied === item.id ? 'Скопировано' : 'Скопировать приглашение' }}
+            {{ copied === item.id ? t('Copied') : t('CopyInvitation') }}
           </button>
         </div>
       </li>
     </ul>
-    <p v-else class="field-help">Активных приглашений нет.</p>
+    <p v-else class="field-help">{{ t('NoActiveInvitations') }}</p>
     <form v-if="creating" class="invitation-create" @submit.prevent="run(createInvitation)">
       <div class="invitation-options">
         <label
-          >Приглашение<AppSelect
+          >{{ t('Invitation')
+          }}<AppSelect
             id="invite-duration"
-            label="Тип приглашения"
+            :label="t('InvitationType')"
             v-model="duration"
             :disabled="busy"
             :options="[
-              { value: 'personal', label: 'Персональное' },
-              { value: '3600', label: '1 час' },
-              { value: '86400', label: '1 день' },
-              { value: '604800', label: '1 неделя' },
-              { value: '2592000', label: '30 дней' },
-              { value: '0', label: 'Бессрочное' },
+              { value: 'personal', label: t('Personal') },
+              { value: '3600', label: t('Value1Hour') },
+              { value: '86400', label: t('Value1Day') },
+              { value: '604800', label: t('Value1Week') },
+              { value: '2592000', label: t('Value30Days') },
+              { value: '0', label: t('NoExpiry') },
             ]"
         /></label>
         <label
-          >Подпись (необязательно)
+          >{{ t('LabelOptional') }}
           <input
             v-model="label"
             maxlength="80"
             :disabled="busy"
-            placeholder="Например, для команды"
+            :placeholder="t('ForExampleForTheTeam')"
           />
         </label>
       </div>
       <div class="invitation-actions">
-        <button class="primary" :disabled="busy">Создать приглашение</button
+        <button class="primary" :disabled="busy">{{ t('CreateInvitation') }}</button
         ><button type="button" class="text-button" :disabled="busy" @click="creating = false">
-          Отмена
+          {{ t('Cancel') }}
         </button>
       </div>
     </form>
@@ -174,7 +183,7 @@ async function copy(item: Invitation) {
         error = '';
       "
     >
-      Создать приглашение
+      {{ t('CreateInvitation') }}
     </button>
   </section>
 </template>

@@ -329,7 +329,7 @@ def validate_root(root, prepare=False):
         )
     settings = json.loads((root / "installation.json").read_text())
     require(
-        settings.get("boundedStorage")
+        (settings.get("boundedStorage") or settings.get("storageMode") == "host")
         and re.fullmatch(r"[a-z][a-z0-9-]{2,39}", settings["project"]),
         "TRANSFER_UNSUPPORTED_LAYOUT",
     )
@@ -341,9 +341,15 @@ def validate_root(root, prepare=False):
         spec = importlib.util.spec_from_file_location("nimbo_migration_host", root / "host.py")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        module.prepare_storage(root, settings["storageGiB"])
+        if settings.get("boundedStorage"):
+            # The installation-local host module matches that older installer.
+            module.prepare_storage(root, settings["storageGiB"])
+        else:
+            module.prepare_storage(root)
     require(
-        os.path.ismount(root / "storage") and not (root / "storage").is_symlink(),
+        (os.path.ismount(root / "storage") if settings.get("boundedStorage") else
+         (root / "storage").is_dir() and not (root / "storage.ext4").exists())
+        and not (root / "storage").is_symlink(),
         "TRANSFER_STORAGE_NOT_MOUNTED",
     )
     require((root / "data").resolve() == (root / "storage/data").resolve(), "TRANSFER_DATA_PATH")

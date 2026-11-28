@@ -122,7 +122,6 @@ def reserve(a, records):
         "udp": [a.rtc_udp_port, a.turn_udp_port],
         "memoryMiB": a.memory_mib,
         "cpus": a.cpus,
-        "storageGiB": a.storage_gib,
     }
     temporary = REGISTRY / "instances.json.tmp"
     temporary.write_text(json.dumps(records, indent=2) + "\n")
@@ -135,8 +134,8 @@ def resource_preflight(a, records, ram):
         raise ValueError("Имя установки уже зарезервировано, даже если контейнеры остановлены.")
     if any(Path(r["directory"]).resolve() == a.directory.resolve() for r in records.values()):
         raise ValueError("Каталог уже зарезервирован другой установкой.")
-    if a.memory_mib < 768 or not math.isfinite(a.cpus) or a.cpus < 0.5 or a.storage_gib < 2:
-        raise ValueError("Минимум: --memory-mib 768, --cpus 0.5, --storage-gib 2.")
+    if a.memory_mib < 768 or not math.isfinite(a.cpus) or a.cpus < 0.5:
+        raise ValueError("Минимум: --memory-mib 768, --cpus 0.5.")
     memory = a.memory_mib
     claimed = sum(r["memoryMiB"] for r in records.values())
     if ram is None or (memory + claimed + 512) * 1024**2 > ram:
@@ -148,9 +147,9 @@ def resource_preflight(a, records, ram):
     parent = a.directory.parent
     while not parent.exists():
         parent = parent.parent
-    if shutil.disk_usage(parent).free < (a.storage_gib + 3) * 1024**3:
-        raise ValueError("На диске не хватает места под отдельный том и запас 3 GiB для сборки/ОС.")
-    print(f"Лимиты: {memory} MiB RAM, {a.cpus:g} CPU, отдельный том {a.storage_gib} GiB.")
+    if shutil.disk_usage(parent).free < 3 * 1024**3:
+        raise ValueError("На диске не хватает места для запрошенной установки и запаса 3 GiB для сборки/ОС.")
+    print(f"Лимиты: {memory} MiB RAM, {a.cpus:g} CPU. Хранилище: раздел VPS.")
     print("Учтены установки нового установщика; сторонние службы требуют дополнительного запаса.")
 
 
@@ -164,36 +163,16 @@ def bind(source, target, readonly=False):
     }
 
 
-def prepare_storage(root, gib):
-    """Preallocate a bounded filesystem; no sparse overcommit and no /etc/fstab edits."""
-    image = root / "storage.ext4"
-    if image.exists() or (root / "storage").exists():
-        raise ValueError("Storage already exists; refusing to format or replace it.")
-    mount = root / "storage"
-    mount.mkdir(mode=0o700)
-    run("fallocate", "-l", str(gib * 1024**3), str(image))
-    image.chmod(0o600)
-    # mkfs discards a regular backing file by default, punching holes through
-    # fallocate's reservation. Disable discard and verify allocated blocks.
-    run("mkfs.ext4", "-q", "-m", "1", "-E", "nodiscard", str(image))
-    if image.stat().st_blocks * 512 < gib * 1024**3:
-        raise ValueError(
-            "Filesystem did not retain the disk reservation; refusing to mount an overcommitted image."
-        )
-    unit = run(
-        "systemd-escape", "--path", "--suffix=mount", str(mount), capture_output=True, text=True
-    ).stdout.strip()
-    unit_path = Path("/etc/systemd/system") / unit
-    with unit_path.open("x") as f:
-        f.write(
-            f"[Unit]\nDescription=Nimbo bounded storage\nBefore=docker.service\n\n[Mount]\nWhat={image}\nWhere={mount}\nType=ext4\nOptions=loop,nodev,nosuid,noexec,noatime\n\n[Install]\nWantedBy=local-fs.target\n"
-        )
-    run("systemctl", "daemon-reload")
-    run("systemctl", "enable", "--now", unit)
-    (mount / "data").mkdir(mode=0o700)
-    os.chown(mount / "data", 65532, 65532)
-    (root / "data").symlink_to(mount / "data", target_is_directory=True)
-    return unit
+def prepare_storage(root):
+    """Keep workspace data on the filesystem chosen for the installation."""
+    storage = root / "storage"
+    if any(os.path.lexists(path) for path in (root / "storage.ext4", storage, root / "data")):
+        raise ValueError("Storage already exists; refusing to replace it.")
+    storage.mkdir(mode=0o700)
+    data = storage / "data"
+    data.mkdir(mode=0o700)
+    os.chown(data, 65532, 65532)
+    (root / "data").symlink_to(data, target_is_directory=True)
 
 
 def certificate_command(settings, root, renew=False):

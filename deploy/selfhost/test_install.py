@@ -107,7 +107,6 @@ class HostTests(unittest.TestCase):
             https_port=8443,
             memory_mib=1536,
             cpus=2.0,
-            storage_gib=10,
             certificate_directory=None,
             firewall="manual",
         )
@@ -203,15 +202,15 @@ class HostTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     host.resource_preflight(self.args(cpus=cpus), {}, 8 * GIB)
 
-    def test_storage_is_reserved_with_headroom(self):
+    def test_install_requires_disk_headroom(self):
         with (
             patch.object(host.os, "cpu_count", return_value=4),
             patch.object(
-                host.shutil, "disk_usage", return_value=types.SimpleNamespace(free=12 * GIB)
+                host.shutil, "disk_usage", return_value=types.SimpleNamespace(free=2 * GIB)
             ),
         ):
             with self.assertRaisesRegex(ValueError, "диске"):
-                host.resource_preflight(self.args(storage_gib=10), {}, 8 * GIB)
+                host.resource_preflight(self.args(), {}, 8 * GIB)
 
     def test_composed_limits_sum_to_selected_budget_and_no_swap(self):
         env, livekit, caddy, compose, origin = InstallerTests().config()
@@ -240,13 +239,24 @@ class HostTests(unittest.TestCase):
         self.assertEqual(renew[1], "renew")
         self.assertNotIn("--agree-tos", renew)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux storage layout")
+    def test_host_storage_uses_parent_filesystem_without_system_commands(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            with patch.object(host, "run") as command, patch.object(host.os, "chown"):
+                host.prepare_storage(root)
+                command.assert_not_called()
+            self.assertFalse((root / "storage.ext4").exists())
+            self.assertEqual((root / "data").resolve(), root / "storage/data")
+            self.assertEqual(root.stat().st_dev, (root / "data").stat().st_dev)
+
     def test_existing_disk_image_never_reformatted(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             (root / "storage.ext4").write_bytes(b"data")
             with patch.object(host, "run") as command:
                 with self.assertRaises(ValueError):
-                    host.prepare_storage(root, 2)
+                    host.prepare_storage(root)
                 command.assert_not_called()
 
 

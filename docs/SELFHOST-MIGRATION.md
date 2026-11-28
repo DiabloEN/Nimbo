@@ -8,7 +8,7 @@
 
 Поддерживается установка из `install.py`: `installation.json`, `compose.json`,
 `private/nimbo.env`, JSON-конфигурация `private/livekit.yaml`, смонтированный
-ext4 `storage/data` и ссылка `data` на него (абсолютная или относительная).
+каталог `storage/data` и ссылка `data` на него (абсолютная или относительная).
 Произвольные Docker Compose и вручную изменённые пути данных требуют отдельного
 разбора, автоматического угадывания нет.
 
@@ -70,7 +70,7 @@ python3 migrate.py --help
 ```sh
 sudo python3 install.py --directory /opt/nimbo-new --project nimbo-new \
   --domain chat.example.org --rtc-domain rtc.example.org --turn-domain turn.example.org \
-  --public-ip 203.0.113.10 --https-port 443 --storage-gib 20 \
+  --public-ip 203.0.113.10 --https-port 443 \
   --certificate-directory /root/nimbo-certificates --prepare-only
 ```
 
@@ -123,7 +123,7 @@ sudo python3 migrate.py restore --directory /opt/nimbo-new \
 ```
 
 Восстановление проверяет архив, равенство бинарников и отсутствие работающих
-контейнеров. На пустом prepare-only назначении создаёт том через его `host.py`.
+контейнеров. На пустом prepare-only назначении готовит каталог данных через его `host.py`.
 Любой уже существующий файл в `storage/data` запрещает восстановление.
 Извлечение проходит в отдельном каталоге на том же томе, после проверки данные
 переключаются переименованием. Назначение **остаётся остановленным**.

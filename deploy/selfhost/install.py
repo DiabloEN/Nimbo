@@ -70,12 +70,6 @@ def arguments():
         help="Total API/media/proxy RAM cap",
     )
     p.add_argument("--cpus", type=float, default=2.0, help="Total CPU ceiling")
-    p.add_argument(
-        "--storage-gib",
-        type=int,
-        default=10,
-        help="Preallocated ext4 volume for messages and files",
-    )
     p.add_argument("--firewall", choices=("manual", "ufw"), default="manual")
     p.add_argument(
         "--acme-webroot",
@@ -392,7 +386,7 @@ def preflight(a, bundle):
         )
     if a.acme_webroot and (not a.acme_webroot.is_absolute() or not a.acme_webroot.is_dir()):
         raise ValueError("--acme-webroot must be an existing absolute directory served over HTTP.")
-    for command in ("fallocate", "mkfs.ext4", "systemctl", "systemd-escape"):
+    for command in ("systemctl", "systemd-escape"):
         if not shutil.which(command):
             raise ValueError(f"Missing host prerequisite: {command}")
     for filename in ("nimbo-server", "nimbo", "host.py", "Dockerfile.binary", "SHA256SUMS", "server_update.py"):
@@ -486,8 +480,7 @@ def install(a, records):
                 "domains": [a.domain, a.rtc_domain, a.turn_domain],
                 "managedCertificates": not bool(a.certificate_directory),
                 "acmeWebroot": str(a.acme_webroot) if a.acme_webroot else None,
-                "storageGiB": a.storage_gib,
-                "boundedStorage": True,
+                "storageMode": "host",
                 "publicPorts": host.public_ports(a),
                 "webPreview": a.web_preview,
             },

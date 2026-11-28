@@ -34,6 +34,12 @@ def compose(*args, capture=False):
 
 def ready():
     settings = json.loads((ROOT / "installation.json").read_text())
+    if settings.get("storageMode") == "host" and (
+        (ROOT / "storage.ext4").exists() or (ROOT / "storage").is_symlink() or
+        (ROOT / "storage/data").is_symlink() or not (ROOT / "storage/data").is_dir() or
+        (ROOT / "data").resolve() != (ROOT / "storage/data").resolve()
+    ):
+        raise ValueError("Host storage is unavailable; restore its directory before starting")
     if settings.get("boundedStorage") and not os.path.ismount(ROOT / "storage"):
         raise ValueError("Том данных не смонтирован. Не запускаем сервер с пустым каталогом.")
     path = ROOT / "data/workspace.json"
@@ -119,11 +125,9 @@ def main():
                 )
             settings = json.loads((ROOT / "installation.json").read_text())
             if settings.get("boundedStorage") and not os.path.ismount(ROOT / "storage"):
-                if (ROOT / "storage.ext4").exists():
-                    raise ValueError(
-                        "Storage image exists but is not mounted. Restore its mount unit; it will not be reformatted."
-                    )
-                host.prepare_storage(ROOT, settings["storageGiB"])
+                raise ValueError("Restore the existing storage mount before starting")
+            elif settings.get("storageMode") == "host" and not (ROOT / "storage").exists():
+                host.prepare_storage(ROOT)
             if settings.get("managedCertificates"):
                 host.certificates(ROOT, settings)
             compose("config", "--quiet")

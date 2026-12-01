@@ -25,9 +25,15 @@ struct VoiceDenoiser::Engine {
     u32 handle=0,in=0,out=0;std::deque<float> feed,ready;size_t n;
     Engine(bool useGt):gt(useGt),n(gt?768:480){
         static std::once_flag init;std::call_once(init,[]{wasm_rt_init();});
+        try {
         if(gt){wasm2c_gtcrn_instantiate(&g,&ge);w2c_gtcrn_d(&g);handle=w2c_gtcrn_e(&g);in=w2c_gtcrn_k(&g,u32(n*4));out=w2c_gtcrn_k(&g,u32(n*4));ready.resize(n-1);}
         else{wasm2c_rnnoise_instantiate(&r,&re);w2c_rnnoise_0x5F_wasm_call_ctors(&r);handle=w2c_rnnoise_rnnoise_create(&r,0);in=w2c_rnnoise_malloc(&r,u32(n*4));out=w2c_rnnoise_malloc(&r,u32(n*4));}
         if(!handle||!in||!out)throw std::runtime_error("Denoiser allocation");
+        } catch(...) {
+            // A throwing constructor does not run Engine's destructor.
+            if(gt)wasm2c_gtcrn_free(&g);else wasm2c_rnnoise_free(&r);
+            throw;
+        }
     }
     ~Engine(){if(gt)wasm2c_gtcrn_free(&g);else wasm2c_rnnoise_free(&r);}
     void process(std::vector<int16_t>& samples){

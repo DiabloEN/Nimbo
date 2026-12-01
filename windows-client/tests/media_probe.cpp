@@ -17,6 +17,7 @@ int main(int argc, char** argv) {
     QCommandLineParser parser; parser.addHelpOption();
     parser.addOptions({{"invite", "Connection file", "path"}, {"report", "Result JSON", "path"},
         {"seconds", "Duration", "seconds", "15"}, {"video", "Generated video"}, {"hardware", "Hardware encoder request"},
+        {"stop-idle-seconds","Keep the event loop running after media stop for deferred release checks","seconds","0"},
         {"ink-role","Exercise screen drawing in a local call","host|viewer"},
         {"quality-window","Share the named synthetic QA window on loopback","title"},
         {"quality-scene","Display a generated texture and HUD from a test directory","directory"},
@@ -83,11 +84,19 @@ int main(int argc, char** argv) {
             if(inkPhase==1 && strokes.size()==2 && strokes.last().author!=identity)inkPhase=2;
             if(inkPhase==2 && strokes.size()==1 && strokes.first().author==identity){
                 inkPhase=3;
-                QTimer::singleShot(1500,&app,[&]{session.sendInk(identity,{{"type","clear"},{"session",epoch}});});
             }
+            if(inkPhase==3 && strokes.size()==2 && strokes.last().author!=identity)
+                session.sendInk(identity,{{"type","clear"},{"session",epoch}});
             if(inkPhase==3 && strokes.isEmpty()){
                 inkPhase=4;
-                if(++inkRounds<5)QTimer::singleShot(1250,&app,[&]{
+                ++inkRounds;
+            }
+            // Wait for the viewer to acknowledge the clear via a third stroke.
+            // A fixed delay races decoded frames when a debugger/footprint sampler
+            // briefly suspends either participant.
+            if(inkPhase==4 && strokes.size()==1 && strokes.first().author!=identity){
+                inkPhase=5;
+                if(inkRounds<5)QTimer::singleShot(300,&app,[&]{
                     session.changeVideo(true,0,{},{},{});
                     QTimer::singleShot(300,&app,[&]{session.changeVideo(true,1,{},{},{});});
                 });
@@ -103,8 +112,10 @@ int main(int argc, char** argv) {
             const bool first=bright(.3),second=bright(.7);
             if(!inkPhase && first){inkPhase=1;session.sendInk(hostId,stroke(.7));}
             else if(inkPhase==1 && first && second){inkPhase=2;session.sendInk(hostId,{{"type","clear"},{"session",epoch},{"author",hostId}});}
-            else if(inkPhase==2 && first && !second)inkPhase=3;
-            else if(inkPhase==3 && !first && !second){inkPhase=4;++inkRounds;}
+            else if(inkPhase==2 && first && !second){inkPhase=3;session.sendInk(hostId,stroke(.9));}
+            else if(inkPhase==3 && !first && !second){
+                inkPhase=4;++inkRounds;session.sendInk(hostId,stroke(.9));
+            }
         });
     }
     const bool capture = parser.isSet("capture-cycles-at");
@@ -160,11 +171,26 @@ int main(int argc, char** argv) {
     });
     QTimer::singleShot(std::clamp(parser.value("seconds").toInt(), 3, 120) * 1000, &app, &QCoreApplication::quit);
     session.start(options); app.exec();
-    const bool passed = connected && !failed && tx > 100 && (qualityWindow.isEmpty()?(rx > 100 && peakRms > .005):hasPreview) && (!options.videoMode || video > 10)
-        && (!observe || (cycles.size() == 2 && cycleCheck)) && (inkRole.isEmpty() || (inkPhase==4 && inkRounds==5));
+    const auto activeResources=session.diagnostics();
+    session.stop();
+    const int stopIdle=std::clamp(parser.value("stop-idle-seconds").toInt(),0,30);
+    if(stopIdle){
+        QEventLoop idle;
+        QTimer::singleShot(stopIdle*1000,&idle,&QEventLoop::quit);
+        idle.exec();
+    }
+    const auto stoppedResources=session.diagnostics();
+    bool resourcesReleased=true;
+    for(auto count:stoppedResources)resourcesReleased&=count.toInt()==0;
+    const bool passed = resourcesReleased && connected && !failed && tx > 100 && (qualityWindow.isEmpty()?(rx > 100 && peakRms > .005):hasPreview) && (!options.videoMode || video > 10)
+        && (!observe || (cycles.size() == 2 && cycleCheck)) && (inkRole.isEmpty() || (inkPhase==(inkRole=="host"?5:4) && inkRounds==5));
     QJsonObject result{{"passed", passed}, {"connected", connected}, {"failed", failed}, {"sentAudio", qint64(tx)},
         {"receivedAudio", qint64(rx)}, {"receivedVideo", qint64(video)}, {"peakReceivedRms", peakRms},
         {"synthetic", true}, {"hardwareRequested", options.hardwareVideo}, {"encoder", encoder}, {"powerEfficientEncoder", powerEfficient}};
+    result.insert("activeResources",activeResources);
+    result.insert("stoppedResources",stoppedResources);
+    result.insert("resourcesReleased",resourcesReleased);
+    result.insert("stopIdleSeconds",stopIdle);
     QFile report(parser.value("report"));
     if(!inkRole.isEmpty()){result.insert("inkPhase",inkPhase);result.insert("inkRounds",inkRounds);}
     if (observe) result.insert("cycles", cycles);

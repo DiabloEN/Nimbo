@@ -4,12 +4,19 @@
 #include "ui.h"
 #include <QtWidgets>
 #include <QTextBoundaryFinder>
+#ifdef Q_OS_WIN
 #include <QtGui/qscreen_platform.h>
+#endif
 #include <algorithm>
+#ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
+#else
+#include "macos_ui.h"
+#endif
 
 namespace {
+#ifdef Q_OS_WIN
 // Out-of-context foreground notifications run on the registering GUI thread.
 QHash<HWINEVENTHOOK,OverlayForeground*> foregroundOverlays;
 void CALLBACK foregroundChanged(HWINEVENTHOOK hook,DWORD,HWND, LONG,LONG,DWORD,DWORD) {
@@ -45,6 +52,7 @@ bool isGameWindow(HWND window) {
            image.contains(u"/gog galaxy/games/") || image.contains(u"/gog games/") ||
            image.contains(u"/xboxgames/");
 }
+#endif
 constexpr int margin = 8, rowHeight = 36, avatarSize = 28, contentInset = 8;
 constexpr int rowInset = contentInset - (rowHeight - avatarSize) / 2;
 constexpr int textLeft = contentInset + avatarSize + 8;
@@ -68,6 +76,7 @@ QPoint offset(const QSize& travel, QPoint percent) {
     return {qRound(travel.width() * percent.x() / 100.), qRound(travel.height() * percent.y() / 100.)};
 }
 
+#ifdef Q_OS_WIN
 // Win32 reports physical pixels. Qt uses logical offsets from each screen's origin.
 QRect gameClientBounds(HWND window) {
     RECT client{};
@@ -127,6 +136,7 @@ BOOL CALLBACK findVisibleGame(HWND window,LPARAM context) {
     return FALSE;
 }
 
+#endif
 class OverlayPlacement final : public QWidget {
 public:
     OverlayPlacement(QPoint initial, std::function<void(QPoint)> save)
@@ -184,6 +194,7 @@ private:
 
 OverlayForeground::OverlayForeground(const OverlayPreferences& prefs,std::function<void()> notify)
     : preferences(prefs) {
+    #ifdef Q_OS_WIN
     auto handle=SetWinEventHook(EVENT_SYSTEM_FOREGROUND,EVENT_SYSTEM_FOREGROUND,nullptr,
                                 foregroundChanged,0,0,WINEVENT_OUTOFCONTEXT);
     if(handle){
@@ -195,18 +206,26 @@ OverlayForeground::OverlayForeground(const OverlayPreferences& prefs,std::functi
         connect(retry,&QTimer::timeout,this,&OverlayForeground::refresh);
         retry->start(1000);
     }
+    #else
+    auto* poll=new QTimer(this);
+    connect(poll,&QTimer::timeout,this,&OverlayForeground::refresh);
+    poll->start(250);
+    #endif
     refresh();
     changed=std::move(notify);
 }
 
 OverlayForeground::~OverlayForeground(){
+    #ifdef Q_OS_WIN
     if(auto handle=static_cast<HWINEVENTHOOK>(hook)){
         foregroundOverlays.remove(handle);
         UnhookWinEvent(handle);
     }
+    #endif
 }
 
 void OverlayForeground::refresh(){
+    #ifdef Q_OS_WIN
     const auto foreground=GetForegroundWindow();
     auto candidate=foreground;
     if(!isGameWindow(candidate)){
@@ -220,10 +239,18 @@ void OverlayForeground::refresh(){
         candidate=search.found?search.found:search.alternate;
     }
     observe(reinterpret_cast<WId>(foreground),reinterpret_cast<WId>(candidate));
+    #else
+    const auto current=MacUi::foreground();
+    observe(current.window,current.game);
+    #endif
 }
 
 void OverlayForeground::observe(WId id,WId candidate){
+    #ifdef Q_OS_WIN
     const auto bounds=gameClientBounds(reinterpret_cast<HWND>(candidate));
+    #else
+    const auto bounds=candidate?MacUi::windowBounds(candidate):QRect{};
+    #endif
     if(window==id && gameWindow==candidate && gameBounds==bounds)return;
     window=id;
     gameWindow=candidate;
@@ -424,8 +451,12 @@ void DesktopWindow::syncGameOverlay() {
     if(!overlayForeground){
         overlayForeground=std::make_unique<OverlayForeground>(overlayPrefs,[this]{
             syncGameOverlay();
+            #ifdef Q_OS_WIN
             if(gameOverlay)SetWindowPos(reinterpret_cast<HWND>(gameOverlay->winId()),HWND_TOPMOST,0,0,0,0,
                                         SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_NOOWNERZORDER);
+            #else
+            if(gameOverlay)MacUi::configureOverlay(gameOverlay.get());
+            #endif
         });
         connect(&voiceControlTimer,&QTimer::timeout,overlayForeground.get(),&OverlayForeground::refresh);
     }
@@ -444,6 +475,9 @@ void DesktopWindow::syncGameOverlay() {
         gameOverlay->setPeople({{"identity",id},{"name",name},{"speaking",true},{"micKnown",true},{"mic",true}},{});
         gameOverlay->syncPortraits(&avatars,callStateApi);
         gameOverlay->show();
+#ifdef Q_OS_MACOS
+        MacUi::configureOverlay(gameOverlay.get());
+#endif
         return;
     }
     previewingOverlay=false;
@@ -452,6 +486,9 @@ void DesktopWindow::syncGameOverlay() {
     gameOverlay->setPeople(local,liveRoster);
     gameOverlay->syncPortraits(callOrigin==api.server.toString()?&avatars:nullptr,callStateApi);
     if (!gameOverlay->isVisible()) gameOverlay->show();
+#ifdef Q_OS_MACOS
+    MacUi::configureOverlay(gameOverlay.get());
+#endif
 }
 
 void DesktopWindow::renderOverlaySettings(QVBoxLayout* body) {

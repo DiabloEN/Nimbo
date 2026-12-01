@@ -4,6 +4,10 @@
 #include <QIODevice>
 #include <QMediaDevices>
 #include <QTimer>
+#ifdef Q_OS_MACOS
+#include <QCoreApplication>
+#include <QPermissions>
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -44,7 +48,11 @@ QString captureError(QtAudio::Error error)
 {
     switch (error) {
     case QtAudio::OpenError:
+#ifdef Q_OS_MACOS
+        return AudioProbe::tr("Не удалось открыть микрофон. Проверьте устройство и доступ к микрофону в настройках конфиденциальности macOS.");
+#else
         return AudioProbe::tr("Не удалось открыть микрофон. Проверьте устройство и разрешение на доступ к микрофону в Windows.");
+#endif
     case QtAudio::IOError:
         return AudioProbe::tr("Ошибка чтения микрофона. Проверьте подключение устройства.");
     case QtAudio::UnderrunError:
@@ -102,6 +110,21 @@ bool AudioProbe::start(const QByteArray &deviceId)
     if (!guard)
         return false;
 
+#ifdef Q_OS_MACOS
+    const auto permission=qApp->checkPermission(QMicrophonePermission{});
+    if(permission==Qt::PermissionStatus::Undetermined){
+        const auto request=m_session;
+        qApp->requestPermission(QMicrophonePermission{},this,[this,deviceId,request](const QPermission& answer){
+            if(request!=m_session)return;
+            if(answer.status()==Qt::PermissionStatus::Granted)start(deviceId);
+            else emit errorOccurred(captureError(QtAudio::OpenError));
+        });
+        return false;
+    }
+    if(permission!=Qt::PermissionStatus::Granted){
+        emit errorOccurred(captureError(QtAudio::OpenError));return false;
+    }
+#endif
     QAudioDevice device;
     if (deviceId.isEmpty()) {
         device = QMediaDevices::defaultAudioInput();

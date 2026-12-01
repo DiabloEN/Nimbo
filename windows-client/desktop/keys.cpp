@@ -3,10 +3,17 @@
 #include "ui.h"
 #include "key_binding.h"
 #include <QMediaPlayer>
+#include "media_preview.h"
+#ifdef Q_OS_MACOS
+#include <Carbon/Carbon.h>
+#include <mach/mach.h>
+#include <functional>
+#endif
 
 using namespace KeyBinding;
 
 namespace {
+#ifdef Q_OS_WIN
 UINT globalKey(QString code){
     if(code.size()==4&&code.startsWith("Key"))return code.back().unicode();
     if(code.size()==6&&code.startsWith("Digit"))return code.back().unicode();
@@ -17,9 +24,65 @@ UINT globalKey(QString code){
         {"End",VK_END},{"Insert",VK_INSERT},{"Delete",VK_DELETE},{"PageUp",VK_PRIOR},{"PageDown",VK_NEXT}};
     return keys.value(code);
 }
+#else
+// Carbon hot keys need neither an event tap nor Accessibility permission. All
+// registrations and the application event handler are owned by the window.
+class MacHotkeys final : public QObject {
+public:
+    explicit MacHotkeys(QObject* parent) : QObject(parent) {
+        setObjectName("macGlobalHotkeys");
+        static UInt32 nextSignature=0x4e696d62;
+        signature=nextSignature++;
+        const EventTypeSpec type={kEventClassKeyboard,kEventHotKeyPressed};
+        InstallApplicationEventHandler(&MacHotkeys::dispatch,1,&type,this,&handler);
+    }
+    ~MacHotkeys() override { clear(); if(handler)RemoveEventHandler(handler); }
+    void clear(){ for(auto ref:registrations)UnregisterEventHotKey(ref); registrations.clear(); }
+    bool bind(int action,const QJsonObject& binding){
+        if(!handler)return false;
+        const QString code=binding["code"].toString();
+        if(KeyBinding::modifier(code))return false;
+        const auto& physical=KeyBinding::macPhysicalKeys();
+        int key=-1;
+        for(auto it=physical.cbegin();it!=physical.cend();++it)if(it.value()==code){key=it.key();break;}
+        if(key<0)return false;
+        UInt32 modifiers=0;
+        if(binding["ctrl"].toBool())modifiers|=controlKey;
+        if(binding["alt"].toBool())modifiers|=optionKey;
+        if(binding["shift"].toBool())modifiers|=shiftKey;
+        if(binding["meta"].toBool())modifiers|=cmdKey;
+        if(!modifiers)return false;
+        EventHotKeyRef ref=nullptr;
+        const EventHotKeyID id={signature,UInt32(action)};
+        if(RegisterEventHotKey(UInt32(key),modifiers,id,GetApplicationEventTarget(),0,&ref)!=noErr)return false;
+        registrations.push_back(ref);return true;
+    }
+    std::function<void(int)> activated;
+private:
+    static OSStatus dispatch(EventHandlerCallRef,EventRef event,void* context){
+        auto* self=static_cast<MacHotkeys*>(context);
+        EventHotKeyID id{};
+        if(GetEventParameter(event,kEventParamDirectObject,typeEventHotKeyID,nullptr,sizeof(id),nullptr,&id)!=noErr ||
+            id.signature!=self->signature)return eventNotHandledErr;
+        if(self->activated)self->activated(int(id.id));
+        return noErr;
+    }
+    EventHandlerRef handler=nullptr;
+    UInt32 signature=0;
+    QList<EventHotKeyRef> registrations;
+};
+MacHotkeys* hotkeysFor(DesktopWindow* window){
+    return static_cast<MacHotkeys*>(window->findChild<QObject*>("macGlobalHotkeys",Qt::FindDirectChildrenOnly));
+}
+#endif
+
 }
 void DesktopWindow::removeKeys(){
+#ifdef Q_OS_WIN
     for(int id:boundKeys)UnregisterHotKey(reinterpret_cast<HWND>(winId()),id);
+#else
+    if(auto* hotkeys=hotkeysFor(this))hotkeys->clear();
+#endif
     boundKeys.clear();
 }
 void DesktopWindow::bindMute(){
@@ -27,9 +90,20 @@ void DesktopWindow::bindMute(){
     if(pages->currentIndex()!=1||recorder||
        (isActiveWindow()&&KeyBinding::editing(QApplication::focusWidget())))return;
     const auto bindings=profile["hotkeys"].isObject()?profile["hotkeys"].toObject():defaults();
+#ifdef Q_OS_MACOS
+    auto* hotkeys=hotkeysFor(this);
+    if(!hotkeys){
+        hotkeys=new MacHotkeys(this);
+        hotkeys->activated=[this](int id){
+            if(boundKeys.contains(id)&&!QApplication::activeModalWidget()&&!recorder)
+                shortcutAction(id-1);
+        };
+    }
+#endif
     for(int i=0;i<KeyBinding::actions.size();++i){
         if(i<3&&!inCall)continue;
         auto b=bindings[KeyBinding::actions[i]].toObject();
+#ifdef Q_OS_WIN
         const auto vk=globalKey(b["code"].toString());
         if(!vk)continue;
         UINT modifiers=0;
@@ -37,6 +111,9 @@ void DesktopWindow::bindMute(){
         if(b["shift"].toBool())modifiers|=MOD_SHIFT;if(b["meta"].toBool())modifiers|=MOD_WIN;
         if(!modifiers)continue;
         if(RegisterHotKey(reinterpret_cast<HWND>(winId()),i+1,modifiers|MOD_NOREPEAT,vk))boundKeys.insert(i+1);
+#else
+        if(hotkeys->bind(i+1,b))boundKeys.insert(i+1);
+#endif
     }
 }
 void DesktopWindow::shortcutAction(int i){
@@ -54,6 +131,7 @@ void DesktopWindow::shortcutAction(int i){
     }
 }
 bool DesktopWindow::nativeEvent(const QByteArray& type,void* message,qintptr* result){
+#ifdef Q_OS_WIN
     auto* msg=static_cast<MSG*>(message);
     if(msg->message==WM_THEMECHANGED || (msg->message==WM_SETTINGCHANGE && msg->wParam==SPI_SETHIGHCONTRAST))
         QTimer::singleShot(0,this,[this]{styleCaption();});
@@ -62,6 +140,15 @@ bool DesktopWindow::nativeEvent(const QByteArray& type,void* message,qintptr* re
        (qEnvironmentVariableIsSet("NIMBO_QA_CAPTURE_COUNTERS") ||
         (generatedMedia && (qEnvironmentVariableIsSet("NIMBO_QA_CHAT_CALL_CLOSE") ||
                             qEnvironmentVariableIsSet("NIMBO_QA_VERIFY_PLAYBACK"))))){
+        *result=writeMemoryReport();return true;
+    }
+    if(msg->message==WM_HOTKEY&&boundKeys.contains(int(msg->wParam))&&!QApplication::activeModalWidget()&&!recorder){
+        shortcutAction(int(msg->wParam)-1);*result=0;return true;
+    }
+#endif
+    return QMainWindow::nativeEvent(type,message,result);
+}
+bool DesktopWindow::writeMemoryReport(){
         QJsonObject sample{
             {"rows",messages->findChildren<QWidget*>("chatMessage").size()},
             {"messages",lastMessages.size()},{"thumbnailKiB",thumbnails.totalCost()},
@@ -77,6 +164,9 @@ bool DesktopWindow::nativeEvent(const QByteArray& type,void* message,qintptr* re
         };
         const auto decoders=findChildren<QMediaPlayer*>("attachmentPlayback");
         sample.insert("attachmentDecoders",decoders.size());
+        sample.insert("previewActiveDecoders",MediaPreviewQueue::activeDecoders());
+        sample.insert("previewQueuedJobs",MediaPreviewQueue::queuedJobs());
+        sample.insert("previewPlayerObjects",qApp->findChildren<QMediaPlayer*>("mediaPreviewDecoder").size());
         const auto embeds=findChildren<QWidget*>("youtubeSurface");
         sample.insert("youtubeSurfaces",embeds.size());
         sample.insert("youtubePlaying",std::any_of(embeds.begin(),embeds.end(),[](const auto* w){
@@ -85,23 +175,36 @@ bool DesktopWindow::nativeEvent(const QByteArray& type,void* message,qintptr* re
         sample.insert("playingAttachments",int(std::count_if(decoders.begin(),decoders.end(),[](const auto* decoder){
             return decoder->isPlaying();
         })));
+#ifdef Q_OS_WIN
         HEAP_SUMMARY heap{};
         heap.cb=sizeof(heap);
         if(HeapSummary(GetProcessHeap(),0,&heap)){
             sample.insert("defaultHeapAllocated",qint64(heap.cbAllocated));
             sample.insert("defaultHeapCommitted",qint64(heap.cbCommitted));
         }
+#elif defined(Q_OS_MACOS)
+        task_vm_info_data_t vm{};
+        mach_msg_type_number_t count=TASK_VM_INFO_COUNT;
+        if(task_info(mach_task_self(),TASK_VM_INFO,reinterpret_cast<task_info_t>(&vm),&count)==KERN_SUCCESS){
+            sample.insert("physicalFootprint",qint64(vm.phys_footprint));
+            sample.insert("residentSize",qint64(vm.resident_size));
+        }
+        sample.insert("pid",QCoreApplication::applicationPid());
+        sample.insert("timeUtc",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+#endif
         QSaveFile report(dataPath+"/qa-memory.json");
         if(report.open(QIODevice::WriteOnly)){
             report.write(QJsonDocument(sample).toJson(QJsonDocument::Compact));
-            *result=report.commit();return true;
+            return report.commit();
         }
-        *result=0;return true;
-    }
-    if(msg->message==WM_HOTKEY&&boundKeys.contains(int(msg->wParam))&&!QApplication::activeModalWidget()&&!recorder){
-        shortcutAction(int(msg->wParam)-1);*result=0;return true;
-    }
-    return QMainWindow::nativeEvent(type,message,result);
+        return false;
+}
+void DesktopWindow::startMemoryDiagnostics(){
+    if(!qEnvironmentVariableIsSet("NIMBO_QA_CAPTURE_COUNTERS") || findChild<QTimer*>("qaMemoryTimer"))return;
+    auto* probe=new QTimer(this);probe->setObjectName("qaMemoryTimer");
+    connect(probe,&QTimer::timeout,this,[this]{writeMemoryReport();});
+    probe->start(1000);
+    QTimer::singleShot(0,this,[this]{writeMemoryReport();});
 }
 void DesktopWindow::endRecording(){
     if(recorder){

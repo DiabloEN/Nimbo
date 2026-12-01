@@ -15,6 +15,7 @@
 
 // Keep the authenticated source alive for the lifetime of the decoder.
 class VideoAttachment final : public QWidget {
+    friend class NativeDesktopTests;
 public:
     VideoAttachment(ServerApi& api,QString route,QString name,bool compact,bool expanded=false)
         :api(api),route(std::move(route)),name(std::move(name)),compact(compact),expanded(expanded) {
@@ -50,6 +51,7 @@ public:
     std::function<void()> enlarge,geometryChanged,download;
     void pause(){
         if(!userPlayback)return;
+        MediaPreviewQueue::cancel(this);
         if(player)resumePosition=player->position();
         userPlayback=false;
         releaseDecoder();
@@ -136,6 +138,7 @@ private:
             if(!valid){fail(UiText::CouldNotOpenThePreviewYouCan());return;}
             localFile=path;
             if(userPlayback){openDecoder();return;}
+            if(!frame.isNull())return;
             const auto bounds=compact?QSize(240,120):QSize(480,280);
             MediaPreviewQueue::request(this,path,bounds*devicePixelRatioF(),[this](qint64 duration,QImage poster){
                 if(userPlayback || player || !frame.isNull())return;
@@ -157,6 +160,7 @@ private:
         update();
     }
     void openDecoder(){
+        MediaPreviewQueue::cancel(this);
         player=std::make_unique<AttachmentPlayback>(this);
         player->frame=[this](QImage image){
             frame=std::move(image);setProperty("posterReady",true);

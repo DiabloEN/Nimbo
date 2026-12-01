@@ -8,6 +8,9 @@
 #include <QAudioSink>
 #include <QAudioSource>
 #include <QMediaDevices>
+#ifdef Q_OS_MACOS
+#include <QPermissions>
+#endif
 #include <cmath>
 #include <numbers>
 
@@ -25,7 +28,11 @@ public:
     }
     void devices(QByteArray in,QByteArray out){stop();inputId=in;outputId=out;}
     ~AudioCheck()override{stop();}
+protected:
+    void hideEvent(QHideEvent* event) override {stop();QWidget::hideEvent(event);}
 private:
+    quint64 generation=0;
+    bool permissionPending=false;
     QByteArray inputId,outputId;bool locked;std::function<QString()> engine;QTimer deadline;
     QPushButton *mic,*tone;QLabel* note;QProgressBar* level;std::unique_ptr<QAudioSource> source;std::unique_ptr<QAudioSink> sink;
     std::unique_ptr<VoiceDenoiser> denoiser;QBuffer phrase;QByteArray carry;
@@ -34,7 +41,7 @@ private:
         for(const auto& d:devices)if(d.id()==id)return d;
         return input?QMediaDevices::defaultAudioInput():QMediaDevices::defaultAudioOutput();
     }
-    void stop(){deadline.stop();if(source)source->stop();source.reset();if(sink)sink->stop();sink.reset();denoiser.reset();phrase.close();phrase.setData({});carry.clear();level->hide();note->hide();
+    void stop(){++generation;permissionPending=false;deadline.stop();if(source)source->stop();source.reset();if(sink)sink->stop();sink.reset();denoiser.reset();phrase.close();phrase.setData({});carry.clear();level->hide();note->hide();
         mic->setText(UiText::TestMicrophone());mic->setEnabled(!locked);tone->setText(UiText::TestSound());tone->setEnabled(true);}
     void fail(){stop();note->setText(UiText::DeviceUnavailableCheckYourSelectedMicrophoneOr());note->show();}
     static QByteArray melody(const QAudioFormat& format){
@@ -52,7 +59,24 @@ private:
         return pcm;
     }
     void start(bool microphone){
-        if(sink){stop();return;}
+        if(sink || permissionPending){stop();return;}
+#ifdef Q_OS_MACOS
+        if(microphone){
+            const auto permission=qApp->checkPermission(QMicrophonePermission{});
+            if(permission==Qt::PermissionStatus::Undetermined){
+                permissionPending=true;
+                const auto request=++generation;
+                mic->setText(UiText::StopTest());tone->setEnabled(false);
+                qApp->requestPermission(QMicrophonePermission{},this,[this,request](const QPermission& answer){
+                    if(request!=generation)return;
+                    permissionPending=false;
+                    if(answer.status()==Qt::PermissionStatus::Granted)start(true);else fail();
+                });
+                return;
+            }
+            if(permission!=Qt::PermissionStatus::Granted){fail();return;}
+        }
+#endif
         QAudioFormat format;format.setSampleRate(48000);format.setChannelCount(1);format.setSampleFormat(QAudioFormat::Int16);
         auto out=device(false,outputId),in=device(true,inputId);
         const auto playback=out.isFormatSupported(format)?format:out.preferredFormat();
@@ -63,17 +87,23 @@ private:
         if(qEnvironmentVariableIsSet("NIMBO_QA_SILENT_OUTPUT"))sink->setVolume(0);
         if(!microphone){phrase.setData(melody(playback));phrase.open(QIODevice::ReadOnly);sink->start(&phrase);if(sink->error()!=QtAudio::NoError){fail();return;}
             mic->setEnabled(false);tone->setText(UiText::StopSound());deadline.start(3000);return;}
-        auto* destination=sink->start();source=std::make_unique<QAudioSource>(in,capture);auto* input=source->start();
+        auto* destination=sink->start();source=std::make_unique<QAudioSource>(in,capture);
+        source->setBufferSize(capture.bytesForDuration(100000));auto* input=source->start();
         if(!input||!destination){fail();return;}
         auto selected=engine();
         try{if(selected=="gtcrn"||selected=="rnnoise")denoiser=std::make_unique<VoiceDenoiser>(selected=="gtcrn");}catch(...){fail();return;}
         connect(input,&QIODevice::readyRead,this,[this,input,destination,capture,playback]{
-            carry+=input->readAll();
+            carry+=input->read(capture.bytesForDuration(100000));
             const auto bytes=capture.bytesForFrames(capture.sampleRate()/100);
+            if(carry.size()>bytes*10)carry.remove(0,carry.size()-bytes*10);
             while(carry.size()>=bytes){
                 auto samples=AudioPcm::captureBlock(carry.constData(),capture);
                 carry.remove(0,bytes);
-                if(denoiser)denoiser->filter(samples);
+                try{if(denoiser)denoiser->filter(samples);}
+                catch(...){
+                    const auto request=generation;
+                    QTimer::singleShot(0,this,[this,request]{if(request==generation)fail();});return;
+                }
                 float mono[480];double power=0;
                 for(int i=0;i<480;++i){mono[i]=samples[i]/32768.f;power+=mono[i]*mono[i];}
                 level->setValue(qMin(100,int(std::sqrt(power/480)*300)));

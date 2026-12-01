@@ -63,6 +63,7 @@ public:
         connect(undo,&QShortcut::activated,this,[this]{
             if(mini || track.isEmpty() || inkSession.isEmpty() || (!own && !guestAllowed))return;
             surface->finishStroke();
+            surface->undoDraft();
             submitInk({{"type","undo"}});
         });
         auto* escape=new QShortcut(QKeySequence(Qt::Key_Escape),this);
@@ -76,6 +77,7 @@ public:
         if(focus)setFocus(Qt::OtherFocusReason);
     }
     void setFrame(const QImage& image){
+        surface->observeInkFrame(image);
         surface->frame=image;
         surface->update();
     }
@@ -115,7 +117,10 @@ public:
         }else setGeometry(box.adjusted(narrow?16:box.width()<=1200?236:266,narrow?170:84,-16,-16));
     }
     void setInkSession(QString session,bool allowed=true){
-        if(session!=inkSession && surface->drawing)surface->cancelStroke();
+        if(session!=inkSession){
+            if(surface->drawing)surface->cancelStroke();
+            surface->discardDrafts();
+        }
         inkSession=session;guestAllowed=allowed;syncPen();
     }
     void restoreInkColor(const QString& saved){
@@ -167,7 +172,7 @@ private:
             if(onInkColorChanged)onInkColorChanged(color);
         };
         tools->selectColor(surface->inkColor);
-        tools->onClear=[this]{submitInk({{"type","clear"}});};
+        tools->onClear=[this]{surface->discardDrafts();submitInk({{"type","clear"}});};
         tools->onExpand=[this](bool expanded){
             if(expanded && !own && hasTransport && inkSession.isEmpty())inkCheck.start();
             updateInkInput();

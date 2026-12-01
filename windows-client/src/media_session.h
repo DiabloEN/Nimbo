@@ -14,6 +14,7 @@ public:
     ~MediaSession() override;
     void start(const MediaOptions& options);
     void stop();
+    QJsonObject diagnostics() const;
     void moveRoom(QString url,QString token,bool annotations);
     void setMuted(bool muted);
     void selectAudioDevice(bool input,const QByteArray& id);
@@ -44,4 +45,5 @@ private:
     QMap<QPair<QString,bool>,QImage> pendingPreviews_;
     QThread thread_;
     MediaWorker* worker_;
+    quint64 permissionGeneration_=0, cameraPermissionGeneration_=0, microphonePermissionGeneration_=0;
 };

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>${MACOSX_BUNDLE_EXECUTABLE_NAME}</string>
+<key>CFBundleIdentifier</key><string>com.nimbo.desktop</string>
+<key>CFBundleName</key><string>Nimbo</string>
+<key>CFBundleDisplayName</key><string>Nimbo</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>${MACOSX_BUNDLE_BUNDLE_VERSION}</string>
+<key>CFBundleShortVersionString</key><string>${MACOSX_BUNDLE_SHORT_VERSION_STRING}</string>
+<key>CFBundleIconFile</key><string>Nimbo.icns</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSArchitecturePriority</key><array><string>arm64</string></array>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Nimbo использует микрофон для голосовых звонков и проверки звука.</string>
+<key>NSCameraUsageDescription</key><string>Nimbo использует камеру для видеозвонков и предпросмотра эффектов.</string>
+<key>NSAudioCaptureUsageDescription</key><string>Nimbo передаёт звук выбранного экрана или приложения во время демонстрации.</string>
+<key>NSLocalNetworkUsageDescription</key><string>Nimbo подключается к вашим серверам, в том числе в локальной сети.</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+</dict></plist>

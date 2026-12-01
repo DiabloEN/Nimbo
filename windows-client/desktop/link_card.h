@@ -142,6 +142,7 @@ protected:
         }
     }
 private:
+    friend class NativeDesktopTests;
     QUrl url;QString id,title,description,price;QPixmap picture,pausedPicture;YoutubeSurface* player=nullptr;
     std::function<void()> load;int position=0;bool failed=false,moving=false,unavailable=false;
 };

@@ -25,6 +25,7 @@ class DesktopWindow final : public QMainWindow {
 public:
     explicit DesktopWindow(QString dataPath, bool generatedMedia = false, QJsonObject restartView = {}, bool legacyInstalledUpdate = false);
     ~DesktopWindow() override;
+    void startMemoryDiagnostics();
 protected:
     void showEvent(QShowEvent* event) override;
     void closeEvent(QCloseEvent* event) override;
@@ -290,6 +291,7 @@ private:
     void devices();
     bool shortcutEvent(QObject*,QEvent*);void shortcutAction(int);void endRecording();
     QPointer<QPushButton> recorder;QJsonObject pendingModifier;
+    bool writeMemoryReport();
     void bindMute(); void removeKeys(); QSet<int> boundKeys;
     void note(QString text);
     void positionNotice();

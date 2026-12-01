@@ -8,6 +8,12 @@
 #include "noise.h"
 #include <livekit/audio_processing_module.h>
 #include <QAudioSource>
+#ifdef Q_OS_MACOS
+#include "mac_capture.h"
+#include <QCoreApplication>
+#include <QPermissions>
+#include <unistd.h>
+#endif
 #include <QAudioSink>
 #include <QCamera>
 #include <QElapsedTimer>
@@ -93,6 +99,25 @@ public:
     int activeEncoderQueues() const{return int(bool(cameraVideo_.encoder))+int(bool(shareVideo_.encoder));}
     int activeScreenAudioResources() const{
         return int(bool(loopback_))+int(bool(screenAudioTrack_))+int(bool(screenAudioSource_));
+    }
+    QJsonObject diagnostics(){
+        std::lock_guard guard(mutex_);
+        int frames=0;for(const auto& frame:frames_)frames+=!frame.isNull();
+        QJsonObject report{{"encoderQueues",activeEncoderQueues()},
+            {"captures",int(bool(cameraVideo_.capture))+int(bool(shareVideo_.capture))},
+            {"remoteReaders",int(readers_.size())},{"microphones",int(input_!=nullptr)},
+            {"audioOutputs",int(output_!=nullptr)},{"screenAudioResources",activeScreenAudioResources()},
+            {"incomingAudioBuffers",int(incoming_.size())},{"queuedVideoFrames",frames},
+            {"videoSources",int(bool(cameraVideo_.source))+int(bool(shareVideo_.source))},
+            {"cameraActive",int(cameraVideo_.mode!=0)},{"screenActive",int(shareVideo_.mode!=0)},
+            {"effects",int(bool(effect_))}};
+        if(cameraVideo_.capture && cameraVideo_.capture->camera()){
+            const auto format=cameraVideo_.capture->camera()->cameraFormat();
+            report["cameraFormat"]=QJsonObject{{"width",format.resolution().width()},
+                {"height",format.resolution().height()},{"minFps",format.minFrameRate()},
+                {"maxFps",format.maxFrameRate()},{"pixelFormat",int(format.pixelFormat())}};
+        }
+        return report;
     }
     void start(const MediaOptions& options, bool mayRetry = true) {
         stop(false); options_ = options; gains_=options.participantVolumes; muted_ = false; tx_ = rx_ = videoRx_ = 0; rms_ = 0; ticks_ = 0;
@@ -253,6 +278,20 @@ public:
         stopScreenAudio(true);
         if(!enabled || !room_ || (shareVideo_.mode!=3 && shareVideo_.mode!=4)){emit owner_->screenAudioChanged(false,{});return;}
         try{
+#ifdef Q_OS_MACOS
+            const auto ownPid=options_.applicationPid?options_.applicationPid:uint32_t(getpid());
+            uint32_t pid=ownPid;
+            const bool include=shareVideo_.mode==4;
+            if(include){
+                const auto* window=QCapturableWindowPrivate::handle(options_.window);
+                if(!window || !options_.window.isValid() || !(pid=macWindowProcess(window->id)))
+                    throw std::runtime_error("Window unavailable");
+                if(pid==ownPid || pid==uint32_t(getpid())){
+                    emit owner_->screenAudioChanged(false,UiText::OwnWindowAudioUnavailable());return;
+                }
+            }
+            loopback_=std::make_unique<ScreenAudioCapture>(pid,include);
+#else
             const DWORD ownPid=options_.applicationPid?options_.applicationPid:GetCurrentProcessId();
             DWORD pid=ownPid;
             auto scope=PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
@@ -267,6 +306,7 @@ public:
                 scope=PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
             }
             loopback_=std::make_unique<ScreenAudioCapture>(pid,scope);
+#endif
             auto peer=room_->localParticipant().lock();if(!peer)throw std::runtime_error("Room unavailable");
             screenAudioSource_=std::make_shared<livekit::AudioSource>(48000,2,0);
             screenAudioTrack_=peer->publishAudioTrack("screen-audio",screenAudioSource_,livekit::TrackSource::SOURCE_SCREENSHARE_AUDIO);
@@ -647,6 +687,7 @@ private:
         }else if(mode==4){
             if(!options_.window.isValid())throw std::runtime_error("Window unavailable");
             auto* window=new QWindowCapture(capture);window->setWindow(options_.window);capture->setWindowCapture(window);connect(window,&QWindowCapture::errorOccurred,capture,failed);window->start();
+            #ifdef Q_OS_WIN
             // A static window may have painted before Windows Graphics Capture subscribed.
             auto requestPaint=[window]{
                 const auto* selected=QCapturableWindowPrivate::handle(window->window());
@@ -660,6 +701,7 @@ private:
                     QTimer::singleShot(250,window,requestPaint);
                 }
             });
+            #endif
             // Some windows only produce a frame when their contents change. A late
             // subscriber still needs an input frame when the encoder requests a keyframe.
             auto* refresh=new QTimer(window);
@@ -971,18 +1013,27 @@ void MediaSession::postFrame(const QString& member,bool screen,const QImage& fra
         }
     },Qt::QueuedConnection);
 }
-MediaSession::MediaSession(QObject* parent) : VoiceEvents(parent), worker_(new MediaWorker(this)) {
+MediaSession::MediaSession(QObject* parent) : VoiceEvents(parent), worker_(nullptr) {
     {
         std::lock_guard guard(sdkMutex);
-        if(sdkUsers++==0){
+        if(sdkUsers==0){
             // One RTC session needs a small async I/O pool. The SDK otherwise
             // creates one Tokio worker per logical CPU, even after the call ends.
             if(!qEnvironmentVariableIsSet("TOKIO_WORKER_THREADS"))
                 qputenv("TOKIO_WORKER_THREADS",QThread::idealThreadCount()==1?"1":"2");
             livekit::initialize(livekit::LogLevel::Warn);
         }
+        ++sdkUsers;
     }
-    worker_->moveToThread(&thread_); connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater); thread_.start();
+    try {
+        worker_=new MediaWorker(this);
+        worker_->moveToThread(&thread_); connect(&thread_, &QThread::finished, worker_, &QObject::deleteLater); thread_.start();
+    } catch(...) {
+        delete worker_;worker_=nullptr;
+        std::lock_guard guard(sdkMutex);
+        if(--sdkUsers==0)livekit::shutdown();
+        throw;
+    }
 }
 QObject* MediaSession::workerContext() const { return worker_; }
 quint64 MediaSession::audibleTestBlocks() const {return audibleBlocks_.load();}
@@ -1001,8 +1052,30 @@ MediaSession::~MediaSession() {
     thread_.quit(); thread_.wait();
     { std::lock_guard guard(sdkMutex); if (--sdkUsers == 0) livekit::shutdown(); }
 }
-void MediaSession::start(const MediaOptions& options) { QMetaObject::invokeMethod(worker_, [this, options] { worker_->start(options); }, Qt::QueuedConnection); }
-void MediaSession::stop() { QMetaObject::invokeMethod(worker_, [this] { worker_->stop(); }, Qt::QueuedConnection); }
+void MediaSession::start(const MediaOptions& options) {
+#ifdef Q_OS_MACOS
+    if(!options.synthetic && qApp->checkPermission(QMicrophonePermission{})==Qt::PermissionStatus::Undetermined){
+        const auto request=++permissionGeneration_;
+        qApp->requestPermission(QMicrophonePermission{},this,[this,options,request](const QPermission&){
+            if(permissionGeneration_==request)start(options);
+        });
+        return;
+    }
+    if(options.videoMode==2 && qApp->checkPermission(QCameraPermission{})==Qt::PermissionStatus::Undetermined){
+        const auto request=++permissionGeneration_;
+        qApp->requestPermission(QCameraPermission{},this,[this,options,request](const QPermission&){
+            if(permissionGeneration_==request)start(options);
+        });
+        return;
+    }
+#endif
+    QMetaObject::invokeMethod(worker_, [this, options] { worker_->start(options); }, Qt::QueuedConnection); }
+QJsonObject MediaSession::diagnostics() const {
+    QJsonObject result;
+    QMetaObject::invokeMethod(worker_,[this,&result]{result=worker_->diagnostics();},Qt::BlockingQueuedConnection);
+    return result;
+}
+void MediaSession::stop() { ++permissionGeneration_; ++cameraPermissionGeneration_; ++microphonePermissionGeneration_; QMetaObject::invokeMethod(worker_, [this] { worker_->stop(); }, Qt::QueuedConnection); }
 void MediaSession::muteStreamPlayback(QString peer,bool mute){QMetaObject::invokeMethod(worker_,[this,peer,mute]{worker_->muteStream(peer,mute);},Qt::QueuedConnection);}
 void MediaSession::setVolume(QString id,int value){QMetaObject::invokeMethod(worker_,[this,id,value]{worker_->volume(id,value);},Qt::QueuedConnection);}
 void MediaSession::setBlur(bool on,int radius){QMetaObject::invokeMethod(worker_,[this,on,radius]{worker_->blur(on,radius);},Qt::QueuedConnection);}
@@ -1013,12 +1086,33 @@ void MediaSession::selectAudioDevice(bool input,const QByteArray& id){
 void MediaSession::moveRoom(QString url,QString token,bool annotations){
     QMetaObject::invokeMethod(worker_,[this,url,token,annotations]{worker_->moveRoom(url,token,annotations);},Qt::QueuedConnection);
 }
-void MediaSession::setMuted(bool muted) { QMetaObject::invokeMethod(worker_, [this, muted] { worker_->mute(muted); }, Qt::QueuedConnection); }
+void MediaSession::setMuted(bool muted) {
+#ifdef Q_OS_MACOS
+    const auto request=++microphonePermissionGeneration_;
+    if(!muted && qApp->checkPermission(QMicrophonePermission{})==Qt::PermissionStatus::Undetermined){
+        qApp->requestPermission(QMicrophonePermission{},this,[this,request](const QPermission&){
+            if(microphonePermissionGeneration_==request)setMuted(false);
+        });
+        return;
+    }
+#endif
+    QMetaObject::invokeMethod(worker_, [this, muted] { worker_->mute(muted); }, Qt::QueuedConnection); }
 void MediaSession::setScreenAudio(bool enabled){QMetaObject::invokeMethod(worker_,[this,enabled]{worker_->setScreenAudio(enabled);},Qt::QueuedConnection);}
 void MediaSession::sendInk(QString host,QJsonObject command){
     QMetaObject::invokeMethod(worker_,[this,host,command]{worker_->sendInk(host,command);},Qt::QueuedConnection);
 }
 void MediaSession::setVideoHeight(int height){QMetaObject::invokeMethod(worker_,[this,height]{worker_->setVideoHeight(height);},Qt::QueuedConnection);}
 void MediaSession::changeVideo(bool share,int mode, const QByteArray& camera, const QString& screen, const QCapturableWindow& window) {
+#ifdef Q_OS_MACOS
+    const auto request=share?cameraPermissionGeneration_:++cameraPermissionGeneration_;
+    if(!share && mode==2 && qApp->checkPermission(QCameraPermission{})==Qt::PermissionStatus::Undetermined){
+        qApp->requestPermission(QCameraPermission{},this,[this,mode,camera,screen,window,request](const QPermission& permission){
+            if(cameraPermissionGeneration_!=request)return;
+            if(permission.status()==Qt::PermissionStatus::Granted)changeVideo(false,mode,camera,screen,window);
+            else emit videoModeChanged(false,0,UiText::VideoSourceUnavailable());
+        });
+        return;
+    }
+#endif
     QMetaObject::invokeMethod(worker_, [this,share,mode,camera,screen,window] { worker_->changeVideo(share,mode,camera,screen,window); }, Qt::QueuedConnection);
 }

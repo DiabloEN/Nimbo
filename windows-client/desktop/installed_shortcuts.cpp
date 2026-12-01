@@ -1,6 +1,7 @@
 #include "installed_shortcuts.h"
 #include <QFileInfo>
 #include <QTemporaryDir>
+#ifdef Q_OS_WIN
 #include <windows.h>
 
 static QString normalized(const QString &path) {
@@ -50,3 +51,5 @@ bool repairInstalledShortcuts(const QString &exe, const QDir &programs, const QD
     }
     return true;
 }
+
+#endif // Q_OS_WIN: macOS uses the .app bundle directly.

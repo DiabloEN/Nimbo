@@ -878,7 +878,7 @@ void DesktopWindow::displayInk(const ScreenInk::Strokes& strokes){
         QScreen* screen=nullptr;
         for(auto* candidate:QGuiApplication::screens())if(candidate->name()==inkMonitor)screen=candidate;
         if(!screen && !inkProgram)return;
-        presenterInk=std::make_unique<PresenterInk>(screen,reinterpret_cast<HWND>(inkProgram));
+        presenterInk=std::make_unique<PresenterInk>(screen,inkProgram);
     }
     presenterInk->strokes=strokes;
     presenterInk->refresh();

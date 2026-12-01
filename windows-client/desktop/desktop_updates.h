@@ -13,11 +13,20 @@ struct DesktopRelease {
         version=data["version"].toString();digest=data["sha256"].toString();size=data["size"].toInteger();
         static const QRegularExpression semver(R"(^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})$)");
         static const QRegularExpression sha256("^[a-f0-9]{64}$");
-        return data["schema"].toInt()==1 && data["platform"]=="windows-x64" &&
+        #ifdef Q_OS_MACOS
+        constexpr auto platform="macos-arm64";
+#else
+        constexpr auto platform="windows-x64";
+#endif
+        return data["schema"].toInt()==1 && data["platform"]==platform &&
                semver.match(version).hasMatch() && sha256.match(digest).hasMatch() && size>0 && size<=maxBytes;
     }
     QUrl archive() const {
+#ifdef Q_OS_MACOS
+        return QUrl(QStringLiteral("https://github.com/DiabloEN/Nimbo/releases/download/desktop-v%1/Nimbo-%1-macos-arm64.zip").arg(version));
+#else
         return QUrl(QStringLiteral("https://github.com/DiabloEN/Nimbo/releases/download/desktop-v%1/Nimbo-Desktop-%1-portable.zip").arg(version));
+#endif
     }
 };
 
@@ -27,9 +36,11 @@ class DesktopUpdates final : public QObject {
 public:
     explicit DesktopUpdates(QObject* parent, QString profileDirectory)
         : QObject(parent), profileDir(QFileInfo(profileDirectory).absoluteFilePath()) {
+#ifndef Q_OS_MACOS
         connect(&timer,&QTimer::timeout,this,[this]{check();});
         timer.start(6*60*60*1000);
         QTimer::singleShot(1500,this,[this]{check();});
+#endif
     }
     std::function<void()> availabilityChanged;
     std::function<QJsonObject()> restartView;
@@ -46,10 +57,16 @@ public:
             +QStringLiteral(" · %1%").arg(expected?received*100/expected:0);
     }
     QString status()const{
+#ifdef Q_OS_MACOS
+        return QStringLiteral("Nimbo macOS · ")+QCoreApplication::applicationVersion()+
+            (UiText::locale().language()==QLocale::Russian ? QStringLiteral(" · локальная сборка") : QStringLiteral(" · local build"));
+#else
         const auto installed=UiText::WindowsApp()+QCoreApplication::applicationVersion();
         if(message==UiText::Id::YouHaveTheLatestVersion)return installed;
         return installed+" · "+QString::fromUtf8(UiText::value(message))+
-        (message==UiText::Id::VersionAvailable?version+".":message==UiText::Id::DownloadingVersion?version+"…":QString());}
+        (message==UiText::Id::VersionAvailable?version+".":message==UiText::Id::DownloadingVersion?version+"…":QString());
+#endif
+    }
     void observe(QObject* owner,std::function<void()> callback){
         observer=owner;changed=std::move(callback);
         connect(owner,&QObject::destroyed,this,[this]{if(!observer)changed={};});
@@ -74,6 +91,12 @@ private:
     }
 public:
     void check() {
+#ifdef Q_OS_MACOS
+        // The first local .app has no published macOS update channel or signed installer.
+        // Never consult/install Windows releases on macOS.
+        finish(UiText::Id::TheUpdateComponentIsMissingFromThis);
+        return;
+#endif
         if(working)return;
         if(!QFile::exists(helper())){finish(UiText::Id::TheUpdateComponentIsMissingFromThis);return;}
         working=true;message=UiText::Id::CheckingForWindowsUpdates;refresh();
@@ -160,6 +183,10 @@ private:
 public:
     QString helper()const{return QCoreApplication::applicationDirPath()+"/update-desktop.ps1";}
     void install() {
+#ifdef Q_OS_MACOS
+        finish(UiText::Id::TheUpdateComponentIsMissingFromThis);
+        return;
+#endif
         if(working||asset.isEmpty())return;
         attempts=0;download();
     }

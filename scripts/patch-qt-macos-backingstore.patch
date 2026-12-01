@@ -1,0 +1,164 @@
+--- a/src/plugins/platforms/cocoa/CMakeLists.txt
++++ b/src/plugins/platforms/cocoa/CMakeLists.txt
+@@ -5,7 +5,7 @@
+ ## QCocoaIntegrationPlugin Plugin:
+ #####################################################################
+ 
+-qt_internal_add_plugin(QCocoaIntegrationPlugin
++qt_internal_add_plugin(NimboQCocoaIntegrationPlugin
+     OUTPUT_NAME qcocoa
+     DEFAULT_IF "cocoa" IN_LIST QT_QPA_PLATFORMS
+     PLUGIN_TYPE platforms
+@@ -63,7 +63,7 @@
+         Qt::GuiPrivate
+ )
+ 
+-qt_disable_apple_app_extension_api_only(QCocoaIntegrationPlugin)
++qt_disable_apple_app_extension_api_only(NimboQCocoaIntegrationPlugin)
+ 
+ # Resources:
+ set(qcocoaresources_resource_files
+@@ -72,7 +72,7 @@
+     "images/waitcursor.png"
+ )
+ 
+-qt_internal_add_resource(QCocoaIntegrationPlugin "qcocoaresources"
++qt_internal_add_resource(NimboQCocoaIntegrationPlugin "qcocoaresources"
+     PREFIX
+         "/qt-project.org/mac/cursors"
+     FILES
+@@ -87,23 +87,23 @@
+ ## Scopes:
+ #####################################################################
+ 
+-qt_internal_extend_target(QCocoaIntegrationPlugin CONDITION QT_FEATURE_opengl
++qt_internal_extend_target(NimboQCocoaIntegrationPlugin CONDITION QT_FEATURE_opengl
+     SOURCES
+         qcocoaglcontext.h qcocoaglcontext.mm
+ )
+ 
+-qt_internal_extend_target(QCocoaIntegrationPlugin CONDITION QT_FEATURE_vulkan
++qt_internal_extend_target(NimboQCocoaIntegrationPlugin CONDITION QT_FEATURE_vulkan
+     SOURCES
+         qcocoavulkaninstance.h qcocoavulkaninstance.mm
+ )
+ 
+-qt_internal_extend_target(QCocoaIntegrationPlugin CONDITION QT_FEATURE_accessibility
++qt_internal_extend_target(NimboQCocoaIntegrationPlugin CONDITION QT_FEATURE_accessibility
+     SOURCES
+         qcocoaaccessibility.h qcocoaaccessibility.mm
+         qcocoaaccessibilityelement.h qcocoaaccessibilityelement.mm
+ )
+ 
+-qt_internal_extend_target(QCocoaIntegrationPlugin CONDITION QT_FEATURE_sessionmanager
++qt_internal_extend_target(NimboQCocoaIntegrationPlugin CONDITION QT_FEATURE_sessionmanager
+     SOURCES
+         qcocoasessionmanager.cpp qcocoasessionmanager.h
+ )
+--- a/src/plugins/platforms/cocoa/qcocoabackingstore.h
++++ b/src/plugins/platforms/cocoa/qcocoabackingstore.h
+@@ -9,6 +9,7 @@
+ #include <private/qcore_mac_p.h>
+ 
+ #include <QScopedPointer>
++#include <QTimer>
+ #include "qiosurfacegraphicsbuffer.h"
+ 
+ #include <unordered_map>
+@@ -78,6 +79,7 @@
+     void ensureBackBuffer();
+     bool recreateBackBufferIfNeeded();
+     void finalizeBackBuffer();
++    void releaseUnusedBuffers(bool retainBackBuffer);
+ 
+     void blitBuffer(GraphicsBuffer *sourceBuffer, const QRegion &sourceRegion,
+                     GraphicsBuffer *destinationBuffer, const QPoint &destinationOffset = QPoint());
+@@ -86,6 +88,8 @@
+     QMacNotificationObserver m_backingPropertiesObserver;
+ 
+     std::list<std::unique_ptr<GraphicsBuffer>> m_buffers;
++    QTimer m_spareBufferRelease;
++    QTimer m_idleBufferRelease;
+ 
+     void flushSubWindow(QWindow *window);
+     std::unordered_map<QWindow*, std::unique_ptr<QCALayerBackingStore>> m_subWindowBackingstores;
+--- a/src/plugins/platforms/cocoa/qcocoabackingstore.mm
++++ b/src/plugins/platforms/cocoa/qcocoabackingstore.mm
+@@ -37,6 +37,16 @@
+         << "with" << window->format();
+ 
+     m_buffers.resize(1);
++    m_spareBufferRelease.setInterval(250);
++    m_spareBufferRelease.setSingleShot(true);
++    connect(&m_spareBufferRelease, &QTimer::timeout, this, [this] {
++        releaseUnusedBuffers(true);
++    });
++    m_idleBufferRelease.setInterval(1500);
++    m_idleBufferRelease.setSingleShot(true);
++    connect(&m_idleBufferRelease, &QTimer::timeout, this, [this] {
++        releaseUnusedBuffers(false);
++    });
+ 
+     observeBackingPropertiesChanges();
+     window->installEventFilter(this);
+@@ -84,6 +94,8 @@
+ {
+     Q_UNUSED(region);
+ 
++    m_spareBufferRelease.stop();
++    m_idleBufferRelease.stop();
+     QMacAutoReleasePool pool;
+ 
+     qCInfo(lcQpaBackingStore) << "Beginning paint of" << region << "into backingstore of" << m_requestedSize;
+@@ -275,6 +287,8 @@
+         return false;
+     }
+ 
++    m_spareBufferRelease.stop();
++    m_idleBufferRelease.stop();
+     const QPoint scrollDelta(dx, dy);
+     qCInfo(lcQpaBackingStore) << "Scrolling" << region << "by" << scrollDelta;
+ 
+@@ -398,7 +412,32 @@
+             std::swap(m_buffers.back(), m_buffers.front());
+             IOSurfaceDecrementUseCount(m_buffers.back()->surface());
+         }
+-    }
++        // Preserve the usual swap chain during animation. Keep the latest back
++        // buffer ready across sparse updates such as a blinking text cursor.
++        if (m_buffers.size() > 2)
++            m_spareBufferRelease.start();
++        if (m_buffers.size() > 1)
++            m_idleBufferRelease.start();
++    }
++}
++
++void QCALayerBackingStore::releaseUnusedBuffers(bool retainBackBuffer)
++{
++    // The front contains the complete submitted frame. Only remove buffers that
++    // Core Animation no longer uses. ensureBackBuffer() will allocate as needed.
++    const auto previousSize = m_buffers.size();
++    if (previousSize <= (retainBackBuffer ? 2 : 1))
++        return;
++
++    const auto end = retainBackBuffer ? std::prev(m_buffers.end()) : m_buffers.end();
++    for (auto buffer = std::next(m_buffers.begin()); buffer != end;) {
++        if (!*buffer || !(*buffer)->isInUse())
++            buffer = m_buffers.erase(buffer);
++        else
++            ++buffer;
++    }
++    qCDebug(lcQpaBackingStore) << "Released idle backing buffers from"
++                               << previousSize << "to" << m_buffers.size();
+ }
+ 
+ void QCALayerBackingStore::flushSubWindow(QWindow *subWindow)
+@@ -457,6 +496,8 @@
+                                                                   QPlatformTextureList *textures,
+                                                                   bool translucentBackground)
+ {
++    m_spareBufferRelease.stop();
++    m_idleBufferRelease.stop();
+     if (!m_buffers.back()) {
+         qCWarning(lcQpaBackingStore) << "Flush requested with no back buffer. Ignoring.";
+         return FlushFailed;

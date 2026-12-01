@@ -8,6 +8,7 @@
 #include <functional>
 
 class ServerApi final : public QObject {
+    friend class NativeDesktopTests;
 public:
     using Callback = std::function<void(QJsonObject,QString)>;
     std::function<QString()> activeProfileKey;

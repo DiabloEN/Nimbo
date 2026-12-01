@@ -1,7 +1,9 @@
 #pragma once
 #include "interface_text.h"
 #include <QtWidgets>
+#ifdef Q_OS_WIN
 #include <windows.h>
+#endif
 
 namespace KeyBinding {
 inline const QStringList actions={"mic","camera","screen","members","effects","settings"};
@@ -14,18 +16,60 @@ inline bool modifier(const QString& code){
 }
 inline QJsonObject binding(QString code,Qt::KeyboardModifiers keys){
     if(code.isEmpty())return {};
-    return {{"code",code},{"ctrl",keys.testFlag(Qt::ControlModifier)&&!code.startsWith("Control")},
+#ifdef Q_OS_MACOS
+    // Qt swaps Command and Control by default; the portable profile stores the
+    // physical modifier names used by KeyboardEvent.code on every platform.
+    const bool control = keys.testFlag(Qt::MetaModifier);
+    const bool meta = keys.testFlag(Qt::ControlModifier);
+#else
+    const bool control = keys.testFlag(Qt::ControlModifier);
+    const bool meta = keys.testFlag(Qt::MetaModifier);
+#endif
+    return {{"code",code},{"ctrl",control&&!code.startsWith("Control")},
         {"shift",keys.testFlag(Qt::ShiftModifier)&&!code.startsWith("Shift")},
         {"alt",keys.testFlag(Qt::AltModifier)&&!code.startsWith("Alt")},
-        {"meta",keys.testFlag(Qt::MetaModifier)&&!code.startsWith("Meta")}};
+        {"meta",meta&&!code.startsWith("Meta")}};
 }
 inline QJsonObject defaults(){
     QJsonObject data;
     const QString letters="MVSPBO";
-    for(int i=0;i<actions.size();++i)data[actions[i]]=binding("Key"+letters.mid(i,1),Qt::ControlModifier|Qt::AltModifier);
+    for(int i=0;i<actions.size();++i)data[actions[i]]=QJsonObject{{"code","Key"+letters.mid(i,1)},{"ctrl",true},{"alt",true},{"shift",false},{"meta",false}};
     return data;
 }
+#ifdef Q_OS_MACOS
+inline const QHash<int,QString>& macPhysicalKeys(){
+    // Apple virtual key codes identify physical keys independent of RU/EN layout.
+    static const QHash<int,QString> keys={
+        {0,"KeyA"},{1,"KeyS"},{2,"KeyD"},{3,"KeyF"},{4,"KeyH"},{5,"KeyG"},{6,"KeyZ"},{7,"KeyX"},
+        {8,"KeyC"},{9,"KeyV"},{11,"KeyB"},{12,"KeyQ"},{13,"KeyW"},{14,"KeyE"},{15,"KeyR"},
+        {16,"KeyY"},{17,"KeyT"},{18,"Digit1"},{19,"Digit2"},{20,"Digit3"},{21,"Digit4"},
+        {22,"Digit6"},{23,"Digit5"},{24,"Equal"},{25,"Digit9"},{26,"Digit7"},{27,"Minus"},
+        {28,"Digit8"},{29,"Digit0"},{30,"BracketRight"},{31,"KeyO"},{32,"KeyU"},{33,"BracketLeft"},
+        {34,"KeyI"},{35,"KeyP"},{36,"Enter"},{37,"KeyL"},{38,"KeyJ"},{39,"Quote"},{40,"KeyK"},
+        {41,"Semicolon"},{42,"Backslash"},{43,"Comma"},{44,"Slash"},{45,"KeyN"},{46,"KeyM"},
+        {47,"Period"},{48,"Tab"},{49,"Space"},{50,"Backquote"},{51,"Backspace"},{53,"Escape"},
+        {54,"MetaRight"},{55,"MetaLeft"},{56,"ShiftLeft"},{57,"CapsLock"},{58,"AltLeft"},
+        {59,"ControlLeft"},{60,"ShiftRight"},{61,"AltRight"},{62,"ControlRight"},{10,"IntlBackslash"},
+        {65,"NumpadDecimal"},{67,"NumpadMultiply"},{69,"NumpadAdd"},{71,"NumLock"},
+        {75,"NumpadDivide"},{76,"NumpadEnter"},{78,"NumpadSubtract"},{81,"NumpadEqual"},
+        {82,"Numpad0"},{83,"Numpad1"},{84,"Numpad2"},{85,"Numpad3"},{86,"Numpad4"},
+        {87,"Numpad5"},{88,"Numpad6"},{89,"Numpad7"},{91,"Numpad8"},{92,"Numpad9"},
+        {96,"F5"},{97,"F6"},{98,"F7"},{99,"F3"},{100,"F8"},{101,"F9"},{103,"F11"},
+        {105,"F13"},{106,"F16"},{107,"F14"},{109,"F10"},{111,"F12"},{113,"F15"},
+        {114,"Insert"},{115,"Home"},{116,"PageUp"},{117,"Delete"},{118,"F4"},{119,"End"},
+        {120,"F2"},{121,"PageDown"},{122,"F1"},{123,"ArrowLeft"},{124,"ArrowRight"},
+        {125,"ArrowDown"},{126,"ArrowUp"},{64,"F17"},{79,"F18"},{80,"F19"},{90,"F20"}
+    };
+    return keys;
+}
+#endif
 inline QString keyboard(const QKeyEvent& e){
+#ifdef Q_OS_MACOS
+    if(e.spontaneous() || e.nativeVirtualKey() || e.nativeScanCode()){
+        const auto key=macPhysicalKeys().value(int(e.nativeVirtualKey()));
+        if(!key.isEmpty())return key;
+    }else if(e.key()==Qt::Key_A)return "KeyA"; // Apple key code zero is a valid physical A.
+#else
     const auto scan=e.nativeScanCode();
     const int base=scan&255;
     const bool ext=(scan&0xff00)!=0;
@@ -38,14 +82,17 @@ inline QString keyboard(const QKeyEvent& e){
     if(e.key()==Qt::Key_Control)return ext?"ControlRight":"ControlLeft";
     if(e.key()==Qt::Key_Alt)return ext?"AltRight":"AltLeft";
     if(e.key()==Qt::Key_Meta)return base==0x5c?"MetaRight":"MetaLeft";
+#endif
     if(e.key()==Qt::Key_AltGr||e.modifiers().testFlag(Qt::GroupSwitchModifier))return {};
     if(e.key()>=Qt::Key_F1&&e.key()<=Qt::Key_F24)return "F"+QString::number(1+e.key()-Qt::Key_F1);
     if(e.key()>=Qt::Key_0&&e.key()<=Qt::Key_9)return QString(e.modifiers().testFlag(Qt::KeypadModifier)?"Numpad":"Digit")+QChar(e.key());
     if(e.key()>=Qt::Key_A&&e.key()<=Qt::Key_Z)return "Key"+QString(QChar(e.key()));
+#ifndef Q_OS_MACOS
     static const QHash<int,QString> physical={{12,"Minus"},{13,"Equal"},{26,"BracketLeft"},{27,"BracketRight"},
         {39,"Semicolon"},{40,"Quote"},{41,"Backquote"},{43,"Backslash"},{51,"Comma"},{52,"Period"},{86,"IntlBackslash"}};
     if(physical.contains(base))return physical[base];
     if(base==0x35)return ext?"NumpadDivide":"Slash";
+#endif
     static const QHash<int,QString> keys={{Qt::Key_Space,"Space"},{Qt::Key_Backspace,"Backspace"},{Qt::Key_Delete,"Delete"},
         {Qt::Key_Insert,"Insert"},{Qt::Key_Home,"Home"},{Qt::Key_End,"End"},{Qt::Key_PageUp,"PageUp"},
         {Qt::Key_PageDown,"PageDown"},{Qt::Key_Left,"ArrowLeft"},{Qt::Key_Right,"ArrowRight"},{Qt::Key_Up,"ArrowUp"},

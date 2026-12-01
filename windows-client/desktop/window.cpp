@@ -1,7 +1,9 @@
+#include "desktop_style.h"
 #include "interface_text.h"
 #include "server_links.h"
 #include "member_server_link.h"
 #include "window.h"
+#include "mac_memory.h"
 #include "desktop_updates.h"
 #include "message_input.h"
 #include "password_reveal.h"
@@ -19,13 +21,21 @@
 #include <QWindowCapture>
 #include <QThread>
 #include <memory>
+#ifdef Q_OS_WIN
 #include <windows.h>
 #include <dwmapi.h>
+#else
+#include "macos_ui.h"
+#endif
 
 namespace {
 void releaseUnusedHeapPages() {
+#ifdef Q_OS_WIN
     HEAP_OPTIMIZE_RESOURCES_INFORMATION options{HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION,0};
     HeapSetInformation(GetProcessHeap(),HeapOptimizeResources,&options,sizeof(options));
+#elif defined(Q_OS_MACOS)
+    MacMemory::scheduleRelease();
+#endif
 }
 QPushButton* button(QString text, QString icon = {}) {
     auto* b = new QPushButton(text);
@@ -93,14 +103,7 @@ DesktopWindow::DesktopWindow(QString directory,bool generated,QJsonObject restar
     QApplication::setFont(QFont("Roboto",10));
     setWindowTitle("Nimbo"); resize(1150,780); setMinimumSize(730,600);
     setWindowIcon(QIcon(QCoreApplication::applicationDirPath()+"/assets/nimbo.ico"));
-    setStyleSheet(QStringLiteral(
-        "QWidget{background:#080808;color:#ededed;font-size:14px} QLabel{background:transparent}"
-        "QPushButton,QLineEdit,QComboBox{background:#202020;border:1px solid #333;border-radius:10px;padding:9px 12px}"
-        "QPushButton:hover{background:#303030} QPushButton:disabled{color:#777} QLineEdit:focus{border-color:#aaa}"
-        "QPushButton#primary{background:#ededed;color:#151515;font-weight:500} QPushButton#primary:disabled{color:#777}"
-        "QListWidget{background:#101010;border:0;padding:5px} QListWidget::item{padding:8px;border-radius:8px}"
-        "QListWidget::item:selected{background:#303030;color:white} QWidget#sidebar{background:#101010}"
-        "QMenu{background:#202020} QMenu::item:selected{background:#444}"));
+    setStyleSheet(desktopStyleSheet());
     pages = new QStackedWidget; setCentralWidget(pages);
     QSettings prefs(dataPath+"/desktop.ini",QSettings::IniFormat);
     overlayPrefs.enabled=prefs.value("overlay/enabled",false).toBool();
@@ -249,6 +252,7 @@ void DesktopWindow::showEvent(QShowEvent* event){
     styleCaption();
 }
 void DesktopWindow::styleCaption(){
+#ifdef Q_OS_WIN
     const auto handle=reinterpret_cast<HWND>(internalWinId());
     HIGHCONTRASTW contrast{sizeof(contrast)};
     if(!handle || !SystemParametersInfoW(SPI_GETHIGHCONTRAST,sizeof(contrast),&contrast,0))return;
@@ -259,6 +263,9 @@ void DesktopWindow::styleCaption(){
     DwmSetWindowAttribute(handle,DWMWA_CAPTION_COLOR,&caption,sizeof(caption));
     DwmSetWindowAttribute(handle,DWMWA_TEXT_COLOR,&textColor,sizeof(textColor));
     DwmSetWindowAttribute(handle,DWMWA_BORDER_COLOR,&border,sizeof(border));
+#else
+    MacUi::styleCaption(this);
+#endif
 }
 void DesktopWindow::closeEvent(QCloseEvent* event) {
     if(authRestorePage){finishServerSwitch();clearAuthRestore();}

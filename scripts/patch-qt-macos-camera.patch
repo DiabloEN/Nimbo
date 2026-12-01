@@ -1,0 +1,46 @@
+--- a/src/plugins/multimedia/ffmpeg/qavfcamera_p.h
++++ b/src/plugins/multimedia/ffmpeg/qavfcamera_p.h
+@@ -82,7 +82,7 @@
+     AVCaptureDeviceInput *m_videoInput = nullptr;
+     AVCaptureVideoDataOutput *m_videoDataOutput = nullptr;
+     QAVFSampleBufferDelegate *m_sampleBufferDelegate = nullptr;
+-    dispatch_queue_t m_delegateQueue;
++    dispatch_queue_t m_delegateQueue = nullptr;
+     AVPixelFormat m_hwPixelFormat = AV_PIX_FMT_NONE;
+     // The current CVPixelFormat used by the AVCaptureVideoDataOutput.
+     // This can in some cases be different from the AVCaptureDeviceFormat
+--- a/src/plugins/multimedia/ffmpeg/qavfcamera.mm
++++ b/src/plugins/multimedia/ffmpeg/qavfcamera.mm
+@@ -40,6 +40,16 @@
+ 
+ QAVFCamera::~QAVFCamera()
+ {
++    // Stop delivery and finish callbacks that capture this before destroying state.
++    // QCamera is destroyed on its QObject thread, never the sample-buffer queue.
++    [m_captureSession stopRunning];
++    [m_videoDataOutput setSampleBufferDelegate:nil queue:nullptr];
++    if (m_delegateQueue) {
++        dispatch_sync(m_delegateQueue, ^{});
++        dispatch_release(m_delegateQueue);
++        m_delegateQueue = nullptr;
++    }
++
+     [m_sampleBufferDelegate release];
+     [m_videoInput release];
+     [m_videoDataOutput release];
+--- a/src/multimedia/CMakeLists.txt
++++ b/src/multimedia/CMakeLists.txt
+@@ -133,11 +133,13 @@
+     SOURCES qsymbolsresolveutils.cpp qsymbolsresolveutils_p.h)
+ 
+ qt_internal_add_simd_part(Multimedia SIMD sse2
++    EXCLUDE_OSX_ARCHITECTURES arm64
+     SOURCES
+         video/qvideoframeconversionhelper_sse2.cpp
+ )
+ 
+ qt_internal_add_simd_part(Multimedia SIMD ssse3
++    EXCLUDE_OSX_ARCHITECTURES arm64
+     SOURCES
+         video/qvideoframeconversionhelper_ssse3.cpp
+ )

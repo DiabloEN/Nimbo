@@ -1,4 +1,7 @@
 #pragma once
+#ifdef __APPLE__
+#include "screen_audio_capture_mac.h"
+#else
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -102,3 +105,5 @@ private:
     std::vector<int16_t> remainder;
     bool apartmentOwner=false;
 };
+
+#endif

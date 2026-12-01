@@ -2,6 +2,7 @@
 #include <QWidget>
 #include <QPointer>
 #include <QImage>
+#include <QJsonObject>
 #include <functional>
 #include <memory>
 
@@ -10,6 +11,9 @@ public:
     YoutubeSurface(QWidget* parent,const QString& videoId,int startMs,const QString& playerFolder={});
     ~YoutubeSurface() override;
     quint32 browserProcessId() const;
+#ifdef Q_OS_MACOS
+    static QJsonObject nativeDiagnostics();
+#endif
     void trackCard();
     std::function<void()> started;
     std::function<void(int,QString,QImage)> finished;

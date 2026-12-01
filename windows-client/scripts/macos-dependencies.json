@@ -1,0 +1,50 @@
+{
+  "wabt.tar.gz": {
+    "url": "https://github.com/WebAssembly/wabt/releases/download/1.0.39/wabt-1.0.39-macos-arm64.tar.gz",
+    "sha256": "168a83f22125a77d96ecb230341ed0e2b06b970aadb57eb89d2ed06f9b7f8aca"
+  },
+  "simde.tar.gz": {
+    "url": "https://codeload.github.com/simd-everywhere/simde/tar.gz/refs/tags/v0.8.2",
+    "sha256": "ed2a3268658f2f2a9b5367628a85ccd4cf9516460ed8604eed369653d49b25fb"
+  },
+  "openh264.tar.gz": {
+    "url": "https://codeload.github.com/cisco/openh264/tar.gz/refs/tags/v2.6.0",
+    "sha256": "558544ad358283a7ab2930d69a9ceddf913f4a51ee9bf1bfb9e377322af81a69"
+  },
+  "openssl.tar.gz": {
+    "url": "https://github.com/openssl/openssl/releases/download/openssl-3.5.4/openssl-3.5.4.tar.gz",
+    "sha256": "967311f84955316969bdb1d8d4b983718ef42338639c621ec4c34fddef355e99"
+  },
+  "noise.tgz": {
+    "url": "https://registry.npmjs.org/@sapphi-red/web-noise-suppressor/-/web-noise-suppressor-0.4.1.tgz",
+    "sha256": "fb2f23208991c9472c8323d58ede1c9c3232bdef61f6df9f92e56fe5b52342a9"
+  },
+  "livekit.tar.gz": {
+    "url": "https://github.com/livekit/client-sdk-cpp/releases/download/v1.12.3/livekit-sdk-macos-arm64-1.12.3.tar.gz",
+    "sha256": "5103d669fe5f13f987e21906890e7f8f96b490f9de9487621334da8d3424692e"
+  },
+  "node.tar.gz": {
+    "url": "https://nodejs.org/dist/v22.21.1/node-v22.21.1-darwin-arm64.tar.gz",
+    "sha256": "c170d6554fba83d41d25a76cdbad85487c077e51fa73519e41ac885aa429d8af"
+  },
+  "mediapipe.whl": {
+    "url": "https://files.pythonhosted.org/packages/24/d9/ca1be234911c76ccd87a9e0d8210394153cb6ad9b5da65a231aff8769d6f/mediapipe-0.10.32-py3-none-macosx_11_0_arm64.whl",
+    "sha256": "b62178b7585e0bb8789075c43bbb3e352fbc4a8f765797fded509f86a098b29b"
+  },
+  "qtmultimedia-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z": {
+    "url": "https://mirrors.dotsrc.org/qtproject/online/qtsdkrepository/mac_x64/desktop/qt6_683/qt6_683/qt.qt6.683.addons.qtmultimedia.clang_64/6.8.3-0-202503201723qtmultimedia-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z",
+    "sha256": "947f0871b0b18c997b4ad4fb961f6e999ef0e252c896ee88a6f0642b6b2e2633"
+  },
+  "qtbase-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z": {
+    "url": "https://mirrors.dotsrc.org/qtproject/online/qtsdkrepository/mac_x64/desktop/qt6_683/qt6_683/qt.qt6.683.clang_64/6.8.3-0-202503201723qtbase-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z",
+    "sha256": "c4dfc40f1be702eaa08e08cf87a749c44c55e5eb09e46a7933f18ab4b7ca7ac7"
+  },
+  "qtdeclarative-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z": {
+    "url": "https://mirrors.dotsrc.org/qtproject/online/qtsdkrepository/mac_x64/desktop/qt6_683/qt6_683/qt.qt6.683.clang_64/6.8.3-0-202503201723qtdeclarative-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z",
+    "sha256": "9b499244b4feafc9d5ff7cdb2ed8baf8ddbb7e71f6cd828c57707e37c8327beb"
+  },
+  "qtsvg-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z": {
+    "url": "https://mirrors.dotsrc.org/qtproject/online/qtsdkrepository/mac_x64/desktop/qt6_683/qt6_683/qt.qt6.683.clang_64/6.8.3-0-202503201723qtsvg-MacOS-MacOS_14-Clang-MacOS-MacOS_14-X86_64-ARM64.7z",
+    "sha256": "14f0e28662ba3d2d6b297916746e5b45197cf5cca408de7c5249ce628aecdd02"
+  }
+}

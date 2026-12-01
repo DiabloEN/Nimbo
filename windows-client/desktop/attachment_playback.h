@@ -1,5 +1,7 @@
 #pragma once
 #include <QAudioBufferOutput>
+#include <QAudioBuffer>
+#include <QAudioFormat>
 #include <QAudioOutput>
 #include <QMediaPlayer>
 #include <QTimer>
@@ -8,6 +10,7 @@
 #include <private/qvideoframeconverter_p.h>
 #include <QImage>
 #include <functional>
+#include "mac_memory.h"
 
 class AttachmentPlayback final : public QObject {
 public:
@@ -34,6 +37,14 @@ public:
         if(video)disconnect(video,nullptr,this,nullptr);
         if(spectrum)disconnect(spectrum,nullptr,this,nullptr);
         player.stop();
+        // Detach native outputs before QObject tears down the child sinks. This
+        // also drops the last GPU frame and decoder source on macOS immediately.
+        player.setVideoSink(nullptr);
+        player.setAudioBufferOutput(nullptr);
+        player.setAudioOutput(nullptr);
+        player.setSource({});
+        if(video)video->setVideoFrame({});
+        MacMemory::scheduleRelease();
     }
     std::function<void(QImage)> frame;
     std::function<void(QByteArray)> samples;

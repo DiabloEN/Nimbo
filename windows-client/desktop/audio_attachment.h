@@ -87,6 +87,7 @@ private:
 };
 
 class AudioAttachment final : public QWidget {
+    friend class NativeDesktopTests;
 public:
     AudioAttachment(ServerApi& api,QString fileName,QString route,std::function<void()> save):
         api(api),name(std::move(fileName)),route(std::move(route)){
@@ -166,6 +167,7 @@ private:
             localFile=path;
             play->setEnabled(true);
             if(wantsPlayback){openPlayer();return;}
+            if(timeline->maximum()>0)return;
             MediaPreviewQueue::request(this,path,{},[this](qint64 duration,QImage){
                 if(duration>0){
                     total->setText(timeText(duration));timeline->setMaximum(int(qMin<qint64>(INT_MAX,duration)));
@@ -184,6 +186,7 @@ private:
         player.reset();
     }
     void suspendPlayback(bool ended=false){
+        MediaPreviewQueue::cancel(this);
         if(player && wantsPlayback && !ended)resumePosition=player->position();
         if(ended)resumePosition=0;
         wantsPlayback=false;
@@ -196,6 +199,7 @@ private:
         play->setAccessibleName(UiText::Play()+name);
     }
     void openPlayer(){
+        MediaPreviewQueue::cancel(this);
         player=std::make_unique<AttachmentPlayback>(this);
         player->progress=[this](int ms,int duration){
             QSignalBlocker block(timeline);

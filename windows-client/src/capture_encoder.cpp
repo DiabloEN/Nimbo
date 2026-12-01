@@ -129,5 +129,6 @@ void CaptureEncoder::run() {
     } catch (...) {
         std::lock_guard lock(mutex_);
         error_ = std::current_exception();
+        next_ = {}; // Do not retain the last full-size frame after an encoder failure.
     }
 }

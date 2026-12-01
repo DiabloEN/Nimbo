@@ -23,6 +23,9 @@ struct Source {
     quintptr handle=0;
 #endif
     QPixmap image;
+#ifdef Q_OS_MACOS
+    uint32_t ownerPid=0;
+#endif
 };
 
 #ifdef Q_OS_WIN
@@ -90,23 +93,25 @@ QList<Source> programs(){
 }
 
 #else
-QString programPath(quintptr window){return macWindowProgram(window);}
-QList<Source> programs(){
+QList<Source> programs(const MacSharePickerActions& actions){
     QList<Source> result;
-    for(const auto& window:QWindowCapture::capturableWindows()){
-        const auto* native=QCapturableWindowPrivate::handle(window);
-        if(!native || !window.isValid())continue;
-        const auto path=programPath(native->id);
-        if(path.isEmpty())continue;
-        result.append({window.description(),path,nullptr,native->id,{}});
-    }
+    for(const auto& window:actions.windows())
+        result.append({window.title,window.program,nullptr,window.id,{},window.ownerPid});
     return result;
 }
 #endif
 
 class Picker final : public QDialog {
 public:
-    explicit Picker(QWidget* parent):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint){
+    explicit Picker(QWidget* parent
+#ifdef Q_OS_MACOS
+                    ,const MacSharePickerActions& nativeActions={}
+#endif
+                    ):QDialog(parent,Qt::Dialog|Qt::FramelessWindowHint)
+#ifdef Q_OS_MACOS
+                    ,actions(nativeActions)
+#endif
+                    {
         setObjectName("sharePicker");setWindowTitle(UiText::ScreenSharing());setWindowModality(Qt::WindowModal);
         setStyleSheet("QDialog#sharePicker{background:#171717} QScrollArea,QWidget#grid{background:transparent;border:0}"
                       "QPushButton{background:#242424;border:0;border-radius:10px;padding:8px 14px;font-size:12px}"
@@ -119,6 +124,7 @@ public:
         auto* tabs=new QHBoxLayout;auto* group=new QButtonGroup(this);
         for(const QString tab:{UiText::Monitors(),UiText::Applications()}){
             auto* b=new QPushButton(tab);b->setCheckable(true);b->setChecked(tab==UiText::Monitors());b->setAutoDefault(false);
+            b->setObjectName(tab==UiText::Monitors()?"monitorTab":"applicationTab");
             group->addButton(b);tabs->addWidget(b);
             connect(b,&QPushButton::clicked,this,[this,tab]{populate(tab==UiText::Monitors());});
         }
@@ -133,20 +139,26 @@ public:
             auto& src=sources[current];
             if(src.monitor){selection=ShareSource{src.monitor->name(),{}};accept();}
             else if(src.handle){
+#ifdef Q_OS_WIN
                 if(programPath(src.handle)==src.program){
                     // Load Qt's capture backend only when the user starts sharing.
                     for(const auto& window:QWindowCapture::capturableWindows()){
                         const auto* native=QCapturableWindowPrivate::handle(window);
-#ifdef Q_OS_WIN
-                        const bool matches=native && reinterpret_cast<HWND>(native->id)==src.handle;
-#else
-                        const bool matches=native && native->id==src.handle;
-#endif
-                        if(matches && window.isValid()){
+                        if(native && reinterpret_cast<HWND>(native->id)==src.handle && window.isValid()){
                             selection=ShareSource{{},window};accept();return;
                         }
                     }
                 }
+#else
+                    // Revalidate the identity from our filtered native list,
+                    // then hand its ID to Qt's existing window-capture backend.
+                    for(const auto& window:this->actions.windows()){
+                        if(window.id!=src.handle || window.program!=src.program || window.ownerPid!=src.ownerPid)continue;
+                        auto* native=new QCapturableWindowPrivate;
+                        native->id=window.id;native->description=window.title;
+                        selection=ShareSource{{},native->create()};accept();return;
+                    }
+#endif
                 populate(false);
             }else populate(true);
         });
@@ -209,27 +221,60 @@ private:
         }
     }
 #else
-    struct Thumbnail{QLabel* area;int source;bool loaded=false;};
-    void clearPreviews(){thumbnails.clear();}
+    MacSharePickerActions actions;
+    struct Thumbnail{QLabel* area;int source;bool loaded=false;QImage image;};
+    void clearPreviews(){
+        for(const auto& t:thumbnails)actions.cancel(t.area);
+        thumbnails.clear();
+    }
+    static void renderPreview(QLabel* area,const QImage& frame){
+        if(frame.isNull())return;
+        const qreal dpr=area->devicePixelRatioF();
+        auto pixmap=QPixmap::fromImage(frame.scaled(area->size()*dpr,Qt::KeepAspectRatio,Qt::SmoothTransformation));
+        pixmap.setDevicePixelRatio(dpr);area->setPixmap(pixmap);
+    }
     void positionPreviews(){
         const QRect viewport(scroll->viewport()->mapTo(this,QPoint()),scroll->viewport()->size());
         for(auto& t:thumbnails){
-            if(t.loaded || !QRect(t.area->mapTo(this,QPoint()),t.area->size()).intersects(viewport))continue;
+            if(!QRect(t.area->mapTo(this,QPoint()),t.area->size()).intersects(viewport)){
+                if(t.loaded){actions.cancel(t.area);t.area->clear();t.image={};t.loaded=false;}
+                continue;
+            }
+            if(t.loaded){renderPreview(t.area,t.image);continue;}
             t.loaded=true;
+            t.area->setProperty("thumbnailReady",false);t.area->setProperty("thumbnailFailed",false);
+            t.area->setProperty("thumbnailPixels",QSize{});t.area->setToolTip({});
             const auto& src=sources[t.source];
             auto* area=t.area;
-            const auto fallback=QFileIconProvider().icon(QFileInfo(src.program)).pixmap(32,32);
+            const auto fallback=(src.monitor || src.program.isEmpty() || !QFileInfo::exists(src.program))?Ui::icon("screen").pixmap(32,32):
+                QFileIconProvider().icon(QFileInfo(src.program)).pixmap(32,32);
             area->setPixmap(fallback);
-            macCaptureThumbnailAsync(src.handle,src.monitor?src.monitor->geometry():QRect{},area,[area,fallback](QImage frame){
-                const auto image=frame.isNull()?fallback:QPixmap::fromImage(frame);
-                area->setPixmap(image.scaled(area->size(),Qt::KeepAspectRatio,Qt::SmoothTransformation));
+            const QSize pixels=(area->size()*area->devicePixelRatioF()).boundedTo(QSize(640,360));
+            const QPointer<QLabel> guard(area);
+            actions.thumbnail(src.handle,src.monitor?actions.display(src.monitor):0,pixels,area,[this,guard](QImage frame){
+                if(!guard)return;
+                auto* area=guard.data();
+                area->setProperty("thumbnailReady",!frame.isNull());
+                area->setProperty("thumbnailFailed",frame.isNull());
+                if(frame.isNull()){
+                    area->setToolTip(UiText::locale().language()==QLocale::Russian?
+                        "Предпросмотр недоступен":"Preview unavailable");
+                    return;
+                }
+                area->setProperty("thumbnailPixels",frame.size());
+                for(auto& t:thumbnails)if(t.area==area){t.image=frame;break;}
+                renderPreview(area,frame);
             });
         }
     }
 #endif
     void populate(bool screens){
         clearPreviews();current=-1;confirm->setEnabled(false);
+#ifdef Q_OS_MACOS
+        sources=screens?monitors:programs(actions);
+#else
         sources=screens?monitors:programs();
+#endif
         auto* gridHost=new QWidget;gridHost->setObjectName("grid");auto* grid=new QGridLayout(gridHost);
         grid->setSizeConstraint(QLayout::SetMinimumSize);grid->setContentsMargins(0,0,4,0);grid->setSpacing(8);grid->setAlignment(Qt::AlignTop);
         auto* choices=new QButtonGroup(gridHost);
@@ -239,6 +284,7 @@ private:
             card->setCheckable(true);card->setAccessibleName(src.title);card->setToolTip(src.title);choices->addButton(card);
             auto* inner=new QVBoxLayout(card);inner->setSpacing(5);inner->setContentsMargins(8,8,8,8);
             auto* area=Ui::text("","background:#101010;border-radius:6px");area->setFixedHeight(94);area->setAlignment(Qt::AlignCenter);
+            area->setObjectName("sourcePreview");
             area->setAttribute(Qt::WA_TransparentForMouseEvents);inner->addWidget(area);
             auto* description=Ui::text("","font-size:12px");description->setAttribute(Qt::WA_TransparentForMouseEvents);
             description->setText(description->fontMetrics().elidedText(src.title,Qt::ElideRight,(width()-104)/3));inner->addWidget(description);
@@ -248,7 +294,7 @@ private:
             if(!src.handle)area->setPixmap(src.image.scaled((width()-104)/3,94,Qt::KeepAspectRatio,Qt::SmoothTransformation));
             else thumbnails.append({area,i});
 #else
-            thumbnails.append({area,i});
+            thumbnails.append({area,i,false,{}});
 #endif
             connect(card,&QPushButton::clicked,this,[this,i]{current=i;confirm->setEnabled(true);});
         }
@@ -329,9 +375,22 @@ std::optional<ShareSource> chooseShareSource(QWidget* parent){
 #ifdef Q_OS_MACOS
     if(!ensureMacScreenCaptureAccess(parent,{macScreenCaptureAllowed,macRequestScreenCapture,macOpenScreenCaptureSettings,[parent]{return MacRelaunch::schedule(parent->window());}}))return {};
 #endif
+#ifdef Q_OS_MACOS
+    return chooseMacShareSource(parent,{});
+#else
     Picker picker(parent);
     QWidget backdrop(parent);backdrop.setGeometry(parent->rect());backdrop.setStyleSheet("background:rgba(0,0,0,185)");
     backdrop.show();backdrop.raise();
     picker.move(parent->mapToGlobal(parent->rect().center()-picker.rect().center()));
     picker.exec();return picker.selection;
+#endif
 }
+#ifdef Q_OS_MACOS
+std::optional<ShareSource> chooseMacShareSource(QWidget* parent,const MacSharePickerActions& actions){
+    Picker picker(parent,actions);
+    QWidget backdrop(parent);backdrop.setGeometry(parent->rect());backdrop.setStyleSheet("background:rgba(0,0,0,185)");
+    backdrop.show();backdrop.raise();
+    picker.move(parent->mapToGlobal(parent->rect().center()-picker.rect().center()));
+    picker.exec();return picker.selection;
+}
+#endif

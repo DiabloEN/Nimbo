@@ -23,7 +23,7 @@ inline int verifyScreenPicker(const QString& directory){
     };
     if(!macScreenCaptureAllowed()){report["status"]="permission-required-or-restart-needed";return finish(3);}
     report["monitorSources"]=QGuiApplication::screens().size();
-    report["windowSources"]=QWindowCapture::capturableWindows().size();
+    report["windowSources"]=macCaptureWindows().size();
     QWidget parent;parent.resize(760,560);parent.setWindowTitle("Nimbo screen capture verification");parent.show();
     QTimer select;select.setInterval(50);
     QObject::connect(&select,&QTimer::timeout,&parent,[&]{
@@ -33,11 +33,16 @@ inline int verifyScreenPicker(const QString& directory){
         auto sources=dialog->findChildren<QPushButton*>("source");
         auto* confirm=dialog->findChild<QPushButton*>("confirm");
         if(sources.isEmpty() || !confirm){dialog->reject();select.stop();return;}
+        auto* preview=sources.front()->findChild<QLabel*>("sourcePreview");
+        if(!preview || (!preview->property("thumbnailReady").toBool() && !preview->property("thumbnailFailed").toBool()))return;
+        report["thumbnailReady"]=preview->property("thumbnailReady").toBool();
+        const auto size=preview->property("thumbnailPixels").toSize();
+        report["thumbnailWidth"]=size.width();report["thumbnailHeight"]=size.height();
         sources.front()->click();
         if(confirm->isEnabled()){report["selectionConfirmed"]=true;confirm->click();}
         select.stop();
     });select.start();
-    QTimer deadline;deadline.setSingleShot(true);deadline.setInterval(5000);
+    QTimer deadline;deadline.setSingleShot(true);deadline.setInterval(15000);
     QObject::connect(&deadline,&QTimer::timeout,&parent,[]{if(auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget()))dialog->reject();});
     deadline.start();const auto source=chooseShareSource(&parent);select.stop();deadline.stop();
     if(!source || source->screen.isEmpty()){report["status"]="selection-failed";return finish(1);}
@@ -57,5 +62,5 @@ inline int verifyScreenPicker(const QString& directory){
     }
     report["frames"]=frames;report["errorCode"]=error;
     report["status"]=frames>=3 && !error?"captured-and-stopped":"capture-failed-or-timed-out";
-    return finish(frames>=3 && !error?0:1);
+    return finish(frames>=3 && !error && report["thumbnailReady"].toBool()?0:1);
 }

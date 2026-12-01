@@ -1,6 +1,7 @@
 # nimbo.
 
 [![Скачать Nimbo для Windows x64 · 0.3.61](windows-client/updates/download-windows.svg)](https://github.com/DiabloEN/Nimbo/releases/download/desktop-v0.3.61/Nimbo-0.3.61-Setup.exe)
+[![Скачать Nimbo для macOS на Apple Silicon · 0.3.61](macOS/download-macos.svg)](https://github.com/DiabloEN/Nimbo/releases/download/macOS-v0.3.61/Nimbo-0.3.61-macOS-arm64.zip)
 
 [Релизы и история изменений](CHANGELOG.md)
 
@@ -40,7 +41,7 @@ Nimbo. — приватная звонилка для друзей. Развор
 
 ## Клиенты
 
-Nimbo работает в браузере и на Windows x64. Версия для macOS в планах. Позже, возможно, появятся версии для Android и iOS.
+Nimbo работает в браузере, на Windows x64 и на Mac с чипом Apple Silicon. Сборка для Mac проверена на macOS 15.3. Позже, возможно, появятся версии для Android и iOS.
 
 
 ## Условия использования

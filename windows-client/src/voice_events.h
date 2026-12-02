@@ -19,6 +19,7 @@ struct MediaOptions {
     QByteArray cameraId;
     QString screenName;
     QCapturableWindow window;
+    bool startMuted = false;
 };
 
 class VoiceEvents : public QObject {

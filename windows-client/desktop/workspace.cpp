@@ -1314,6 +1314,9 @@ void DesktopWindow::usePreparedServer(const QUrl& target,QJsonObject entry,bool 
             }
         }
     }
+#ifdef Q_OS_MACOS
+    if(restoring)restoreUpdateVoice(route);
+#endif
     if(awaitingMemberRoster || workspaceReceived.elapsed()>500)QTimer::singleShot(0,this,&DesktopWindow::refresh);
     QTimer::singleShot(0,this,&DesktopWindow::warmSavedServers);
 }

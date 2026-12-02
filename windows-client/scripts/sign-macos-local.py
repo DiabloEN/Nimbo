@@ -247,6 +247,25 @@ def sign(paths, identifier, directory, openssl, helper_bundle=None):
                 run(["/usr/bin/security", "list-keychains", "-d", "user", "-s", *search, keychain])
             if helper_bundle is not None:
                 prepare_helper(helper_bundle, directory, fingerprint, keychain)
+                updater = helper_bundle / "Contents/Helpers/NimboUpdater"
+                if updater.is_file():
+                    # The updater pins the publisher certificate from its own
+                    # signature before accepting a replacement application.
+                    run(
+                        [
+                            "/usr/bin/codesign",
+                            "--force",
+                            "--sign",
+                            fingerprint,
+                            "--keychain",
+                            keychain,
+                            "--timestamp=none",
+                            "--identifier",
+                            "com.nimbo.desktop.updater",
+                            updater,
+                        ]
+                    )
+                    run(["/usr/bin/codesign", "--verify", "--strict", updater])
             for path in paths:
                 run(
                     [

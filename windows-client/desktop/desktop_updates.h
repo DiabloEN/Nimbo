@@ -23,7 +23,7 @@ struct DesktopRelease {
     }
     QUrl archive() const {
 #ifdef Q_OS_MACOS
-        return QUrl(QStringLiteral("https://github.com/DiabloEN/Nimbo/releases/download/desktop-v%1/Nimbo-%1-macos-arm64.zip").arg(version));
+        return QUrl(QStringLiteral("https://github.com/DiabloEN/Nimbo/releases/download/macOS-v%1/Nimbo-%1-macOS-arm64.zip").arg(version));
 #else
         return QUrl(QStringLiteral("https://github.com/DiabloEN/Nimbo/releases/download/desktop-v%1/Nimbo-Desktop-%1-portable.zip").arg(version));
 #endif
@@ -33,14 +33,13 @@ struct DesktopRelease {
 // A desktop release belongs to the client publisher, independently of the selected Nimbo server.
 class DesktopUpdates final : public QObject {
     friend class NativeDesktopTests;
+    friend class MacDesktopUpdateTests;
 public:
     explicit DesktopUpdates(QObject* parent, QString profileDirectory)
         : QObject(parent), profileDir(QFileInfo(profileDirectory).absoluteFilePath()) {
-#ifndef Q_OS_MACOS
         connect(&timer,&QTimer::timeout,this,[this]{check();});
         timer.start(6*60*60*1000);
         QTimer::singleShot(1500,this,[this]{check();});
-#endif
     }
     std::function<void()> availabilityChanged;
     std::function<QJsonObject()> restartView;
@@ -58,14 +57,13 @@ public:
     }
     QString status()const{
 #ifdef Q_OS_MACOS
-        return QStringLiteral("Nimbo macOS · ")+QCoreApplication::applicationVersion()+
-            (UiText::locale().language()==QLocale::Russian ? QStringLiteral(" · локальная сборка") : QStringLiteral(" · local build"));
+        const auto installed=QStringLiteral("Nimbo macOS · ")+QCoreApplication::applicationVersion();
 #else
         const auto installed=UiText::WindowsApp()+QCoreApplication::applicationVersion();
+#endif
         if(message==UiText::Id::YouHaveTheLatestVersion)return installed;
         return installed+" · "+QString::fromUtf8(UiText::value(message))+
         (message==UiText::Id::VersionAvailable?version+".":message==UiText::Id::DownloadingVersion?version+"…":QString());
-#endif
     }
     void observe(QObject* owner,std::function<void()> callback){
         observer=owner;changed=std::move(callback);
@@ -80,6 +78,18 @@ private:
     qint64 received=0;
     int attempts=0;
     QNetworkAccessManager network;
+    // Private dependency seams: production always uses the pinned HTTPS feed
+    // and real process launcher; tests exercise the same state machine offline.
+    QNetworkAccessManager* requestNetwork=&network;
+    QString helperOverride;
+    int readyTimeoutMs=90000,retryDelayMs=1500;
+    std::function<bool(const QString&,const QStringList&,const QString&,const QProcessEnvironment&)> startDetached=
+        [](const QString& program,const QStringList& arguments,const QString& directory,const QProcessEnvironment& environment){
+            QProcess process;process.setProgram(program);process.setArguments(arguments);
+            process.setWorkingDirectory(directory);process.setProcessEnvironment(environment);
+            process.setStandardOutputFile(QProcess::nullDevice());process.setStandardErrorFile(QProcess::nullDevice());
+            return process.startDetached();
+        };
     QTimer timer;
     QPointer<QObject> observer;
     std::function<void()> changed;
@@ -91,28 +101,40 @@ private:
     }
 public:
     void check() {
-#ifdef Q_OS_MACOS
-        // The first local .app has no published macOS update channel or signed installer.
-        // Never consult/install Windows releases on macOS.
-        finish(UiText::Id::TheUpdateComponentIsMissingFromThis);
-        return;
-#endif
         if(working)return;
         if(!QFile::exists(helper())){finish(UiText::Id::TheUpdateComponentIsMissingFromThis);return;}
-        working=true;message=UiText::Id::CheckingForWindowsUpdates;refresh();
+        working=true;
+#ifdef Q_OS_MACOS
+        message=UiText::Id::CheckingForMacOSUpdates;
+        QNetworkRequest request(QUrl("https://raw.githubusercontent.com/DiabloEN/Nimbo/main/macOS/updates/arm64.json"));
+#else
+        message=UiText::Id::CheckingForWindowsUpdates;
         QNetworkRequest request(QUrl("https://raw.githubusercontent.com/DiabloEN/Nimbo/main/windows-client/updates/windows-x64.json"));
+#endif
+        refresh();
         request.setTransferTimeout(15000);
         request.setRawHeader("User-Agent","Nimbo-Desktop-Updater");
-        auto* reply=network.get(request);
+        auto* reply=requestNetwork->get(request);
         connect(reply,&QIODevice::readyRead,reply,[reply]{if(reply->bytesAvailable()>8192)reply->abort();});
         connect(reply,&QNetworkReply::finished,this,[this,reply]{
             reply->deleteLater();
             if(reply->error()!=QNetworkReply::NoError){
                 const int http=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+#ifdef Q_OS_MACOS
+                finish(http==404?UiText::Id::TheMacOSUpdateChannelIsUnavailable:UiText::Id::CouldNotCheckForUpdatesTryAgain);return;
+#else
                 finish(http==404?UiText::Id::TheWindowsUpdateChannelIsUnavailableHttp:UiText::Id::CouldNotCheckForUpdatesTryAgain);return;
+#endif
             }
             DesktopRelease release;
-            if(!release.read(QJsonDocument::fromJson(reply->readAll()).object())){finish(UiText::Id::InvalidWindowsUpdateInformation);return;}
+            if(!release.read(QJsonDocument::fromJson(reply->readAll()).object())){
+#ifdef Q_OS_MACOS
+                finish(UiText::Id::InvalidMacOSUpdateInformation);
+#else
+                finish(UiText::Id::InvalidWindowsUpdateInformation);
+#endif
+                return;
+            }
             if(QVersionNumber::fromString(release.version)<=QVersionNumber::fromString(QCoreApplication::applicationVersion())){
                 asset.clear();version.clear();
                 finish(UiText::Id::YouHaveTheLatestVersion);return;
@@ -181,12 +203,15 @@ private:
         });
     }
 public:
-    QString helper()const{return QCoreApplication::applicationDirPath()+"/update-desktop.ps1";}
-    void install() {
+    QString helper()const{
+        if(!helperOverride.isEmpty())return helperOverride;
 #ifdef Q_OS_MACOS
-        finish(UiText::Id::TheUpdateComponentIsMissingFromThis);
-        return;
+        return QDir::cleanPath(QCoreApplication::applicationDirPath()+"/../Helpers/NimboUpdater");
+#else
+        return QCoreApplication::applicationDirPath()+"/update-desktop.ps1";
 #endif
+    }
+    void install() {
         if(working||asset.isEmpty())return;
         attempts=0;download();
     }
@@ -198,7 +223,7 @@ private:
         if(!archive->open(QIODevice::WriteOnly)){finish(UiText::Id::CouldNotCreateTheUpdateFile);return;}
         working=true;downloading=true;received=0;++attempts;message=UiText::Id::DownloadingVersion;refresh();
         QNetworkRequest request(asset);request.setTransferTimeout(60000);
-        auto* reply=network.get(request);
+        auto* reply=requestNetwork->get(request);
         reply->setReadBufferSize(256*1024);
         auto hash=std::make_shared<QCryptographicHash>(QCryptographicHash::Sha256);
         auto writeFailed=std::make_shared<bool>(false);
@@ -218,40 +243,67 @@ private:
                 archive->close();
                 const auto error=reply->error();
                 const bool transient=error==QNetworkReply::TimeoutError || error==QNetworkReply::RemoteHostClosedError || error==QNetworkReply::TemporaryNetworkFailureError;
-                if(!*writeFailed && transient && attempts<3){message=UiText::Id::UpdateRetrying;refresh();QTimer::singleShot(1500,this,[this]{download();});return;}
+                if(!*writeFailed && transient && attempts<3){message=UiText::Id::UpdateRetrying;refresh();QTimer::singleShot(retryDelayMs,this,[this]{download();});return;}
                 finish(*writeFailed?UiText::Id::CouldNotCreateTheUpdateFile:UiText::Id::DownloadInterruptedTryAgain);return;
             }
             message=UiText::Id::UpdateVerifying;refresh();
-            collect();const bool valid=archive->pos()==expected && archive->flush() && hash->result().toHex()==digest.toLatin1();
+            collect();const bool valid=!*writeFailed && archive->pos()==expected && archive->flush() && hash->result().toHex()==digest.toLatin1();
             archive->close();
             if(!valid){finish(UiText::Id::TheReleaseChecksumDoesNotMatch);return;}
+#ifdef Q_OS_MACOS
+            // The helper verifies and stages the signed bundle before signalling
+            // readiness. The public PKG is for first installation only.
+            const auto script=temp->filePath("NimboUpdater");
+            if(!QFile::copy(helper(),script)){finish(UiText::Id::CouldNotPrepareTheInstaller);return;}
+            const auto shell=script;
+            const auto bundle=QDir(QCoreApplication::applicationDirPath()+"/../..").absolutePath();
+            QStringList args={"--bundle",bundle,"--archive",archive->fileName(),
+                "--sha256",digest,"--size",QString::number(expected),"--version",version,
+                "--parent",QString::number(QCoreApplication::applicationPid()),
+                "--ready",temp->filePath("ready"),"--failed",temp->filePath("failed"),
+                "--view-file",temp->filePath("restart-view.json"),"--profile-dir",profileDir};
+#else
             const auto script=temp->filePath("update-desktop.ps1");
             if(!QFile::copy(helper(),script)){finish(UiText::Id::CouldNotPrepareTheInstaller);return;}
             const auto shell=qEnvironmentVariable("SystemRoot")+"/System32/WindowsPowerShell/v1.0/powershell.exe";
             QStringList args={"-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden","-ExecutionPolicy","RemoteSigned","-File",script,
                 "-InstallDir",QCoreApplication::applicationDirPath(),"-ProfileDir",profileDir,
                 "-ParentId",QString::number(QCoreApplication::applicationPid()),"-Version",version,"-Digest",digest,"-ReadyFile",temp->filePath("ready")};
-            QProcess installer;
-            installer.setProgram(shell);
-            installer.setArguments(args);
-            installer.setWorkingDirectory(temp->path());
+#endif
             auto environment=QProcessEnvironment::systemEnvironment();
-            // A PowerShell 7 parent can export a module path incompatible with Windows PowerShell 5.
             environment.remove("PSModulePath");
+            // Never forward a stale restart route inherited by a prior process.
+            environment.remove("NIMBO_UPDATE_VIEW");
             environment.insert("NIMBO_UPDATE_LANGUAGE",UiText::locale().language()==QLocale::Russian?"ru":"en");
+#ifndef Q_OS_MACOS
             if(restartView)environment.insert("NIMBO_UPDATE_VIEW",QString::fromUtf8(QJsonDocument(restartView()).toJson(QJsonDocument::Compact)));
-            installer.setProcessEnvironment(environment);
-            if(!installer.startDetached()){finish(UiText::Id::CouldNotStartTheInstaller);return;}
+#endif
+            if(!startDetached(shell,args,temp->path(),environment)){finish(UiText::Id::CouldNotStartTheInstaller);return;}
             temp->setAutoRemove(false);
             message=UiText::Id::UpdatePreparingRestart;refresh();
             auto* ready=new QTimer(this);ready->setInterval(100);
             auto elapsed=std::make_shared<QElapsedTimer>();elapsed->start();
             connect(ready,&QTimer::timeout,this,[this,temp,ready,elapsed]{
-                if(QFile::exists(temp->filePath("ready"))){
+                if(QFile::exists(temp->filePath("ready")) && !QFile::exists(temp->filePath("failed"))){
                     ready->stop();ready->deleteLater();
+#ifdef Q_OS_MACOS
+                    const auto route=restartView?restartView():QJsonObject{};
+                    const auto bytes=QJsonDocument(route).toJson(QJsonDocument::Compact);
+                    QSaveFile viewFile(temp->filePath("restart-view.json"));
+                    if(bytes.size()>32768 || !viewFile.open(QIODevice::WriteOnly) ||
+                       viewFile.write(bytes)!=bytes.size() || !viewFile.commit()){
+                        finish(UiText::Id::CouldNotPrepareTheInstaller);return;
+                    }
+#endif
                     if(restartApplication)restartApplication();else QCoreApplication::quit();
-                }else if(QFile::exists(temp->filePath("failed")) || elapsed->elapsed()>90000){
-                    ready->stop();ready->deleteLater();finish(UiText::Id::CouldNotStartTheInstaller);
+                }else if(QFile::exists(temp->filePath("failed")) || elapsed->elapsed()>readyTimeoutMs){
+                    ready->stop();ready->deleteLater();
+#ifdef Q_OS_MACOS
+                    // A timed-out helper may still own its files; a failed marker
+                    // is its explicit indication that cleanup can proceed.
+                    if(QFile::exists(temp->filePath("failed")))temp->setAutoRemove(true);
+#endif
+                    finish(UiText::Id::CouldNotStartTheInstaller);
                 }
             });ready->start();
         });

@@ -37,6 +37,9 @@ private:
     void syncUpdateContext();
     QJsonObject captureUpdateView() const;
     void restoreUpdateServer(const QJsonObject& route);
+#ifdef Q_OS_MACOS
+    void restoreUpdateVoice(const QJsonObject& route);
+#endif
     void startAuthRestore(QJsonObject entry,QJsonObject route);
     void clearAuthRestore();
     void rememberActiveServer();
@@ -285,6 +288,8 @@ private:
     void sendMessage();
     void messageMenu(QPoint position);
     void join();
+    void beginVoiceJoin(const QString& room, const QString& roomName, bool startMuted = false);
+    bool joiningMuted=false;
     void setCall(bool active);
     void toggleMute();
     void chooseVideo(bool screen);

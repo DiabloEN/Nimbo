@@ -141,8 +141,22 @@ DesktopWindow::DesktopWindow(QString directory,bool generated,QJsonObject restar
 }
 
 QJsonObject DesktopWindow::captureUpdateView() const {
-    if(pages->currentIndex()!=1 || api.token.isEmpty() || localId.isEmpty())return {};
-    QJsonObject route{{"profile",localId},{"server",api.server.toString()},{"channel",selected},{"view",view}};
+    if(localId.isEmpty())return {};
+    const bool workspaceOpen=pages->currentIndex()==1 && !api.token.isEmpty();
+    QJsonObject route{{"profile",localId}};
+#ifdef Q_OS_MACOS
+    if(inCall && !leavingVoice && !callOrigin.isEmpty() && !activeVoice.isEmpty()){
+        route["voice"]=QJsonObject{{"room",activeVoice},{"muted",muted}};
+        if(!workspaceOpen || callOrigin!=api.server.toString()){
+            route["server"]=callOrigin;
+            route["channel"]=activeVoice;
+            route["view"]="room";
+            return route;
+        }
+    }
+#endif
+    if(!workspaceOpen)return {};
+    route["server"]=api.server.toString();route["channel"]=selected;route["view"]=view;
     if(detailLayout->count()){
         auto* current=detailLayout->itemAt(0)->widget();
         if(auto* scroll=current->findChild<QScrollArea*>("settingsScroll")){
@@ -164,6 +178,16 @@ void DesktopWindow::restoreUpdateServer(const QJsonObject& route){
         return;
     }
 }
+#ifdef Q_OS_MACOS
+void DesktopWindow::restoreUpdateVoice(const QJsonObject& route){
+    const auto voice=route["voice"].toObject();
+    const auto room=voice["room"].toString();
+    if(room.isEmpty() || !voice["muted"].isBool() || route["profile"]!=localId
+       || route["server"]!=api.server.toString() || inCall || joining || closingWindow)return;
+    const auto channel=Ui::byId(rooms,room);
+    if(channel["kind"]=="voice")beginVoiceJoin(room,channel["name"].toString(),voice["muted"].toBool());
+}
+#endif
 void DesktopWindow::startAuthRestore(QJsonObject entry,QJsonObject route){
     if(!authRestorePage){
         authRestorePage=new QWidget;authRestorePage->setObjectName("authRestorePage");
@@ -939,16 +963,19 @@ void DesktopWindow::join() {
             return;
         }
     }
+    beginVoiceJoin(selected,title->text());
+}
+void DesktopWindow::beginVoiceJoin(const QString& selectedRoom,const QString& roomName,bool startMuted){
     idleMediaTimer.stop();
-    joining=true;joinProgress.start();
+    joining=true;joiningMuted=startMuted;joinProgress.start();
     QTimer::singleShot(500,this,[this]{if(joining){stageSignature.clear();refreshStage();}});
-    const auto room=selected;voiceRoomName=title->text();voiceServerName=serverTitle->text();
+    const auto room=selectedRoom;voiceRoomName=roomName;voiceServerName=serverTitle->text();
     overlayLocalName=self["name"].toString();
     activeVoice=room;callOrigin=api.server.toString();callStateApi.server=api.server;callStateApi.token=api.token;
     renderWorkspace(workspace,WorkspaceRefresh::Channels);refreshDock();
     note({});
     const auto generation=++voiceInviteGeneration;
-    api.request("POST","/api/join?annotations=1",{{"room",room},{"name",self.value("name").toString()}},[this,generation](QJsonObject data,QString error){
+    api.request("POST","/api/join?annotations=1",{{"room",room},{"name",self.value("name").toString()}},[this,generation,startMuted](QJsonObject data,QString error){
         if(generation!=voiceInviteGeneration)return;
         if(!error.isEmpty()){setCall(false);note(error);return;}
         callIdentity=data["identity"].toString();
@@ -1018,6 +1045,7 @@ void DesktopWindow::join() {
             connect(media.get(),&VoiceEvents::callRoster,this,&DesktopWindow::updateCallRoster);
         }
         MediaOptions opts;
+        opts.startMuted=startMuted;
         inkTransport=data["annotations"].toBool();opts.annotationData=inkTransport;
         opts.applicationPid=quint32(QCoreApplication::applicationPid());
         QSettings prefs(dataPath+"/desktop.ini",QSettings::IniFormat);opts.blur=prefs.value("blur",false).toBool();opts.blurRadius=prefs.value("blurRadius",12).toInt();opts.noise=prefs.value("noise",true).toBool();opts.echo=prefs.value("echo",true).toBool();opts.agc=prefs.value("agc",false).toBool();opts.noiseEngine=prefs.value("engine","gtcrn").toString();opts.url=data["url"].toString();opts.token=data["token"].toString();opts.inputId=inputDevice;opts.outputId=outputDevice;opts.synthetic=generatedMedia;
@@ -1056,13 +1084,13 @@ void DesktopWindow::setCall(bool active) {
         const auto next=std::exchange(pendingVoiceRoom,QString{}),origin=std::exchange(pendingVoiceOrigin,QString{});
         if(!next.isEmpty())QTimer::singleShot(0,this,[this,next,origin]{if(selected==next && api.server.toString()==origin && kind=="voice" && !inCall && !joining)join();});
         leavingVoice=false;rosterSeeded=false;callQuality.clear();updateNetworkIndicator();}
-    inCall=active;joining=false;muted=false;localSpeaking=false;cameraMode=0;screenMode=0;sharingSound=false;screenAudioPending=false;if(!active){mutedStreams.clear();trackFrames.clear();liveRoster={};frameHosts.clear();}
+    inCall=active;joining=false;muted=active && joiningMuted;joiningMuted=false;localSpeaking=false;cameraMode=0;screenMode=0;sharingSound=false;screenAudioPending=false;if(!active){mutedStreams.clear();trackFrames.clear();liveRoster={};frameHosts.clear();}
     previewingOverlay=false;syncGameOverlay();
     if(!active)overlayLocalName.clear();
     removeKeys();
     joinButton->setText(active?UiText::Disconnect():UiText::Connect());joinButton->setVisible(active||kind=="voice");joinButton->setEnabled(true);
     for(auto* b:{muteButton,cameraButton,screenButton}){b->setVisible(active);b->setEnabled(active);}
-    muteButton->setText(UiText::MuteMicrophone()); cameraButton->setText(UiText::Camera());screenButton->setText(UiText::ScreenSharing());
+    muteButton->setText(muted?UiText::UnmuteMicrophone():UiText::MuteMicrophone()); cameraButton->setText(UiText::Camera());screenButton->setText(UiText::ScreenSharing());
     if(active){
         voiceControlTimer.start();pollVoiceControl();
         note({});bindMute();

@@ -120,7 +120,7 @@ public:
         return report;
     }
     void start(const MediaOptions& options, bool mayRetry = true) {
-        stop(false); options_ = options; gains_=options.participantVolumes; muted_ = false; tx_ = rx_ = videoRx_ = 0; rms_ = 0; ticks_ = 0;
+        stop(false); options_ = options; gains_=options.participantVolumes; muted_ = options.startMuted; tx_ = rx_ = videoRx_ = 0; rms_ = 0; ticks_ = 0;
         ++generation_;
         QString failure=UiText::InvalidMediaServerAddressOrInvitation();
         bool connectionAttempt=false;
@@ -144,7 +144,14 @@ public:
                 if(const auto remote=handle.lock())rememberParticipant(*remote);
             failure=UiText::CouldNotPublishTheMicrophoneToThe();
             source_ = std::make_shared<livekit::AudioSource>(rate, 1, 0);
-            audioTrack_ = participant->publishAudioTrack("microphone", source_, livekit::TrackSource::SOURCE_MICROPHONE);
+            if(muted_){
+                audioTrack_=livekit::LocalAudioTrack::createLocalAudioTrack("microphone",source_);
+                if(audioTrack_){
+                    audioTrack_->mute();
+                    livekit::TrackPublishOptions mic;mic.source=livekit::TrackSource::SOURCE_MICROPHONE;
+                    participant->publishTrack(audioTrack_,mic);
+                }
+            }else audioTrack_=participant->publishAudioTrack("microphone",source_,livekit::TrackSource::SOURCE_MICROPHONE);
             if (!audioTrack_) throw std::runtime_error("Audio track publication failed");
             tick_ = new QTimer(this); tick_->setTimerType(Qt::PreciseTimer); tick_->setInterval(10);
             connect(tick_, &QTimer::timeout, this, [this] { tick(); });
@@ -153,7 +160,7 @@ public:
                 connectionAttempt=false;
                 failure=UiText::CouldNotConfigureMicrophoneProcessing();
                 processing(options.noise,options.echo,options.agc,options.noiseEngine);
-                try{openAudioDevice(true,options.inputId,false);}
+                try{if(!muted_)openAudioDevice(true,options.inputId,false);}
                 catch(const std::exception&){
                     audioTrack_->mute();muted_=true;
                     warnings.append(UiText::MicrophoneUnavailableChooseAMicrophoneInSound());
@@ -1054,7 +1061,7 @@ MediaSession::~MediaSession() {
 }
 void MediaSession::start(const MediaOptions& options) {
 #ifdef Q_OS_MACOS
-    if(!options.synthetic && qApp->checkPermission(QMicrophonePermission{})==Qt::PermissionStatus::Undetermined){
+    if(!options.synthetic && !options.startMuted && qApp->checkPermission(QMicrophonePermission{})==Qt::PermissionStatus::Undetermined){
         const auto request=++permissionGeneration_;
         qApp->requestPermission(QMicrophonePermission{},this,[this,options,request](const QPermission&){
             if(permissionGeneration_==request)start(options);

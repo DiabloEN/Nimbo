@@ -36,6 +36,12 @@ def main():
     app.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(args.build / "Nimbo.app", app, symlinks=True)
     contents = app / "Contents"
+    helpers = contents / "Helpers"
+    helpers.mkdir(exist_ok=True)
+    updater = args.build / "NimboUpdater"
+    if not updater.is_file():
+        raise RuntimeError("Build the NimboUpdater target before packaging")
+    shutil.copy2(updater, helpers / "NimboUpdater")
     resources = contents / "Resources"
     resources.mkdir(exist_ok=True)
     frameworks = contents / "Frameworks"

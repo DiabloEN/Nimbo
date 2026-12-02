@@ -27,6 +27,6 @@ macOS может потребовать системную аутентифик�
 
 ## Проверка установщика и исходники
 
-Рядом с `.pkg` доступны `SHA256SUMS` и `Nimbo-macOS-manifest.json`. Для проверки скачайте все три файла в одну папку и выполните в ней `shasum -a 256 -c SHA256SUMS`.
+Рядом с `.pkg` доступны `SHA256SUMS` и `Nimbo-macOS-installer-manifest.json`. Для проверки установщика выполните `shasum -a 256 Nimbo-0.3.62-macOS-arm64.pkg` и сравните результат со строкой этого файла в `SHA256SUMS`.
 
 [Исходный код macOS](https://github.com/DiabloEN/Nimbo/tree/macOS) · [Сборка и технические проверки](https://github.com/DiabloEN/Nimbo/blob/macOS/docs/MACOS-PORT-22.md) · [Хранение профилей](https://github.com/DiabloEN/Nimbo/blob/macOS/docs/MACOS-PROFILE-STORAGE.md).

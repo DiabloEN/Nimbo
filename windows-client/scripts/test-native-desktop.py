@@ -23,7 +23,9 @@ OWNER_SCENARIOS={
     "serverLinksLive":("", "2"),
     "voiceMoveCaptureCycles":("",),
     "recoverStalledVoiceOutput":("",),
+    "voiceOutputWarnings":("",),
     "livePresenterInk":("",),
+    "remoteCameraViewer":("",),
 }
 
 def main():

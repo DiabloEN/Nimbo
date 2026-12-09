@@ -8,6 +8,7 @@
 class StreamSurface final : public InkInput {
 public:
     QImage frame;
+    bool mirror=false;
     QRect inkArea()const override{
         if(frame.isNull())return rect();
         const auto size=frame.size().scaled(this->size(),Qt::KeepAspectRatio);
@@ -18,6 +19,7 @@ protected:
         QPainter p(this);p.setRenderHints(QPainter::SmoothPixmapTransform|QPainter::Antialiasing);
         QPainterPath clip;clip.addRoundedRect(rect(),9,9);p.setClipPath(clip);p.fillRect(rect(),QColor("#050505"));
         if(frame.isNull())return;
+        if(mirror){p.translate(width(),0);p.scale(-1,1);}
         p.drawImage(inkArea(),frame);paintDraft(p);
     }
 };
@@ -32,9 +34,9 @@ public:
         header=new QHBoxLayout;header->setSpacing(5);layout->addLayout(header);
         title=Ui::text("","font-size:12px;font-weight:500;padding-left:5px");title->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);header->addWidget(title,1);
         mode=Ui::action("expand",UiText::ExpandStream(),30);header->addWidget(mode);
-        auto* dismiss=Ui::action("close",UiText::CloseStreamViewer(),30);header->addWidget(dismiss);
+        closeButton=Ui::action("close",UiText::CloseStreamViewer(),30);header->addWidget(closeButton);
         connect(mode,&QPushButton::clicked,this,[this]{setMini(!mini,true);});
-        connect(dismiss,&QPushButton::clicked,this,[this]{clear();});
+        connect(closeButton,&QPushButton::clicked,this,[this]{dismiss();});
         surface=new StreamSurface;surface->setObjectName("streamSurface");layout->addWidget(surface,1);
         auto* guidance=new QVBoxLayout(surface);
         guidance->setContentsMargins(10,8,10,8);guidance->setAlignment(Qt::AlignTop|Qt::AlignHCenter);
@@ -67,12 +69,25 @@ public:
         });
         auto* escape=new QShortcut(QKeySequence(Qt::Key_Escape),this);
         escape->setContext(Qt::WidgetWithChildrenShortcut);
-        connect(escape,&QShortcut::activated,this,[this]{if(tools && tools->expanded())tools->setExpanded(false);else if(mini)clear();else setMini(true,true);});
+        connect(escape,&QShortcut::activated,this,[this]{
+            if(camera)dismiss();
+            else if(tools && tools->expanded())tools->setExpanded(false);
+            else if(mini)clear();
+            else setMini(true,true);
+        });
         hide();
     }
     void open(const QString& key,const QString& name,const QImage& image,bool small,bool local,bool focus){
         if(track!=key){if(tools)tools->setExpanded(false);setInkSession({},false);}
-        track=key;own=local;title->setText(name+UiText::Screen());setFrame(image);setMini(small,focus);show();raise();
+        track=key;own=local;camera=key.endsWith("/camera");
+        surface->mirror=camera;
+        title->setText(camera?QString(UiText::Camera())+" · "+name:name+UiText::Screen());
+        setAccessibleName(camera?UiText::CameraViewer():UiText::StreamViewer());
+        closeButton->setAccessibleName(camera?UiText::CloseCameraViewer():UiText::CloseStreamViewer());
+        closeButton->setToolTip(closeButton->accessibleName());
+        mode->setVisible(!camera);
+        sound->setVisible(!camera);
+        setFrame(image);setMini(small,focus);show();raise();
         if(focus)setFocus(Qt::OtherFocusReason);
     }
     void setFrame(const QImage& image){
@@ -124,11 +139,18 @@ public:
     }
     std::function<void(const QString&)> onInkColorChanged;
     std::function<void(QString,QJsonObject)> onInk;
+    std::function<void(const QString&)> onCameraDismiss;
     void setInkTransport(bool available){hasTransport=available;syncPen();}
+    bool showingCamera()const{return camera && !track.isEmpty();}
     void clear(){track.clear();setInkSession({},false);hide();surface->frame={};mini=false;}
     QString track;
     bool mini=false;
 private:
+    void dismiss(){
+        const auto cameraTrack=showingCamera()?track:QString{};
+        clear();
+        if(!cameraTrack.isEmpty() && onCameraDismiss)onCameraDismiss(cameraTrack);
+    }
     void submitInk(QJsonObject command){
         if(!onInk || inkSession.isEmpty())return;
         command["session"]=inkSession;onInk(track.chopped(7),command);
@@ -152,7 +174,7 @@ private:
         }else inkHint->hide();
     }
     void syncPen(){
-        if(mini || track.isEmpty()){
+        if(camera || mini || track.isEmpty()){
             if(tools){tools->setExpanded(false);delete tools;tools=nullptr;}
             return;
         }
@@ -208,9 +230,9 @@ private:
     int startWidth=0;
     bool dragging=false,resizing=false;
     QWidget* grip;
-    bool own=false,withMembers=false;
+    bool own=false,withMembers=false,camera=false;
     QLabel* title;
     QVBoxLayout* layout;
-    QPushButton *mode,*sound;
+    QPushButton *mode,*sound,*closeButton;
     StreamSurface* surface;
 };

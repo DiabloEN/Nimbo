@@ -29,6 +29,21 @@ public:
         button->setParent(this);button->move(screen?width()-button->width()-10:10,10);
         if(always)button->show();else addHover(button,140);
     }
+    void addExpand(QPushButton* button){
+        button->setParent(this);button->move(width()-button->width()-10,10);button->show();
+        if(!screen){
+            indicatorOffset=button->width()+5;
+            state->move(state->x()-indicatorOffset,state->y());
+        }
+    }
+    void addMusicControls(QWidget* controls){
+        if(visual||grouped)setFixedHeight(height()+46);
+        controls->setParent(this);
+        controls->setStyleSheet("QWidget#participantMusic,QWidget#musicListenersStrip{background:transparent}");
+        musicControls=controls;
+        positionMusicControls();
+        controls->show();
+    }
     void addModeration(QPushButton* button) {
         if(!tools){
             tools=new QWidget(this);tools->setAttribute(Qt::WA_StyledBackground);tools->setObjectName("mediaAdminActions");
@@ -42,6 +57,7 @@ public:
         tools->move(screen?10:width()-10-tools->width(),height()-tools->height()-(screen?48:40));
     }
 protected:
+    void resizeEvent(QResizeEvent*)override{positionMusicControls();}
     void enterEvent(QEnterEvent* e)override{QWidget::enterEvent(e);updateOverlays();}
     void leaveEvent(QEvent* e)override{QWidget::leaveEvent(e);updateOverlays();}
     void paintEvent(QPaintEvent*)override{
@@ -65,7 +81,7 @@ protected:
         if(!mineMark.isEmpty()){f.setPixelSize(11);p.setFont(f);p.setPen(QColor("#a0a0a0"));p.drawText(QRect(x+tw,cy-10,32,20),Qt::AlignVCenter|Qt::AlignLeft,mineMark);}
         if(speaks && !screen){
             const int inset=hasSlot?12:16, padding=hasSlot?7:0;
-            const QRectF badge(width()-inset-14-2*padding,inset,14+2*padding,16+2*padding);
+            const QRectF badge(width()-inset-14-2*padding-indicatorOffset,inset,14+2*padding,16+2*padding);
             p.setPen(Qt::NoPen);
             if(hasSlot){p.setBrush(QColor(17,17,17,204));p.drawRoundedRect(badge,9,9);}
             p.setBrush(QColor("#ccc"));
@@ -77,7 +93,12 @@ protected:
         }
     }
 private:
+    void positionMusicControls(){
+        if(musicControls)musicControls->setGeometry(12,height()-(visual||grouped?46:44),qMax(0,width()-24),36);
+    }
     QString name;QPixmap photo;QImage frame;bool mine,speaks,quiet,visual,screen,grouped,narrow;QLabel* state;QWidget* tools=nullptr;
+    QWidget* musicControls=nullptr;
+    int indicatorOffset=0;
     QList<QPropertyAnimation*> fades;
     void addHover(QWidget* widget,int milliseconds){
         auto* opacity=new QGraphicsOpacityEffect(widget);widget->setGraphicsEffect(opacity);

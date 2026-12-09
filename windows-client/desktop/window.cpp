@@ -858,6 +858,7 @@ void DesktopWindow::leaveCall(){
         return;
     }
     leavingVoice=true;
+    resetMusic();
     syncGameOverlay();
     retireVoiceIdentity();
     media->stop();
@@ -951,6 +952,7 @@ void DesktopWindow::join() {
             connect(media.get(),&MediaSession::voiceControlHint,this,&DesktopWindow::pollVoiceControl);
             connect(media.get(),&MediaSession::roomMoved,this,[this]{
                 if(!inCall || leavingVoice || admittedRoom.isEmpty())return;
+                resetMusic();
                 const bool follow=api.server.toString()==callOrigin && selected==activeVoice && kind=="voice";
                 activeVoice=std::exchange(admittedRoom,QString{});
                 voiceRoomName=std::exchange(admittedName,QString{});
@@ -975,6 +977,33 @@ void DesktopWindow::join() {
                 cameraButton->setText(cameraMode==2?UiText::TurnOffCamera():UiText::Camera());screenButton->setText(screenMode>=3?UiText::StopSharing():UiText::ScreenSharing());refreshDock();updateLocalPerson();note(error);
             });
             connect(media.get(),&VoiceEvents::screenAudioChanged,this,[this](bool on,QString error){screenAudioPending=false;sharingSound=on;refreshDock();if(!error.isEmpty())note(error);});
+            connect(media.get(),&VoiceEvents::musicChanged,this,[this](bool sending,bool listening,QString error){
+                if(!inCall || leavingVoice || callOrigin!=api.server.toString() ||
+                   (!musicPending && !musicSending && !musicListening))return;
+                const bool wasPending=musicPending;
+                musicPending=false;musicSending=sending;musicListening=listening;
+                if(!sending){musicApplication={};musicListeners={};}
+                if(!listening){musicTarget.clear();musicReceivedOffer=false;}
+                else if(!musicTarget.isEmpty())media->setMusicStream(musicTarget);
+                refreshDock();refreshStage();
+                if(wasPending || !error.isEmpty())note(error);
+            });
+            connect(media.get(),&VoiceEvents::musicListenersChanged,this,[this](const QJsonObject& listeners){
+                if(!inCall || leavingVoice || callOrigin!=api.server.toString())return;
+                musicListeners=listeners;syncMusicListeners();
+            });
+            connect(media.get(),&VoiceEvents::musicStreamsChanged,this,[this](const QJsonArray& streams){
+                if(!inCall || leavingVoice || !media || musicTarget.isEmpty() || callOrigin!=api.server.toString())return;
+                for(const auto& stream:streams){
+                    if(stream.toObject()["identity"].toString()!=musicTarget)continue;
+                    const bool first=!musicReceivedOffer;
+                    musicReceivedOffer=true;
+                    media->setMusicStream(musicTarget);
+                    if(first)refreshStage();
+                    return;
+                }
+                if(musicListening && musicReceivedOffer && !musicPending)changeMusic(musicApplication,{});
+            });
             connect(media.get(),&VoiceEvents::effectFailed,this,[this]{QSettings(dataPath+"/desktop.ini",QSettings::IniFormat).setValue("blur",false);if(view=="video")renderView();note(UiText::CouldNotEnableBlurTheCameraIs());});
             connect(media.get(),&VoiceEvents::microphoneMuted,this,[this](bool off){
                 if(!inCall || muted==off)return;
@@ -1011,6 +1040,7 @@ void DesktopWindow::join() {
             connect(media.get(),&VoiceEvents::callRoster,this,&DesktopWindow::updateCallRoster);
         }
         MediaOptions opts;
+        musicSupported=data["music"].toBool();
         inkTransport=data["annotations"].toBool();opts.annotationData=inkTransport;
         opts.applicationPid=quint32(QCoreApplication::applicationPid());
         QSettings prefs(dataPath+"/desktop.ini",QSettings::IniFormat);opts.blur=prefs.value("blur",false).toBool();opts.blurRadius=prefs.value("blurRadius",12).toInt();opts.noise=prefs.value("noise",true).toBool();opts.echo=prefs.value("echo",true).toBool();opts.agc=prefs.value("agc",false).toBool();opts.noiseEngine=prefs.value("engine","gtcrn").toString();opts.url=data["url"].toString();opts.token=data["token"].toString();opts.inputId=inputDevice;opts.outputId=outputDevice;opts.synthetic=generatedMedia;
@@ -1035,6 +1065,7 @@ void DesktopWindow::setCall(bool active) {
         callIdentity.clear();
     }
     if(!active){
+        musicSupported=false;resetMusic();
         voiceControlTimer.stop();controlBusy=false;handledMove.clear();admittedRoom.clear();admittedName.clear();
         presenterInk.reset();ownInkSession.clear();inkTransport=false;inkMonitor.clear();inkProgram=0;
         for(auto it=callSounds.begin();it!=callSounds.end();){

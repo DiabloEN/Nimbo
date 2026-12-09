@@ -18,6 +18,7 @@
 #include "noise.h"
 #include "audio_pcm.h"
 #include "voice_card.h"
+#include "music_listeners.h"
 #include "stream_viewer.h"
 #include <random>
 #include <QtWidgets>
@@ -914,8 +915,9 @@ private slots:
     void recoverStalledVoiceOutput(){
         const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
         if(QUrl(url).host()!="127.0.0.1" || !qEnvironmentVariableIsSet("NIMBO_QA_SILENT_OUTPUT"))QSKIP("Silent isolated audio fixture required");
-        QTemporaryDir store;DesktopWindow w(store.path(),false);
-        w.outputDevice="disconnected-test-headset";
+        QTemporaryDir store;
+        QSettings(store.filePath("desktop.ini"),QSettings::IniFormat).setValue("output",QByteArray("disconnected-test-headset"));
+        DesktopWindow w(store.path(),false);
         w.setAttribute(Qt::WA_DontShowOnScreen);w.show();w.address->setText(url);w.nickname->setText("Audio");
         w.password->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));w.loginButton->click();QTRY_VERIFY(!w.rooms.isEmpty());
         for(int i=0;i<w.channels->count();++i)if(w.channels->item(i)->data(Qt::UserRole).toJsonObject()["kind"]=="voice"){w.channels->setCurrentRow(i);break;}
@@ -935,6 +937,59 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(probe(false) && replaced,8000);
         QCOMPARE(w.outputDevice,QByteArray("disconnected-test-headset"));QCOMPARE(w.callIdentity,identity);
         QVERIFY(w.inCall);w.leaveCall();QTRY_VERIFY(!w.inCall);
+    }
+    void voiceOutputWarnings(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(QUrl(url).host()!="127.0.0.1" || !qEnvironmentVariableIsSet("NIMBO_QA_SILENT_OUTPUT"))QSKIP("Silent isolated audio fixture required");
+        QVERIFY(!QMediaDevices::defaultAudioOutput().isNull());
+        QTemporaryDir profile;
+        DesktopWindow sender(profile.path(),true);
+        sender.setAttribute(Qt::WA_DontShowOnScreen);sender.show();
+        sender.address->setText(url);sender.nickname->setText("Audio QA");
+        sender.password->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        sender.loginButton->click();QTRY_VERIFY(!sender.rooms.isEmpty());
+        for(int i=0;i<sender.channels->count();++i){
+            if(sender.channels->item(i)->data(Qt::UserRole).toJsonObject()["kind"]!="voice")continue;
+            sender.channels->setCurrentRow(i);break;
+        }
+        sender.join();QTRY_VERIFY_WITH_TIMEOUT(sender.inCall,12000);
+
+        for(const auto scenario:{"default","stale-id","transient","persistent"}){
+            QJsonObject ticket;
+            QString error;
+            bool done=false;
+            sender.api.request("POST","/api/join",{{"room",sender.activeVoice},{"name","Audio QA"}},[&](QJsonObject data,QString issue){
+                ticket=data;error=issue;done=true;
+            });
+            QTRY_VERIFY_WITH_TIMEOUT(done,4000);QVERIFY2(error.isEmpty(),qPrintable(error));
+            const QLatin1StringView mode(scenario);
+            MediaOptions options;
+            options.url=ticket["url"].toString();options.token=ticket["token"].toString();
+            options.inputId="fixture-no-microphone";options.noise=options.echo=options.agc=false;
+            if(mode=="stale-id")options.outputId="disconnected-test-headset";
+            MediaSession receiver;
+            if(mode=="transient")receiver.setTestOutputFailures(1);
+            if(mode=="persistent")receiver.setTestOutputFailures(-1);
+            QSignalSpy state(&receiver,&VoiceEvents::connectedChanged);
+            int outputWarnings=0;
+            connect(&receiver,&VoiceEvents::audioWarning,this,[&](const QString& message){
+                if(message.contains("WIN_AUDIO_OUTPUT_UNAVAILABLE"))++outputWarnings;
+            });
+            receiver.start(options);
+            QTRY_VERIFY_WITH_TIMEOUT(!state.isEmpty() && state.last().first().toBool(),12000);
+            QCOMPARE(outputWarnings,0);
+            if(mode=="persistent"){
+                QTRY_COMPARE_WITH_TIMEOUT(outputWarnings,1,4500);
+                QTest::qWait(2500);QCOMPARE(outputWarnings,1);QCOMPARE(receiver.audibleTestBlocks(),quint64(0));
+                QVERIFY(state.last().first().toBool());
+                receiver.setTestOutputFailures(0);
+            }
+            QTRY_VERIFY_WITH_TIMEOUT(receiver.audibleTestBlocks()>=20,10000);
+            QCOMPARE(outputWarnings,mode=="persistent"?1:0);
+            qInfo()<<scenario<<"output warnings"<<outputWarnings<<"non-silent blocks written to muted Windows sink"<<receiver.audibleTestBlocks();
+            receiver.stop();QTRY_VERIFY(!state.last().first().toBool());
+        }
+        sender.leaveCall();QTRY_VERIFY(!sender.inCall);
     }
     void voiceSidebarPixels(){
         const QString dir=qEnvironmentVariable("NIMBO_SIDEBAR_FIXTURE");
@@ -3085,6 +3140,462 @@ private slots:
         };
         QTRY_VERIFY_WITH_TIMEOUT(hasImage(),6000);
     }
+    void musicPresentation() {
+        const auto out=qEnvironmentVariable("NIMBO_MUSIC_SHOTS");
+        if(out.isEmpty())QSKIP("Isolated visual fixture required");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QApplication::setStyle("Fusion");
+        DesktopWindow win(directory.path(),true);
+        win.resize(1264,784);win.show();
+        win.pages->setCurrentIndex(1);
+        win.api.server=QUrl("http://127.0.0.1:9");
+        win.callOrigin=win.api.server.toString();
+        win.activeVoice=win.selected="music-fixture";
+        win.kind="voice";win.view="room";win.inCall=win.musicSupported=true;
+        win.callIdentity="local.sample";win.selfId="local";
+        win.self={{"name","Аня"},{"id","local"}};
+        win.voiceRoomName="Гостиная";
+        win.title->setText(win.voiceRoomName);
+        win.serverTitle->setText("Свои люди");
+        win.stage->show();win.messages->hide();win.composer->hide();
+        win.refreshDock();win.refreshStage();
+        QTest::qWait(150);
+        QVERIFY(win.musicSourceButton->isVisible());
+        QVERIFY(win.findChildren<QWidget*>("participantMusic").isEmpty());
+        QVERIFY(win.grab().save(out+"/empty-voice.png"));
+
+        const QJsonObject remote{{"identity","remote.sample"},{"name","Миша"},{"mic",true},{"micKnown",true}};
+        win.liveRoster=QJsonArray{remote};
+        auto playing=remote;playing["music"]=true;
+        win.workspace["presence"]=QJsonObject{{win.activeVoice,QJsonObject{{"people",QJsonArray{playing}}}}};
+        win.refreshStage();QTest::qWait(120);
+        QVERIFY(win.findChild<QWidget*>("participantMusic"));
+        QVERIFY(!win.stage->findChild<QSlider*>());
+        QVERIFY(win.grab().save(out+"/music-available.png"));
+        win.musicTarget="remote.sample";win.musicListening=win.musicReceivedOffer=true;
+        win.musicVolume=65;
+        win.refreshStage();QTest::qWait(120);
+        auto* gain=win.stage->findChild<QSlider*>();
+        QVERIFY(gain && gain->isEnabled());
+        QCOMPARE(gain->value(),65);
+        QVERIFY(win.grab().save(out+"/music-listening.png"));
+
+        const auto first=qEnvironmentVariable("NIMBO_MUSIC_TEST_FIRST");
+        const auto second=qEnvironmentVariable("NIMBO_MUSIC_TEST_SECOND");
+        const auto volumes=qEnvironmentVariable("NIMBO_MUSIC_TEST_VOLUMES");
+        const auto findSource=[](QDialog* dialog,const QString& name){
+            for(auto* tile:dialog->findChildren<QPushButton*>("source"))
+                if(tile->accessibleName()==name)return tile;
+            return static_cast<QPushButton*>(nullptr);
+        };
+        auto verifyPicker=[&]{
+            auto* dialog=win.findChild<QDialog*>("sharePicker");
+            QVERIFY(dialog);
+            QTRY_VERIFY_WITH_TIMEOUT(findSource(dialog,first),6500);
+            QVERIFY(!findSource(dialog,second));
+            const auto choices=dialog->findChildren<QPushButton*>("source");
+            // The real picker can see other active playback sessions on the
+            // machine. Only the dedicated player may appear in the evidence.
+            auto* fixtureTile=findSource(dialog,first);
+            auto* grid=qobject_cast<QGridLayout*>(fixtureTile->parentWidget()->layout());
+            QVERIFY(grid);
+            for(auto* tile:choices)if(tile!=fixtureTile)tile->hide();
+            grid->removeWidget(fixtureTile);grid->addWidget(fixtureTile,0,0);
+            grid->activate();
+            QVERIFY(dialog->grab().save(out+"/music-applications.png"));
+            for(auto* tile:choices)if(tile!=fixtureTile)tile->show();
+            const auto* source=findSource(dialog,first);
+            QVERIFY(source->accessibleName()==first);
+            QFile firstGain(volumes+"/first"),secondGain(volumes+"/second");
+            QVERIFY(firstGain.open(QIODevice::WriteOnly|QIODevice::Truncate));firstGain.write("0");firstGain.close();
+            QVERIFY(secondGain.open(QIODevice::WriteOnly|QIODevice::Truncate));secondGain.write("100");secondGain.close();
+            QTRY_VERIFY_WITH_TIMEOUT(findSource(dialog,second),6500);
+            QTRY_VERIFY_WITH_TIMEOUT(!findSource(dialog,first),6500);
+            QTest::mouseClick(findSource(dialog,second),Qt::LeftButton);
+            dialog->findChild<QPushButton*>("confirm")->click();
+            QVERIFY(!dialog->isVisible());
+            QCOMPARE(dialog->result(),int(QDialog::Accepted));
+        };
+        QTimer::singleShot(100,&win,[&]{
+            verifyPicker();
+            if(auto* dialog=win.findChild<QDialog*>("sharePicker"))dialog->reject();
+        });
+        MusicApplication picked;
+        chooseMusicApplication(&win,{},[&](MusicApplication source){picked=std::move(source);return true;});
+        QVERIFY(picked.pid!=0);
+        QFile firstGain(volumes+"/first");
+        QVERIFY(firstGain.open(QIODevice::WriteOnly|QIODevice::Truncate));firstGain.write("100");firstGain.close();
+        QTest::qWait(600);
+
+        bool showedStopTile=false;
+        auto verifyStopTile=[&]{
+            auto* dialog=win.findChild<QDialog*>("sharePicker");
+            QVERIFY(dialog);
+            QTRY_VERIFY_WITH_TIMEOUT(findSource(dialog,first),6500);
+            QTRY_VERIFY_WITH_TIMEOUT(findSource(dialog,second),6500);
+            auto* stop=dialog->findChild<QPushButton*>("stopMusicSource");
+            QVERIFY(stop);
+            auto* grid=qobject_cast<QGridLayout*>(stop->parentWidget()->layout());
+            QVERIFY(grid && grid->itemAtPosition(0,0)->widget()==stop);
+            QCOMPARE(stop->iconSize(),QSize(24,24));
+            for(auto* tile:dialog->findChildren<QPushButton*>("source"))
+                if(tile!=findSource(dialog,first)&&tile!=findSource(dialog,second))tile->hide();
+            QVERIFY(dialog->grab().save(out+"/music-stop.png"));
+            stop->click();
+            QCOMPARE(dialog->result(),int(QDialog::Accepted));
+            showedStopTile=true;
+        };
+        QTimer::singleShot(100,&win,[&]{
+            verifyStopTile();
+            if(auto* dialog=win.findChild<QDialog*>("sharePicker"))dialog->reject();
+        });
+        bool stopped=false;
+        chooseMusicApplication(&win,picked,[&](MusicApplication source){stopped=!source.pid;return true;});
+        QVERIFY(stopped && showedStopTile);
+
+        QVERIFY(firstGain.open(QIODevice::WriteOnly|QIODevice::Truncate));firstGain.write("0");firstGain.close();
+        QTest::qWait(2500);
+        bool openedAgain=false;
+        QTimer escape;
+        escape.setSingleShot(true);
+        QObject::connect(&escape,&QTimer::timeout,&win,[&]{
+            if(auto* dialog=win.findChild<QDialog*>("sharePicker")){openedAgain=true;dialog->reject();}
+        });
+        escape.start(1200);
+        stopped=false;
+        chooseMusicApplication(&win,picked,[&](MusicApplication source){stopped=!source.pid;return true;});
+        QVERIFY(stopped && !openedAgain);
+        win.inCall=false;
+    }
+    void musicListenersPresentation(){
+        const auto out=qEnvironmentVariable("NIMBO_MUSIC_SHOTS");
+        if(out.isEmpty())QSKIP("Isolated visual fixture required");
+        QTemporaryDir directory;QVERIFY(directory.isValid());
+        DesktopWindow win(directory.path(),true);
+        win.resize(1150,760);win.show();win.pages->setCurrentIndex(1);
+        win.api.server=QUrl("http://127.0.0.1:9");
+        win.callOrigin=win.api.server.toString();win.activeVoice=win.selected="music-fixture";
+        win.kind="voice";win.view="room";win.inCall=win.musicSupported=true;
+        win.callIdentity="local.sample";win.selfId="local";win.self={{"name","Аня"},{"id","local"}};
+        win.voiceRoomName="Гостиная";win.title->setText(win.voiceRoomName);win.serverTitle->setText("Свои люди");
+        win.stage->show();win.messages->hide();win.composer->hide();
+        win.liveRoster=QJsonArray{
+            QJsonObject{{"identity","local.sample"},{"name","Аня"}},
+            QJsonObject{{"identity","remote.one"},{"name","Борис"}},
+            QJsonObject{{"identity","remote.two"},{"name","Вера"}}};
+        win.refreshDock();win.refreshStage();
+        QVERIFY(!win.musicListenersStrip);
+        win.musicSending=true;win.refreshDock();win.refreshStage();
+        QTRY_VERIFY(win.musicListenersStrip && win.musicListenersStrip->isVisible());
+        auto* strip=win.musicListenersStrip.data();QVERIFY(strip);
+        auto* card=strip->parentWidget();QVERIFY(card);
+        const auto initialGeometry=card->geometry();
+        auto* overflow=strip->findChild<QPushButton*>("musicListenersOverflow");QVERIFY(overflow);
+        const auto shown=[&]{
+            auto buttons=strip->findChildren<QPushButton*>("musicListenerAvatar");
+            buttons.removeIf([](const QPushButton* button){return !button->isVisible();});
+            return buttons;
+        };
+        QVERIFY(shown().isEmpty() && !overflow->isVisible());
+        QCOMPARE(strip->accessibleName(),QString("Слушатели · 0"));
+        QVERIFY(card->grab().save(out+"/music-listeners-empty.png"));
+
+        const QStringList names={"Алиса","Борис","Вера","Глеб","Дина","Егор","Жанна","Зоя","Игорь","Кира","Лев","Маша"};
+        const QList<QColor> colors={"#396080","#925452","#568466","#695596","#ab7544","#477d80"};
+        QJsonObject allListeners;
+        const auto portrait=[&](int i,const QColor& color){
+            QPixmap image(52,52);image.fill(color);
+            QPainter painter(&image);painter.setPen(Qt::white);
+            auto font=painter.font();font.setPixelSize(28);painter.setFont(font);
+            painter.drawText(image.rect(),Qt::AlignCenter,names[i].left(1));
+            win.avatars[QString("peer%1").arg(i)]=image;
+        };
+        for(int i=0;i<names.size();++i){
+            if(i!=5)portrait(i,colors[i%colors.size()]);
+            allListeners.insert(QString("peer%1.session").arg(i),names[i]);
+        }
+        win.musicListeners={{"peer0.session",names.first()}};
+        win.syncMusicListeners();
+        QTRY_COMPARE(shown().size(),1);
+        auto* avatar=shown().first();
+        const int firstAvatarX=25;
+        QCOMPARE(avatar->x(),firstAvatarX);
+        QCOMPARE(avatar->accessibleName(),names.first());
+        QVERIFY(avatar->toolTip().isEmpty());
+        QVERIFY(!overflow->isVisible());
+        const auto oldImage=avatar->grab().toImage();
+        portrait(0,"#8a604f");win.syncMusicListeners();
+        QCOMPARE(shown().first(),avatar);
+        QVERIFY(avatar->grab().toImage()!=oldImage);
+        QVERIFY(card->grab().save(out+"/music-listeners-one.png"));
+
+        win.musicListeners.insert("peer1.session",names[1]);win.syncMusicListeners();
+        auto two=shown();
+        std::sort(two.begin(),two.end(),[](auto* a,auto* b){return a->x()<b->x();});
+        QCOMPARE(two.size(),2);
+        QCOMPARE(two[0]->x(),firstAvatarX);
+        QCOMPARE(two[1]->x(),firstAvatarX+18);
+        QVERIFY(card->grab().save(out+"/music-listeners-two.png"));
+
+        const auto enterAvatar=[](QPushButton* button){
+            const QPoint local(button->width()/2,button->height()/2);
+            button->setAttribute(Qt::WA_UnderMouse);
+            QEnterEvent enter(local,button->mapTo(button->window(),local),button->mapToGlobal(local));
+            QCoreApplication::sendEvent(button,&enter);
+        };
+        const auto leaveAvatar=[](QPushButton* button){
+            button->setAttribute(Qt::WA_UnderMouse,false);
+            QEvent leave(QEvent::Leave);
+            QCoreApplication::sendEvent(button,&leave);
+        };
+        const auto beforeHover=two[0]->grab().toImage();
+        const auto maskBeforeHover=two[0]->mask();
+        enterAvatar(two[0]);
+        auto* nickname=strip->findChild<QLabel*>("musicListenerNickname");QVERIFY(nickname && nickname->isVisible());
+        QCOMPARE(nickname->text(),names[0]);
+        QCOMPARE(two[0]->grab().toImage(),beforeHover);
+        QCOMPARE(two[0]->mask(),maskBeforeHover);
+        const auto hintAt=card->mapFromGlobal(nickname->pos());
+        QPixmap hoverShot(card->width(),qMax(card->height(),hintAt.y()+nickname->height())+3);
+        hoverShot.fill(QColor("#080808"));
+        QPainter hoverPainter(&hoverShot);
+        hoverPainter.drawPixmap(0,0,card->grab());
+        hoverPainter.setClipRegion(nickname->mask().translated(hintAt));
+        hoverPainter.drawPixmap(hintAt,nickname->grab());
+        hoverPainter.end();
+        QVERIFY(hoverShot.save(out+"/music-listener-nickname.png"));
+        leaveAvatar(two[0]);QVERIFY(!nickname->isVisible());
+        enterAvatar(two[1]);QVERIFY(nickname->isVisible());
+        QCOMPARE(nickname->text(),names[1]);
+        enterAvatar(two[0]);leaveAvatar(two[1]);
+        QVERIFY(nickname->isVisible());QCOMPARE(nickname->text(),names[0]);
+        leaveAvatar(two[0]);QVERIFY(!nickname->isVisible());
+        QApplication::setActiveWindow(&win);
+        two[0]->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(two[0]->hasFocus());
+        QTest::keyClick(two[0],Qt::Key_Tab);
+        QVERIFY(two[1]->hasFocus());
+        QVERIFY(nickname->isVisible());QCOMPARE(nickname->text(),names[1]);
+        QTest::keyClick(two[1],Qt::Key_Escape);QVERIFY(!nickname->isVisible());
+        QTest::keyClick(two[1],Qt::Key_Backtab,Qt::ShiftModifier);
+        QVERIFY(two[0]->hasFocus());
+        QVERIFY(nickname->isVisible());QCOMPARE(nickname->text(),names[0]);
+        win.setFocus(Qt::OtherFocusReason);QVERIFY(!nickname->isVisible());
+
+        allListeners.insert("peer0.second-device",names.first());
+        win.musicListeners=allListeners;win.syncMusicListeners();
+        QCOMPARE(win.musicListenersStrip.data(),strip);
+        QCOMPARE(card->geometry(),initialGeometry);
+        auto visible=shown();
+        QVERIFY(visible.size()>1 && overflow->isVisible());
+        std::sort(visible.begin(),visible.end(),[](auto* a,auto* b){return a->x()<b->x();});
+        QCOMPARE(visible.first()->x(),firstAvatarX);
+        QCOMPARE(overflow->x(),visible.last()->geometry().right()+6);
+        QCOMPARE(overflow->text(),"+"+QString::number(names.size()-visible.size()));
+        for(auto* button:visible)QVERIFY(names.contains(button->accessibleName()));
+        QVERIFY(card->grab().save(out+"/music-listeners-overflow.png"));
+        overflow->click();
+        auto* popup=strip->findChild<QFrame*>("musicListenersPopup");QVERIFY(popup);
+        QStringList hidden;
+        for(auto* label:popup->findChildren<QLabel*>())hidden.append(label->text());
+        QCOMPARE(hidden,names.mid(visible.size()));
+        QVERIFY(popup->grab().save(out+"/music-listeners-popup.png"));
+        QTest::keyClick(overflow,Qt::Key_Escape);
+        QVERIFY(!popup->isVisible());
+        const int wideCount=visible.size();
+        card->setFixedWidth(142);
+        visible=shown();
+        QVERIFY(visible.size()<wideCount);
+        QCOMPARE(overflow->text(),"+"+QString::number(names.size()-visible.size()));
+        QFocusEvent focus(QEvent::FocusIn,Qt::TabFocusReason);QCoreApplication::sendEvent(overflow,&focus);
+        QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
+        popup=strip->findChild<QFrame*>("musicListenersPopup");QVERIFY(popup && popup->isVisible());
+        QCOMPARE(popup->findChildren<QLabel*>().size(),names.size()-visible.size());
+        QTest::keyClick(overflow,Qt::Key_Escape);
+        win.musicListeners.remove("peer0.session");win.musicListeners.remove("peer0.second-device");
+        win.syncMusicListeners();
+        const auto remaining=shown();
+        QVERIFY(std::none_of(remaining.cbegin(),remaining.cend(),[](const auto* button){return button->property("listenerId")=="peer0";}));
+        win.musicSending=false;win.refreshStage();
+        QVERIFY(!win.musicListenersStrip);
+        win.inCall=false;
+    }
+    void musicListenersSwitch(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        const auto pid=qEnvironmentVariableIntValue("NIMBO_TEST_MUSIC_PLAYER");
+        if(QUrl(url).host()!="127.0.0.1" || !pid)QSKIP("Isolated voice room and test audio process required");
+        QTemporaryDir directory;QVERIFY(directory.isValid());
+        DesktopWindow login(directory.path(),true);
+        login.setAttribute(Qt::WA_DontShowOnScreen);login.show();
+        login.address->setText(url);login.nickname->setText("Listener QA");
+        login.password->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        login.loginButton->click();QTRY_VERIFY(!login.rooms.isEmpty());
+        QString room;
+        for(const auto& item:login.rooms){
+            if(item.toObject()["kind"]=="voice"){room=item.toObject()["id"].toString();break;}
+        }
+        QVERIFY(!room.isEmpty());
+        QJsonObject ticket;
+        QString issue;
+        bool ready=false;
+        const auto request=[&](const QString& path,const QJsonObject& body){
+            ready=false;
+            login.api.request("POST",path,body,[&](QJsonObject data,QString error){ticket=data;issue=error;ready=true;});
+        };
+        MediaSession first,second,listener;
+        struct Peer { MediaSession* session; QString identity,url,token; };
+        Peer peers[]={{&first,{}, {}, {}},{&second,{}, {}, {}},{&listener,{}, {}, {}}};
+        for(auto& peer:peers){
+            request("/api/join?annotations=1",{{"room",room},{"name","Listener QA"}});
+            QTRY_VERIFY_WITH_TIMEOUT(ready,4000);QVERIFY2(issue.isEmpty(),qPrintable(issue));
+            MediaOptions options;
+            options.synthetic=true;options.annotationData=true;options.url=ticket["url"].toString();options.token=ticket["token"].toString();
+            peer.identity=ticket["identity"].toString();
+            QSignalSpy state(peer.session,&VoiceEvents::connectedChanged);
+            peer.session->start(options);QTRY_VERIFY_WITH_TIMEOUT(!state.isEmpty() && state.last().first().toBool(),12000);
+            request("/api/voice-music",{{"room",room},{"identity",peer.identity},{"name","Listener QA"}});
+            QTRY_VERIFY_WITH_TIMEOUT(ready,4000);QVERIFY2(issue.isEmpty(),qPrintable(issue));
+            peer.url=ticket["url"].toString();peer.token=ticket["token"].toString();
+        }
+        QJsonObject a,b;
+        connect(&first,&VoiceEvents::musicListenersChanged,this,[&](const QJsonObject& listeners){a=listeners;});
+        connect(&second,&VoiceEvents::musicListenersChanged,this,[&](const QJsonObject& listeners){b=listeners;});
+        QJsonArray options;
+        connect(&listener,&VoiceEvents::musicStreamsChanged,this,[&](const QJsonArray& offers){options=offers;});
+        first.setMusicProcess(peers[0].url,peers[0].token,pid,{},false,100);
+        QTRY_VERIFY_WITH_TIMEOUT(first.activeMusicResources()>=4,8000);
+        second.setMusicProcess(peers[1].url,peers[1].token,0,{},true,100);
+        QTRY_VERIFY_WITH_TIMEOUT(second.activeMusicResources()>=1,8000);
+        second.setMusicStream(peers[0].identity);
+        listener.setMusicProcess(peers[2].url,peers[2].token,0,{},true,100);
+        QTRY_COMPARE_WITH_TIMEOUT(options.size(),1,10000);
+        listener.setMusicStream(peers[0].identity);
+        QTRY_COMPARE_WITH_TIMEOUT(a.size(),2,12000);
+        QVERIFY(a.contains(peers[1].identity) && a.contains(peers[2].identity));
+        second.setMusicProcess({}, {},pid,{},true,100);
+        QTRY_VERIFY_WITH_TIMEOUT(second.activeMusicResources()>=5,8000);
+        QTRY_COMPARE_WITH_TIMEOUT(options.size(),2,8000);
+        listener.setMusicStream(peers[1].identity);
+        QTRY_COMPARE_WITH_TIMEOUT(a.size(),1,12000);
+        QTRY_COMPARE_WITH_TIMEOUT(b.size(),1,12000);
+        QVERIFY(a.contains(peers[1].identity) && b.contains(peers[2].identity));
+        listener.stop();
+        QTRY_VERIFY_WITH_TIMEOUT(b.isEmpty(),10000);
+        second.setMusicProcess({}, {},0,{},false,100);
+        QTRY_VERIFY_WITH_TIMEOUT(a.isEmpty(),10000);
+        first.stop();second.stop();
+    }
+    void remoteCameraViewer() {
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(url.isEmpty())QSKIP("Isolated LiveKit and Nimbo server required");
+        QTemporaryDir receiverDir,senderDir;
+        QVERIFY(receiverDir.isValid() && senderDir.isValid());
+        DesktopWindow receiver(receiverDir.path(),true),sender(senderDir.path(),true);
+        receiver.resize(1264,784);receiver.show();
+        sender.setAttribute(Qt::WA_DontShowOnScreen);sender.show();
+        const auto signIn=[&](DesktopWindow& client,const QString& name,const QString& code){
+            client.address->setText(url);client.nickname->setText(name);
+            client.password->setText(code);client.loginButton->click();
+        };
+        signIn(receiver,"Camera receiver",qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        QTRY_VERIFY_WITH_TIMEOUT(!receiver.rooms.isEmpty(),10000);
+        QString invite,error;
+        receiver.api.request("POST","/api/invitations",{{"seconds",3600},{"singleUse",false}},
+            [&](QJsonObject result,QString issue){invite=result.value("code").toString();error=issue;});
+        QTRY_VERIFY_WITH_TIMEOUT(!invite.isEmpty() || !error.isEmpty(),5000);
+        QVERIFY2(error.isEmpty(),qPrintable(error));
+        signIn(sender,"Camera sender",invite);
+        QTRY_VERIFY_WITH_TIMEOUT(!sender.rooms.isEmpty(),10000);
+        const auto select=[&](DesktopWindow& client,const QString& kind){
+            for(int i=0;i<client.channels->count();++i)
+                if(client.channels->item(i)->data(Qt::UserRole).toJsonObject().value("kind")==kind){
+                    client.channels->setCurrentRow(i);
+                    return;
+                }
+            QFAIL("Missing test channel");
+        };
+        receiver.openView("room");sender.openView("room");
+        select(receiver,"voice");select(sender,"voice");receiver.join();sender.join();
+        QTRY_VERIFY_WITH_TIMEOUT(receiver.inCall && sender.inCall,20000);
+        QCOMPARE(receiver.activeVoice,sender.activeVoice);
+        QTRY_COMPARE_WITH_TIMEOUT(receiver.liveRoster.size(),1,7000);
+        QCOMPARE(receiver.view,QString("room"));
+        QCOMPARE(receiver.selected,receiver.activeVoice);
+        receiver.activateWindow();
+        QTRY_VERIFY(receiver.isActiveWindow());
+        const auto track=sender.callIdentity+"/camera",ownTrack=receiver.callIdentity+"/camera";
+        const auto cameraButton=[&]()->QPushButton*{
+            const auto card=receiver.frameHosts.value(track);
+            return card?card->findChild<QPushButton*>("cameraCardExpand"):nullptr;
+        };
+        sender.media->changeVideo(false,1,{},{},{});
+        QTRY_VERIFY_WITH_TIMEOUT(receiver.trackFrames.contains(track),10000);
+        QTRY_VERIFY(cameraButton());
+        QVERIFY(!receiver.frameHosts.value(ownTrack)->findChild<QPushButton*>("cameraCardExpand"));
+        QCOMPARE(cameraButton()->geometry(),QRect(cameraButton()->parentWidget()->width()-42,10,32,32));
+        QCOMPARE(cameraButton()->accessibleName(),QString("Развернуть камеру: Camera sender"));
+        QTest::mouseClick(cameraButton(),Qt::LeftButton);
+        QTRY_VERIFY(receiver.viewer && receiver.viewer->isVisible());
+        auto* viewer=receiver.viewer;
+        auto* surface=static_cast<StreamSurface*>(viewer->findChild<QWidget*>("streamSurface"));
+        QVERIFY(surface);
+        QCOMPARE(viewer->track,track);
+        QVERIFY(viewer->width()>cameraButton()->parentWidget()->width());
+        QCOMPARE(viewer->accessibleName(),QString("Просмотр камеры"));
+        QCOMPARE(viewer->findChildren<QPushButton*>().count(),3);
+        for(auto* button:viewer->findChildren<QPushButton*>())
+            QCOMPARE(button->isVisible(),button->accessibleName()=="Закрыть просмотр камеры");
+        const auto initialFrame=surface->frame.cacheKey();
+        QTRY_VERIFY(!surface->frame.isNull() && surface->frame.cacheKey()!=initialFrame);
+        const auto output=qEnvironmentVariable("NIMBO_QA_CAMERA_VIEWER_OUTPUT");
+        if(!output.isEmpty())QVERIFY(viewer->grab().save(output+"/camera-viewer-ru.png"));
+        QTest::keyClick(viewer,Qt::Key_Escape);
+        QTRY_VERIFY(!viewer->isVisible() && surface->frame.isNull() && cameraButton()->hasFocus());
+        QVERIFY(receiver.inCall && sender.inCall && receiver.trackFrames.contains(track));
+        if(!output.isEmpty())QVERIFY(receiver.grab().save(output+"/camera-card-ru.png"));
+
+        receiver.resize(850,receiver.height());
+        receiver.profile["language"]="en";receiver.applyProfileLanguage();receiver.refreshStage();
+        QTRY_VERIFY(cameraButton());
+        QCOMPARE(cameraButton()->accessibleName(),QString("Expand camera: Camera sender"));
+        QTest::keyClick(cameraButton(),Qt::Key_Space);
+        QTRY_VERIFY(viewer->isVisible());
+        QCOMPARE(viewer->accessibleName(),QString("Camera viewer"));
+        QPushButton* close=nullptr;
+        for(auto* button:viewer->findChildren<QPushButton*>())
+            if(button->accessibleName()=="Close camera viewer")close=button;
+        QVERIFY(close && close->isVisible());
+        if(!output.isEmpty())QVERIFY(viewer->grab().save(output+"/camera-viewer-en.png"));
+        QTest::mouseClick(close,Qt::LeftButton);
+        QTRY_VERIFY(!viewer->isVisible() && cameraButton()->hasFocus());
+
+        QTest::mouseClick(cameraButton(),Qt::LeftButton);
+        QTRY_VERIFY(viewer->isVisible());
+        sender.media->changeVideo(false,0,{},{},{});
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer->isVisible() && surface->frame.isNull()
+                                 && !cameraButton() && !receiver.trackFrames.contains(track),10000);
+        QVERIFY(receiver.inCall && sender.inCall);
+        sender.media->changeVideo(false,1,{},{},{});
+        QTRY_VERIFY_WITH_TIMEOUT(cameraButton(),10000);
+        QVERIFY(!viewer->isVisible());
+        QTest::mouseClick(cameraButton(),Qt::LeftButton);
+        QTRY_VERIFY(viewer->isVisible());
+        select(receiver,"text");
+        QTRY_VERIFY(!viewer->isVisible() && surface->frame.isNull());
+        QVERIFY(receiver.inCall && sender.inCall);
+        select(receiver,"voice");
+        QTRY_VERIFY(cameraButton());
+        QTest::mouseClick(cameraButton(),Qt::LeftButton);
+        QTRY_VERIFY(viewer->isVisible());
+        sender.leaveCall();
+        QTRY_VERIFY_WITH_TIMEOUT(!viewer->isVisible() && surface->frame.isNull() && !cameraButton(),10000);
+        QVERIFY(receiver.inCall);
+        receiver.leaveCall();
+        QTRY_VERIFY(!receiver.inCall && !sender.inCall);
+        UiText::setLanguage("ru");
+    }
+
     void realWorkspace() {
         auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
         if(url.isEmpty())QSKIP("Run test-native-desktop.py for an isolated server");

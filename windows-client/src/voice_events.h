@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QImage>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QCapturableWindow>
 
 struct MediaOptions {
@@ -37,6 +38,9 @@ signals:
     void participantFrame(QString member, bool screen, const QImage& frame);
     void effectFailed();
     void screenAudioChanged(bool enabled, const QString& error);
+    void musicChanged(bool sending,bool listening,const QString& error);
+    void musicStreamsChanged(const QJsonArray& streams);
+    void musicListenersChanged(const QJsonObject& listeners);
     void microphoneMuted(bool muted);
     void audioDeviceSelected(bool input,const QByteArray& id,const QString& error);
     void localSpeakingChanged(bool speaking);

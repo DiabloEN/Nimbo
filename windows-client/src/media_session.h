@@ -23,6 +23,13 @@ public:
     void setProcessing(bool noise,bool echo,bool agc,QString engine);
     void setVideoHeight(int height);
     void setScreenAudio(bool enabled);
+    void setMusic(const QString& url,const QString& token,const QCapturableWindow& window,bool listen,int volume);
+    void setMusicProcess(const QString& url,const QString& token,quint32 pid,const QString& executable,bool listen,int volume);
+    void setMusicVolume(int volume);
+    void setMusicStream(const QString& identity);
+    int activeMusicResources() const;
+    double receivedMusicRms() const;
+    double mixedMusicRms() const;
     void sendInk(QString host,QJsonObject command);
 signals:
     void voiceControlHint();
@@ -38,6 +45,7 @@ private:
     int activeEncoderQueues() const;
     int activeScreenAudioResources() const;
     quint64 audibleTestBlocks() const;
+    void setTestOutputFailures(int attempts);
     std::atomic<quint64> audibleBlocks_{0};
     void postFrame(const QString& member,bool screen,const QImage& frame);
     std::mutex previewMutex_;

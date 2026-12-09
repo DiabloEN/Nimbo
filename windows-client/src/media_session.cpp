@@ -47,6 +47,7 @@
 
 namespace {
 constexpr int rate = 48000, samples = 480;
+constexpr auto musicListenerTopic="nimbo.music-listener.v1";
 std::mutex sdkMutex;
 int sdkUsers = 0;
 QAudioDevice chooseDevice(const QList<QAudioDevice>& devices, const QByteArray& id, const QAudioDevice& fallback) {
@@ -88,12 +89,63 @@ struct RemoteReader {
 
 // SDK/network and device operations live on this worker, never on the UI thread.
 class MediaWorker final : public QObject, public livekit::RoomDelegate {
+    class MusicDelegate final : public livekit::RoomDelegate {
+    public:
+        explicit MusicDelegate(MediaWorker* worker) : worker_(worker) {}
+        void onTrackPublished(livekit::Room& room,const livekit::TrackPublishedEvent& event) override {
+            if(!event.participant)return;
+            worker_->queueMusic(room,[w=worker_,id=event.participant->identity(),name=event.participant->name(),publication=event.publication]{
+                // LiveKit 1.12.3 moves the publication into the participant before dispatch.
+                if(publication)w->rememberMusic(id,name,publication);
+                else w->syncMusicPublications(id);
+            });
+        }
+        void onTrackSubscribed(livekit::Room& room,const livekit::TrackSubscribedEvent& event) override {
+            if(!event.participant || !event.publication || !event.track)return;
+            worker_->queueMusic(room,[w=worker_,key=StreamKey{event.participant->identity(),event.publication->sid()},
+                                      publication=event.publication,track=event.track]{
+                if(w->musicListening_ && w->musicSelection_==key && isMusic(publication))w->readMusic(key,track);
+            });
+        }
+        void onTrackUnsubscribed(livekit::Room& room,const livekit::TrackUnsubscribedEvent& event) override {
+            if(!event.participant || !event.publication)return;
+            worker_->queueMusic(room,[w=worker_,key=StreamKey{event.participant->identity(),event.publication->sid()}]{
+                w->removeMusicReader(key);
+            });
+        }
+        void onTrackUnpublished(livekit::Room& room,const livekit::TrackUnpublishedEvent& event) override {
+            if(!event.participant || !event.publication)return;
+            worker_->queueMusic(room,[w=worker_,key=StreamKey{event.participant->identity(),event.publication->sid()}]{
+                w->forgetMusic(key);
+            });
+        }
+        void onParticipantDisconnected(livekit::Room& room,const livekit::ParticipantDisconnectedEvent& event) override {
+            if(!event.participant)return;
+            worker_->queueMusic(room,[w=worker_,id=event.participant->identity()]{
+                std::vector<StreamKey> removed;
+                for(const auto& item:w->musicStreams_)if(item.first.first==id)removed.push_back(item.first);
+                for(const auto& key:removed)w->forgetMusic(key);
+                if(w->musicListeners_.remove(QString::fromStdString(id)))w->emitMusicListeners();
+            });
+        }
+        void onDisconnected(livekit::Room& room,const livekit::DisconnectedEvent&) override {
+            worker_->queueMusic(room,[w=worker_]{w->closeMusic(UiText::MusicConnectionFailed());});
+        }
+    private:
+        MediaWorker* worker_;
+    };
 public:
     explicit MediaWorker(MediaSession* owner) : owner_(owner) {}
     int activeEncoderQueues() const{return int(bool(cameraVideo_.encoder))+int(bool(shareVideo_.encoder));}
     int activeScreenAudioResources() const{
         return int(bool(loopback_))+int(bool(screenAudioTrack_))+int(bool(screenAudioSource_));
     }
+    int activeMusicResources() const {
+        return int(bool(musicRoom_))+int(bool(musicCapture_))+int(bool(musicSource_))
+            +int(bool(musicTrack_))+int(bool(musicProcess_))+int(musicReaders_.size());
+    }
+    double receivedMusicRms() const { return receivedMusicRms_; }
+    double mixedMusicRms() const { return mixedMusicRms_; }
     void start(const MediaOptions& options, bool mayRetry = true) {
         stop(false); options_ = options; gains_=options.participantVolumes; muted_ = false; tx_ = rx_ = videoRx_ = 0; rms_ = 0; ticks_ = 0;
         ++generation_;
@@ -133,8 +185,6 @@ public:
                     audioTrack_->mute();muted_=true;
                     warnings.append(UiText::MicrophoneUnavailableChooseAMicrophoneInSound());
                 }
-                try{openAudioDevice(false,options.outputId,false);}
-                catch(const std::exception&){warnings.append(UiText::AudioOutputUnavailableChooseSpeakersInSound());}
                 devices_=new QMediaDevices(this);
                 outputRetry_=new QTimer(devices_);
                 outputRetry_->setSingleShot(true);
@@ -143,7 +193,7 @@ public:
                     outputDelay_=250;
                     outputRetry_->start(0);
                 });
-                if(!output_)outputRetry_->start(0);
+                refreshOutput();
             }
             if(options.videoMode)startVideo(options.videoMode>=3,options.videoMode);
             tick_->start();
@@ -170,6 +220,7 @@ public:
     }
     void moveRoom(const QString& url,const QString& token,bool annotations){
         if(!room_ || !tick_)return;
+        closeMusic();
         try{
             // Keep captures, DSP, encoders and their sources. Only the RTC publications belong to a room.
             ++generation_;
@@ -206,11 +257,12 @@ public:
     }
     void stop(bool notify = true) {
         ++generation_;
+        closeMusic();
         resetSpeaking();
         if (tick_) { tick_->stop(); delete tick_; tick_ = nullptr; }
         releaseVideo(false,false);releaseVideo(true,false);
         if (input_) { disconnect(input_,nullptr,this,nullptr);disconnect(inputIo_,nullptr,this,nullptr);input_->stop(); delete input_; input_ = nullptr; }
-        delete devices_;devices_=nullptr;outputRetry_=nullptr;outputDelay_=250;
+        delete devices_;devices_=nullptr;outputRetry_=nullptr;resetOutputWarning();outputDelay_=250;
         closeOutput();
         inputIo_ = outputIo_ = nullptr; pending_.clear();processor_.reset();denoiser_.reset();effect_.reset();
         if (room_) { room_->setDelegate(nullptr); readers_.clear(); room_->disconnect(); room_.reset(); }
@@ -241,6 +293,87 @@ public:
     }
     void muteStream(QString peer,bool mute){std::lock_guard guard(mutex_);if(mute)mutedStreams_.insert(peer);else mutedStreams_.remove(peer);}
     void volume(QString id,int percent){std::lock_guard guard(mutex_);gains_[id]=qBound(0,percent,200);}
+    void setMusicVolume(int volume){musicGain_=qBound(0,volume,100)/100.f;}
+    void selectMusic(const QString& identity){
+        if(!musicListening_)return;
+        const auto id=identity.toStdString();
+        const auto offer=[&]{return std::find_if(musicStreams_.begin(),musicStreams_.end(),[&](const auto& entry){return entry.first.first==id;});};
+        auto next=offer();
+        if(next==musicStreams_.end() && !id.empty()){
+            syncMusicPublications(id);
+            next=offer();
+        }
+        const auto key=next==musicStreams_.end()?StreamKey{}:next->first;
+        if(key==musicSelection_)return;
+        clearMusicReaders();
+        const auto previous=musicStreams_.find(musicSelection_);
+        musicSelection_=key;
+        if(previous!=musicStreams_.end())subscribeMusic(previous->second.publication,false);
+        if(next!=musicStreams_.end())subscribeMusic(next->second.publication,true);
+        emitMusicStreams();
+    }
+    void setMusic(const QString& url,const QString& token,const QCapturableWindow& window,bool listen,int volume){
+        const auto* selected=QCapturableWindowPrivate::handle(window);
+        const auto hwnd=selected?reinterpret_cast<HWND>(selected->id):nullptr;
+        DWORD pid=0;
+        if(hwnd)GetWindowThreadProcessId(hwnd,&pid);
+        setMusicProcess(url,token,pid,{},listen,volume);
+    }
+    void setMusicProcess(const QString& url,const QString& token,DWORD pid,const QString& executable,bool listen,int volume){
+        setMusicVolume(volume);
+        if(!room_ || (!pid && !listen)){closeMusic();return;}
+        if(!musicRoom_){
+            try{
+                const QUrl endpoint(url);
+                if((endpoint.scheme()!="ws" && endpoint.scheme()!="wss") || endpoint.host().isEmpty()
+                   || !endpoint.userInfo().isEmpty() || token.isEmpty() || token.size()>16384)
+                    throw std::runtime_error("Invalid music endpoint");
+                ++musicGeneration_;
+                musicRoom_=std::make_unique<livekit::Room>();
+                musicRoom_->setDelegate(&musicDelegate_);
+                livekit::RoomOptions config;
+                config.auto_subscribe=false;
+                config.join_retries=0;
+                config.connect_timeout=std::chrono::milliseconds(5000);
+                if(!musicRoom_->connect(url.toStdString(),token.toStdString(),config))
+                    throw std::runtime_error("Music transport connection failed");
+            }catch(const std::exception&){closeMusic(UiText::MusicConnectionFailed());return;}
+        }
+        if(musicListening_!=listen){
+            if(!listen)selectMusic({});
+            musicListening_=listen;
+            if(listen)syncMusicPublications();
+            emitMusicStreams();
+        }
+        QString error;
+        if(pid!=musicPid_ || (pid && !musicCapture_)){
+            stopMusicCapture();
+            if(pid){
+                try {
+                    if(pid==GetCurrentProcessId() || pid==options_.applicationPid)
+                        throw std::runtime_error("Invalid audio window");
+                    musicProcess_=OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+                    if(!musicProcess_ || WaitForSingleObject(musicProcess_,0)!=WAIT_TIMEOUT)
+                        throw std::runtime_error("Audio process no longer available");
+                    if(!executable.isEmpty()){
+                        wchar_t actual[32768];DWORD length=std::size(actual);
+                        if(!QueryFullProcessImageNameW(musicProcess_,0,actual,&length)
+                           || executable.compare(QString::fromWCharArray(actual,int(length)),Qt::CaseInsensitive)!=0)
+                            throw std::runtime_error("Audio process changed");
+                    }
+                    musicCapture_=std::make_unique<ScreenAudioCapture>(pid,PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE);
+                    musicSource_=std::make_shared<livekit::AudioSource>(rate,2,0);
+                    const auto peer=musicRoom_->localParticipant().lock();
+                    if(!peer)throw std::runtime_error("Music participant unavailable");
+                    musicTrack_=peer->publishAudioTrack("nimbo-music",musicSource_,livekit::TrackSource::SOURCE_SCREENSHARE_AUDIO);
+                    if(!musicTrack_)throw std::runtime_error("Music publication failed");
+                    musicPid_=pid;
+                }catch(const std::exception&){stopMusicCapture();error=UiText::MusicCaptureFailed();}
+            }
+        }
+        if(!musicCapture_ && !musicListening_){closeMusic(error);return;}
+        emit owner_->musicChanged(bool(musicCapture_),musicListening_,error);
+    }
     void blur(bool on,int radius){options_.blur=on;options_.blurRadius=qBound(1,radius,60);if(!on)effect_.reset();}
     void processing(bool noise,bool echo,bool agc,QString engine){
         if(noise&&engine!="browser"){if(!denoiser_||options_.noiseEngine!=engine)denoiser_=std::make_unique<VoiceDenoiser>(engine=="gtcrn");}else denoiser_.reset();options_.noiseEngine=engine;
@@ -283,6 +416,9 @@ public:
         try{
             if(!options_.synthetic || !id.isEmpty())openAudioDevice(input,id,options_.synthetic);
             applied=id;
+            if(!input && outputRetry_){
+                outputRetry_->stop();outputDelay_=250;resetOutputWarning();
+            }
             emit owner_->audioDeviceSelected(input,id,{});
         }catch(const std::exception&){
             const auto reason=input?QString::fromUtf8(UiText::CouldNotSwitchMicrophonesCheckTheActive()):
@@ -290,6 +426,7 @@ public:
             emit owner_->audioDeviceSelected(input,applied,reason);
         }
     }
+    void setTestOutputFailures(int attempts){testOutputFailures_=attempts;}
     void setVideoHeight(int height){height_=height==360||height==720?height:1080;}
     void sendInk(const QString& host,QJsonObject command){
         if(!room_)return;
@@ -340,7 +477,19 @@ private:
         const auto& last=shareVideo_.mode==4?shareVideo_.lastWindowFrame:cleanScreen_;
         if(!last.isNull())sendVideo(last,true);
     }
-    void onUserPacketReceived(livekit::Room&,const livekit::UserDataPacketEvent& event) override{
+    void onUserPacketReceived(livekit::Room& room,const livekit::UserDataPacketEvent& event) override{
+        if(event.topic==musicListenerTopic){
+            if(!event.participant || event.kind!=livekit::DataPacketKind::Reliable || event.data.empty() || event.data.size()>256)return;
+            if(pendingMusicListeners_.fetch_add(1)>=32){--pendingMusicListeners_;return;}
+            const auto identity=QString::fromStdString(event.participant->identity());
+            const auto name=QString::fromStdString(event.participant->name()).left(96);
+            const QByteArray bytes(reinterpret_cast<const char*>(event.data.data()),qsizetype(event.data.size()));
+            QMetaObject::invokeMethod(this,[this,gen=generation_.load(),origin=&room,identity,name,bytes]{
+                --pendingMusicListeners_;
+                if(gen==generation_ && room_.get()==origin)receiveMusicListener(identity,name,QJsonDocument::fromJson(bytes).object());
+            },Qt::QueuedConnection);
+            return;
+        }
         if(event.topic=="nimbo.voice-move"){
             if(!event.participant && event.kind==livekit::DataPacketKind::Reliable && !event.data.empty() && event.data.size()<=128){
                 const QByteArray bytes(reinterpret_cast<const char*>(event.data.data()),qsizetype(event.data.size()));
@@ -405,39 +554,44 @@ private:
     void openAudioDevice(bool input,const QByteArray& id,bool synthetic){
         const auto device=input?chooseDevice(QMediaDevices::audioInputs(),id,QMediaDevices::defaultAudioInput()):
                                 chooseDevice(QMediaDevices::audioOutputs(),id,QMediaDevices::defaultAudioOutput());
+        if(!input && !synthetic){openOutput(device);return;}
         const auto format=chooseFormat(device,input);
         if(synthetic)return;
         // Keep the active stream until the new endpoint is open.
-        if(input){
-            auto next=std::make_unique<QAudioSource>(device,format,this);
-            next->setBufferSize(format.bytesForDuration(100000));
-            auto* io=next->start();
-            if(!io || next->error()!=QtAudio::NoError)throw std::runtime_error("Cannot open microphone");
-            if(input_){disconnect(input_,nullptr,this,nullptr);disconnect(inputIo_,nullptr,this,nullptr);input_->stop();delete input_;}
-            input_=next.release();inputIo_=io;inFormat_=format;pending_.clear();resetSpeaking();
-            connect(io,&QIODevice::readyRead,this,[this]{captureAudio();});
-            connect(input_,&QAudioSource::stateChanged,input_,[this,source=input_](QtAudio::State state){
-                if(source!=input_ || state!=QtAudio::StoppedState || source->error()==QtAudio::NoError)return;
-                inputIo_=nullptr;
-                input_->deleteLater();input_=nullptr;pending_.clear();
-                mute(true);
-                emit owner_->microphoneMuted(true);
-                emit owner_->audioWarning(UiText::MicrophoneDisconnectedConnectADeviceAndUnmute());
-            },Qt::QueuedConnection);
-        }else{
-            auto next=std::make_unique<QAudioSink>(device,format,this);
-            next->setBufferSize(format.bytesForDuration(60000));
-            measureSilentOutput_=qEnvironmentVariableIsSet("NIMBO_QA_SILENT_OUTPUT");
-            next->setVolume(measureSilentOutput_?0.f:1.f);
-            auto* io=next->start();
-            if(!io || next->error()!=QtAudio::NoError)throw std::runtime_error("Cannot open audio output");
-            closeOutput();
-            output_=next.release();outputIo_=io;outFormat_=format;outputId_=device.id();
-            outputProgress_.start();
-            connect(output_,&QAudioSink::stateChanged,this,[this](QtAudio::State state){
-                if((state==QtAudio::StoppedState || state==QtAudio::SuspendedState) && outputRetry_)outputRetry_->start(0);
-            });
+        auto next=std::make_unique<QAudioSource>(device,format,this);
+        next->setBufferSize(format.bytesForDuration(100000));
+        auto* io=next->start();
+        if(!io || next->error()!=QtAudio::NoError)throw std::runtime_error("Cannot open microphone");
+        if(input_){disconnect(input_,nullptr,this,nullptr);disconnect(inputIo_,nullptr,this,nullptr);input_->stop();delete input_;}
+        input_=next.release();inputIo_=io;inFormat_=format;pending_.clear();resetSpeaking();
+        connect(io,&QIODevice::readyRead,this,[this]{captureAudio();});
+        connect(input_,&QAudioSource::stateChanged,input_,[this,source=input_](QtAudio::State state){
+            if(source!=input_ || state!=QtAudio::StoppedState || source->error()==QtAudio::NoError)return;
+            inputIo_=nullptr;
+            input_->deleteLater();input_=nullptr;pending_.clear();
+            mute(true);
+            emit owner_->microphoneMuted(true);
+            emit owner_->audioWarning(UiText::MicrophoneDisconnectedConnectADeviceAndUnmute());
+        },Qt::QueuedConnection);
+    }
+    void openOutput(const QAudioDevice& device){
+        const auto format=chooseFormat(device,false);
+        if(testOutputFailures_!=0){
+            if(testOutputFailures_>0)--testOutputFailures_;
+            throw std::runtime_error("Test audio output open failure");
         }
+        auto next=std::make_unique<QAudioSink>(device,format,this);
+        next->setBufferSize(format.bytesForDuration(60000));
+        measureSilentOutput_=qEnvironmentVariableIsSet("NIMBO_QA_SILENT_OUTPUT");
+        next->setVolume(measureSilentOutput_?0.f:1.f);
+        auto* io=next->start();
+        if(!io || next->error()!=QtAudio::NoError)throw std::runtime_error("Cannot open audio output");
+        closeOutput();
+        output_=next.release();outputIo_=io;outFormat_=format;outputId_=device.id();
+        outputProgress_.start();
+        connect(output_,&QAudioSink::stateChanged,this,[this](QtAudio::State state){
+            if((state==QtAudio::StoppedState || state==QtAudio::SuspendedState) && outputRetry_)outputRetry_->start(0);
+        });
     }
     void closeOutput(){
         outputIo_=nullptr;
@@ -448,6 +602,17 @@ private:
         delete output_;
         output_=nullptr;
     }
+    bool outputReady() const{
+        return outputIo_ && output_ && (output_->state()==QtAudio::ActiveState || output_->state()==QtAudio::IdleState);
+    }
+    void resetOutputWarning(){
+        outputUnavailable_.invalidate();outputWarningShown_=false;
+    }
+    bool tryOutput(const QAudioDevice& device){
+        if(device.isNull())return false;
+        try{openOutput(device);return outputReady();}
+        catch(const std::exception&){return false;}
+    }
     void refreshOutput(bool stalled=false){
         const auto outputs=QMediaDevices::audioOutputs();
         const auto fallback=QMediaDevices::defaultAudioOutput();
@@ -455,21 +620,25 @@ private:
         for(const auto& device:outputs){
             if(device.id()==options_.outputId){target=device;break;}
         }
-        if(target.isNull()){closeOutput();return;}
-        if(!stalled && output_ && outputId_==target.id() && outputIo_ &&
-           (output_->state()==QtAudio::ActiveState || output_->state()==QtAudio::IdleState))return;
-        try{
-            openAudioDevice(false,target.id(),false);
+        if((!stalled && outputReady() && outputId_==target.id()) || tryOutput(target)){
             outputDelay_=250;
-            // A fallback is temporary. Keep the selected headset so it is restored on replug.
-        }catch(const std::exception&){
-            if(output_ && (stalled || output_->state()==QtAudio::StoppedState))closeOutput();
-            if(!fallback.isNull() && fallback.id()!=target.id() && (!output_ || !outputIo_ || outputId_!=fallback.id())){
-                try{openAudioDevice(false,fallback.id(),false);}catch(const std::exception&){}
-            }
-            outputRetry_->start(outputDelay_);
-            outputDelay_=qMin(outputDelay_*2,4000);
+            resetOutputWarning();outputRetry_->stop();return;
         }
+        if(stalled || !outputReady() || target.isNull())closeOutput();
+        // Keep the preferred headset selected so it is restored on replug.
+        if(fallback.id()!=target.id() && (!outputReady() || outputId_!=fallback.id()))tryOutput(fallback);
+        if(outputReady())resetOutputWarning();
+        else if(!outputUnavailable_.isValid())outputUnavailable_.start();
+        else if(!outputWarningShown_ && outputUnavailable_.elapsed()>=1500){
+            outputWarningShown_=true;
+            const char* reason="playback endpoint failed to open";
+            if(target.isNull())reason="no selected or default playback endpoint";
+            else if(!fallback.isNull() && fallback.id()!=target.id())reason="selected and default playback endpoints failed to open";
+            qWarning("WIN_AUDIO_OUTPUT_UNAVAILABLE: %s",reason);
+            emit owner_->audioWarning(UiText::AudioOutputUnavailableChooseSpeakersInSound());
+        }
+        outputRetry_->start(outputDelay_);
+        outputDelay_=qMin(outputDelay_*2,4000);
     }
     void deviceFailed() {
         const auto gen = generation_.load();
@@ -532,8 +701,18 @@ private:
                     auto& buffer=track.buffer;
                     const int count = std::min(samples, int(buffer.size() / 2));
                     const int percent=gains_.value(track.member,100);
-                    const float gain=track.screen?percent/100.f:AudioPcm::voiceGain(percent);
-                    for (int i = 0; i < count; ++i) { qint16 v; std::memcpy(&v, buffer.constData() + 2 * i, 2); const float value=v/32768.f; mixed[i] += track.screen?gain*value:track.level.apply(value,gain); }
+                    const float gain=track.music?musicGain_:track.screen?percent/100.f:AudioPcm::voiceGain(percent);
+                    double musicSquares=0;
+                    const bool measureMusic=track.music && measureSilentOutput_;
+                    for (int i = 0; i < count; ++i) {
+                        qint16 sample;
+                        std::memcpy(&sample,buffer.constData()+2*i,2);
+                        const float value=sample/32768.f;
+                        const float output=(track.screen||track.music)?gain*value:track.level.apply(value,gain);
+                        mixed[i]+=output;
+                        if(measureMusic)musicSquares+=double(output)*output;
+                    }
+                    if(measureMusic && count)mixedMusicRms_=std::sqrt(musicSquares/count);
                     buffer.remove(0, count * 2);
                 }
             }
@@ -701,6 +880,19 @@ private:
         }catch(const std::exception&){releaseVideo(share,true);emit owner_->videoModeChanged(share,0,UiText::CouldNotSendVideo());}
     }
     void tick() {
+        if(musicCapture_){
+            try{
+                if(WaitForSingleObject(musicProcess_,0)!=WAIT_TIMEOUT)
+                    throw std::runtime_error("Audio source process exited");
+                musicCapture_->submitBlocks([this](std::vector<int16_t> pcm){
+                    musicSource_->captureFrame(livekit::AudioFrame(std::move(pcm),rate,2,samples),100);
+                });
+            }catch(const std::exception&){
+                stopMusicCapture();
+                if(musicListening_)emit owner_->musicChanged(false,true,UiText::MusicCaptureFailed());
+                else closeMusic(UiText::MusicCaptureFailed());
+            }
+        }
         if(loopback_){
             try{
                 loopback_->submitBlocks([this](std::vector<int16_t> pcm){
@@ -722,6 +914,7 @@ private:
             QImage image(640, 360, QImage::Format_RGBA8888); image.fill(QColor::fromHsv(int(tx_ % 360), 180, 180)); if(cameraVideo_.mode==1)sendVideo(image,false);if(shareVideo_.mode==1)sendVideo(image,true);
         }
         if (++ticks_ % 50 == 0) {
+            if((musicTrack_ || !musicReaders_.empty()) && options_.annotationData)refreshMusicListeners();
             emit owner_->statistics(tx_, rx_, videoRx_, rms_);
             if (cameraVideo_.mode||shareVideo_.mode) {
                 try {
@@ -808,6 +1001,172 @@ private:
         setPublicationState(event.participant,event.publication,false);
     }
     using StreamKey = std::pair<std::string,std::string>; // participant identity, publication SID
+    void reportMusicListener(const StreamKey& key,bool listening){
+        if(!room_ || !options_.annotationData)return;
+        const auto data=QJsonDocument(QJsonObject{{"sid",QString::fromStdString(key.second)},{"listening",listening}}).toJson(QJsonDocument::Compact);
+        try{
+            if(const auto self=room_->localParticipant().lock())
+                self->publishData({data.begin(),data.end()},true,{key.first},musicListenerTopic);
+        }catch(const std::exception&){/* The next confirmed-state update retries after reconnection. */}
+    }
+    void emitMusicListeners(){
+        QJsonObject listeners;
+        for(auto it=musicListeners_.cbegin();it!=musicListeners_.cend();++it)listeners.insert(it.key(),it->name);
+        emit owner_->musicListenersChanged(listeners);
+    }
+    void receiveMusicListener(const QString& identity,const QString& name,const QJsonObject& data){
+        const bool current=musicTrack_ && musicRoom_ && options_.annotationData && data["listening"].isBool() &&
+           data["sid"].toString()==QString::fromStdString(musicTrack_->sid());
+        if(!current)return;
+        if(!data["listening"].toBool()){
+            if(musicListeners_.remove(identity))emitMusicListeners();
+            return;
+        }
+        const auto peer=musicListeners_.constFind(identity);
+        if(peer==musicListeners_.cend() && musicListeners_.size()>=128)return;
+        if(peer==musicListeners_.cend()){
+            const auto musicPeers=musicRoom_->remoteParticipants();
+            const auto id=identity.toStdString();
+            const bool known=std::any_of(musicPeers.cbegin(),musicPeers.cend(),[&](const auto& handle){
+                const auto participant=handle.lock();
+                return participant && participant->identity()==id;
+            });
+            if(!known)return;
+        }
+        const auto label=name.isEmpty()?QString(UiText::MusicListener()):name;
+        const bool changed=peer==musicListeners_.cend() || peer->name!=label;
+        auto& listener=musicListeners_[identity];listener.name=label;listener.seen.start();
+        if(changed)emitMusicListeners();
+    }
+    void refreshMusicListeners(){
+        if(!musicReaders_.empty() && (!musicListenerReport_.isValid() || musicListenerReport_.elapsed()>=3000)){
+            for(const auto& [key,reader]:musicReaders_)reportMusicListener(key,true);
+            musicListenerReport_.start();
+        }
+        const auto before=musicListeners_.size();
+        for(auto it=musicListeners_.begin();it!=musicListeners_.end();){
+            if(it->seen.elapsed()>10000)it=musicListeners_.erase(it);
+            else ++it;
+        }
+        if(before!=musicListeners_.size())emitMusicListeners();
+    }
+    template<class Callback>
+    void queueMusic(livekit::Room& room,Callback cb) {
+        QMetaObject::invokeMethod(this,[this,gen=musicGeneration_.load(),origin=&room,cb=std::move(cb)]{
+            if(gen==musicGeneration_ && musicRoom_.get()==origin)cb();
+        },Qt::QueuedConnection);
+    }
+    static bool isMusic(const std::shared_ptr<livekit::RemoteTrackPublication>& publication) {
+        return publication && publication->kind()==livekit::TrackKind::KIND_AUDIO
+            && publication->source()==livekit::TrackSource::SOURCE_SCREENSHARE_AUDIO
+            && publication->name()=="nimbo-music";
+    }
+    void emitMusicStreams() {
+        QJsonArray streams;
+        if(musicListening_){
+            QSet<QString> seen;
+            for(const auto& [key,stream]:musicStreams_){
+                const auto id=QString::fromStdString(key.first);
+                if(seen.contains(id))continue;
+                seen.insert(id);
+                streams.append(QJsonObject{{"identity",id},{"name",stream.name}});
+            }
+        }
+        emit owner_->musicStreamsChanged(streams);
+    }
+    void rememberMusic(const std::string& id,const std::string& name,const std::shared_ptr<livekit::RemoteTrackPublication>& publication){
+        if(!isMusic(publication))return;
+        if(musicStreams_.insert_or_assign({id,publication->sid()},MusicPublication{QString::fromStdString(name),publication}).second)emitMusicStreams();
+    }
+    void syncMusicPublications(const std::string& identity={}){
+        if(!musicRoom_)return;
+        for(const auto& remote:musicRoom_->remoteParticipants()){
+            if(const auto peer=remote.lock();peer && (identity.empty() || peer->identity()==identity)){
+                for(const auto& item:peer->trackPublications())rememberMusic(peer->identity(),peer->name(),item.second);
+            }
+        }
+    }
+    void forgetMusic(const StreamKey& key){
+        if(musicSelection_==key){musicSelection_={};clearMusicReaders();}
+        if(musicStreams_.erase(key))emitMusicStreams();
+    }
+    void subscribeMusic(const std::shared_ptr<livekit::RemoteTrackPublication>& publication,bool listen) {
+        if(!isMusic(publication))return;
+        try{publication->setSubscribed(listen);}
+        catch(const std::exception&){qWarning("WIN_MUSIC_SUBSCRIPTION: Could not change music subscription");}
+    }
+    void stopMusicCapture() {
+        musicCapture_.reset();
+        if(musicTrack_ && musicRoom_){
+            try{if(auto peer=musicRoom_->localParticipant().lock())peer->unpublishTrack(musicTrack_->sid());}
+            catch(const std::exception&){qWarning("WIN_MUSIC_UNPUBLISH: Could not remove music publication");}
+        }
+        musicTrack_.reset();musicSource_.reset();
+        if(!musicListeners_.isEmpty()){musicListeners_.clear();emitMusicListeners();}
+        if(musicProcess_){CloseHandle(musicProcess_);musicProcess_=nullptr;}
+        musicPid_=0;
+    }
+    void clearMusicReaders() {
+        for(const auto& [key,reader]:musicReaders_)reportMusicListener(key,false);
+        musicReaders_.clear();
+        musicListenerReport_.invalidate();
+        receivedMusicRms_=0;
+        mixedMusicRms_=0;
+        std::lock_guard guard(mutex_);
+        std::erase_if(incoming_,[](const auto& entry){return entry.second.music;});
+    }
+    void removeMusicReader(const StreamKey& key) {
+        if(!musicReaders_.erase(key))return;
+        reportMusicListener(key,false);
+        std::lock_guard guard(mutex_);
+        incoming_.erase(key);
+    }
+    void closeMusic(const QString& error={}) {
+        if(!musicRoom_ && error.isEmpty())return;
+        ++musicGeneration_;
+        musicListening_=false;
+        musicSelection_={};
+        musicStreams_.clear();
+        clearMusicReaders();
+        stopMusicCapture();
+        if(musicRoom_){musicRoom_->setDelegate(nullptr);musicRoom_->disconnect();musicRoom_.reset();}
+        emit owner_->musicChanged(false,false,error);
+        emitMusicStreams();
+    }
+    void readMusic(const StreamKey& key,const std::shared_ptr<livekit::Track>& track) {
+        if(musicReaders_.size()>=16 || musicReaders_.contains(key))return;
+        livekit::AudioStream::Options opts;
+        opts.capacity=4;
+        const auto stream=livekit::AudioStream::fromTrack(track,opts);
+        if(!stream)return;
+        auto reader=std::make_unique<RemoteReader>();
+        reader->close=[stream]{stream->close();};
+        reader->worker=std::thread([this,stream,key]{
+            try {
+                livekit::AudioFrameEvent event;
+                while(stream->read(event)){
+                    const auto& frame=event.frame;
+                    const int channels=frame.numChannels();
+                    if(frame.sampleRate()!=rate || channels<1 || channels>8 || frame.data().size()%channels!=0)continue;
+                    QByteArray block;
+                    double squares=0;
+                    for(size_t i=0;i<frame.data().size();i+=channels){
+                        const auto value=AudioPcm::monoSample(frame.data().data()+i,channels);
+                        squares+=double(value)*value;
+                        block.append(reinterpret_cast<const char*>(&value),sizeof(value));
+                    }
+                    receivedMusicRms_=block.isEmpty()?0.:std::sqrt(squares/(block.size()/2))/32768.;
+                    std::lock_guard guard(mutex_);
+                    auto& input=incoming_[key];
+                    input.music=true;
+                    input.buffer.append(block);
+                    if(input.buffer.size()>9600)input.buffer.remove(0,input.buffer.size()-9600);
+                }
+            }catch(const std::exception&){qWarning("WIN_MUSIC_READER: Music reader stopped");}
+        });
+        musicReaders_.emplace(key,std::move(reader));
+        reportMusicListener(key,true);musicListenerReport_.start();
+    }
     std::map<StreamKey,std::unique_ptr<RemoteReader>> readers_; // media worker thread only
     template<class Stream,class Event,class Callback>
     void readTrack(const StreamKey& key,const std::shared_ptr<livekit::Track>& track,
@@ -890,6 +1249,7 @@ private:
             if(gen!=generation_ || room_.get()!=origin)return;
             std::erase_if(readers_,[&](const auto& item){return item.first.first==identity;});
             const auto peer=QString::fromStdString(identity);
+            if(musicListeners_.remove(peer))emitMusicListeners();
             std::lock_guard guard(mutex_);
             std::erase_if(incoming_,[&](const auto& item){return item.first.first==identity;});
             peers_.remove(peer);lastSpeech_.remove(peer);sdkSpeakers_.remove(peer);rosterDirty_=true;
@@ -938,20 +1298,42 @@ private:
     std::shared_ptr<livekit::LocalAudioTrack> screenAudioTrack_;
     OutgoingVideo cameraVideo_,shareVideo_;int height_=1080;
     std::future<std::vector<livekit::RtcStats>> encoderStats_;
-    QElapsedTimer outputProgress_;
+    QElapsedTimer outputProgress_,outputUnavailable_;
     QAudioSource* input_ = nullptr; QAudioSink* output_ = nullptr;
     QPointer<QIODevice> inputIo_,outputIo_;
     QMediaDevices* devices_=nullptr;
     QTimer* outputRetry_=nullptr;
     QByteArray outputId_;
     int outputDelay_=250;
+    int testOutputFailures_=0;
+    bool outputWarningShown_=false;
     QSet<QString> sdkSpeakers_;
     QHash<QString,QElapsedTimer> lastSpeech_;
     QTimer* tick_ = nullptr; QAudioFormat inFormat_, outFormat_; QByteArray pending_;
-    struct IncomingTrack { QByteArray buffer; QString member; bool screen=false; AudioPcm::VoiceLevel level; };
+    struct IncomingTrack { QByteArray buffer; QString member; bool screen=false,music=false; AudioPcm::VoiceLevel level; };
     std::mutex mutex_; std::map<std::pair<std::string,std::string>, IncomingTrack> incoming_;QSet<QString> mutedStreams_;QHash<QString,int> gains_;QMap<QString,QJsonObject> peers_;bool rosterDirty_=true;QMap<QPair<QString,bool>,QImage> frames_;
     std::atomic<quint64> generation_{0}, tx_{0}, rx_{0}, videoRx_{0}; std::atomic<double> rms_{0};
     bool muted_ = false; int ticks_ = 0;
+    MusicDelegate musicDelegate_{this};
+    std::atomic<quint64> musicGeneration_{0};
+    std::unique_ptr<livekit::Room> musicRoom_;
+    std::unique_ptr<ScreenAudioCapture> musicCapture_;
+    std::shared_ptr<livekit::AudioSource> musicSource_;
+    std::shared_ptr<livekit::LocalAudioTrack> musicTrack_;
+    std::map<StreamKey,std::unique_ptr<RemoteReader>> musicReaders_;
+    struct MusicListener {QString name;QElapsedTimer seen;};
+    QHash<QString,MusicListener> musicListeners_;
+    QElapsedTimer musicListenerReport_;
+    std::atomic_int pendingMusicListeners_{0};
+    struct MusicPublication { QString name; std::shared_ptr<livekit::RemoteTrackPublication> publication; };
+    std::map<StreamKey,MusicPublication> musicStreams_;
+    StreamKey musicSelection_;
+    HANDLE musicProcess_=nullptr;
+    DWORD musicPid_=0;
+    bool musicListening_=false;
+    float musicGain_=1.f;
+    std::atomic<double> receivedMusicRms_{0.};
+    std::atomic<double> mixedMusicRms_{0.};
 };
 
 // Post at most one UI delivery, even while the main thread is busy resizing or opening a menu.
@@ -986,6 +1368,9 @@ MediaSession::MediaSession(QObject* parent) : VoiceEvents(parent), worker_(new M
 }
 QObject* MediaSession::workerContext() const { return worker_; }
 quint64 MediaSession::audibleTestBlocks() const {return audibleBlocks_.load();}
+void MediaSession::setTestOutputFailures(int attempts){
+    QMetaObject::invokeMethod(worker_,[this,attempts]{worker_->setTestOutputFailures(attempts);},Qt::QueuedConnection);
+}
 int MediaSession::activeEncoderQueues() const {
     int count=0;
     QMetaObject::invokeMethod(worker_,[this,&count]{count=worker_->activeEncoderQueues();},Qt::BlockingQueuedConnection);
@@ -1015,6 +1400,25 @@ void MediaSession::moveRoom(QString url,QString token,bool annotations){
 }
 void MediaSession::setMuted(bool muted) { QMetaObject::invokeMethod(worker_, [this, muted] { worker_->mute(muted); }, Qt::QueuedConnection); }
 void MediaSession::setScreenAudio(bool enabled){QMetaObject::invokeMethod(worker_,[this,enabled]{worker_->setScreenAudio(enabled);},Qt::QueuedConnection);}
+void MediaSession::setMusic(const QString& url,const QString& token,const QCapturableWindow& window,bool listen,int volume){
+    QMetaObject::invokeMethod(worker_,[this,url,token,window,listen,volume]{worker_->setMusic(url,token,window,listen,volume);},Qt::QueuedConnection);
+}
+void MediaSession::setMusicProcess(const QString& url,const QString& token,quint32 pid,const QString& executable,bool listen,int volume){
+    QMetaObject::invokeMethod(worker_,[this,url,token,pid,executable,listen,volume]{worker_->setMusicProcess(url,token,pid,executable,listen,volume);},Qt::QueuedConnection);
+}
+void MediaSession::setMusicVolume(int volume){
+    QMetaObject::invokeMethod(worker_,[this,volume]{worker_->setMusicVolume(volume);},Qt::QueuedConnection);
+}
+void MediaSession::setMusicStream(const QString& identity){
+    QMetaObject::invokeMethod(worker_,[this,identity]{worker_->selectMusic(identity);},Qt::QueuedConnection);
+}
+int MediaSession::activeMusicResources() const {
+    int count=0;
+    QMetaObject::invokeMethod(worker_,[this,&count]{count=worker_->activeMusicResources();},Qt::BlockingQueuedConnection);
+    return count;
+}
+double MediaSession::receivedMusicRms() const { return worker_->receivedMusicRms(); }
+double MediaSession::mixedMusicRms() const { return worker_->mixedMusicRms(); }
 void MediaSession::sendInk(QString host,QJsonObject command){
     QMetaObject::invokeMethod(worker_,[this,host,command]{worker_->sendInk(host,command);},Qt::QueuedConnection);
 }

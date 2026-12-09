@@ -3,6 +3,7 @@
 #include "game_overlay.h"
 #include "interface_text.h"
 #include "media_session.h"
+#include "share_picker.h"
 #include <QMainWindow>
 #include <QJsonArray>
 #include <QTimer>
@@ -18,8 +19,8 @@ class DesktopUpdates;
 class MemberServerLink;
 class PresenterInk;
 class QSoundEffect;
-class StreamViewer; class MessageInput; class VoiceCard; class QLabel; class QPushButton; class QLineEdit; class QListWidget; class QComboBox;
-class QStackedWidget; class QVBoxLayout;
+class StreamViewer; class MessageInput; class VoiceCard; class MusicListenersStrip; class QLabel; class QPushButton; class QLineEdit; class QListWidget; class QComboBox;
+class QStackedWidget; class QVBoxLayout; class QSlider;
 class QHBoxLayout; class QGridLayout; class QCompleter; class QStringListModel; class QPropertyAnimation; class QVariantAnimation;
 class DesktopWindow final : public QMainWindow {
 public:
@@ -162,6 +163,19 @@ private:
     bool allowed(const QString& permission) const;
     void updateAvatars();
     void refreshDock();
+    void chooseMusicSource();
+    bool changeMusic(MusicApplication source,QString listener);
+    void resetMusic();
+    void syncMusicListeners();
+    QPushButton* musicSourceButton=nullptr;
+    QString musicTarget;
+    QJsonObject musicListeners;
+    QPointer<MusicListenersStrip> musicListenersStrip;
+    bool musicReceivedOffer=false;
+    MusicApplication musicApplication;
+    bool musicSupported=false,musicSending=false,musicListening=false,musicPending=false;
+    int musicVolume=100;
+    quint64 musicRevision=0;
     void updateNetworkIndicator();
     QLabel *networkDot, *latencyBadge, *networkWarning;
     QElapsedTimer workspaceReceived;

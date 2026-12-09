@@ -10,11 +10,15 @@
 #include "profile.h"
 #include "ui.h"
 #include "voice_card.h"
+#include "music_listeners.h"
 #include "voice_channel_list.h"
 #include "stream_viewer.h"
 #include "presenter_ink.h"
 #include "server_picker.h"
+#include "share_picker.h"
 #include <QSystemTrayIcon>
+#include <QComboBox>
+#include <QSlider>
 
 using namespace Ui;
 namespace {
@@ -304,6 +308,11 @@ void DesktopWindow::buildWorkspace() {
     });
     muteButton=action("mic",UiText::MuteMicrophone(),40);cameraButton=action("camera",UiText::Camera(),40);screenButton=action("screen",UiText::ScreenSharing(),40);joinButton=action("exit",UiText::Disconnect(),40);
     for(auto* b:{muteButton,cameraButton,screenButton})controls->addWidget(b);
+    musicSourceButton=action("music",UiText::MusicChooseSource(),40);
+    musicSourceButton->setObjectName("musicSource");
+    controls->addWidget(musicSourceButton);
+    musicSourceButton->hide();
+    connect(musicSourceButton,&QPushButton::clicked,this,&DesktopWindow::chooseMusicSource);
     screenSoundButton=action("sound-off",UiText::ShareSystemAudio(),32);controls->addWidget(screenSoundButton);screenSoundButton->hide();
     connect(screenSoundButton,&QPushButton::clicked,this,[this]{toggleStreamSound(callIdentity+"/screen");});
     sendQuality=Ui::select(UiText::CameraAndScreenSharingQuality());sendQuality->setStyleSheet("QComboBox{background:#242424;color:#ededed;border:0;border-radius:12px;padding:0 10px;font-size:12px} QComboBox::drop-down{width:0;border:0}");sendQuality->addItem(UiText::Auto(),1080);for(int h:{360,720,1080})sendQuality->addItem(QString::number(h)+"p",h);controls->addWidget(sendQuality);sendQuality->hide();
@@ -658,6 +667,7 @@ void DesktopWindow::updateAvatars(){
     }
     avatarVersions.removeIf([&](QHash<QString,QString>::iterator it){return !present.contains(it.key());});
     avatars.removeIf([&](QHash<QString,QPixmap>::iterator it){return !present.contains(it.key());});
+    syncMusicListeners();
     if(gameOverlay && callOrigin==api.server.toString())gameOverlay->syncPortraits(&avatars,callStateApi);
 }
 void DesktopWindow::setMemberPanel(bool expanded,bool animate){
@@ -780,9 +790,71 @@ void DesktopWindow::addMediaAction(VoiceCard* card,const QString& id,const QStri
             });
     });
 }
+void DesktopWindow::chooseMusicSource(){
+    if(!inCall || leavingVoice || !musicSupported || musicPending || callOrigin!=api.server.toString())return;
+    const auto identity=callIdentity;
+    const auto room=activeVoice;
+    chooseMusicApplication(this,musicApplication,[this,identity,room](MusicApplication source){
+        return identity==callIdentity && room==activeVoice && changeMusic(std::move(source),musicTarget);
+    });
+}
+bool DesktopWindow::changeMusic(MusicApplication source,QString listener){
+    if(!media || !inCall || leavingVoice || !musicSupported || musicPending || callOrigin!=api.server.toString())return false;
+    const bool reuse=musicSending || musicListening;
+    if(!reuse && !source.pid && listener.isEmpty())return false;
+    musicPending=true;
+    musicApplication=source;
+    if(listener!=musicTarget)musicReceivedOffer=false;
+    musicTarget=std::move(listener);
+    const bool listen=!musicTarget.isEmpty();
+    refreshDock();refreshStage();
+    if(reuse){
+        media->setMusicProcess({}, {}, source.pid,source.executable,listen,musicVolume);
+        return true;
+    }
+    const auto revision=++musicRevision;
+    note(UiText::MusicConnecting());
+    callStateApi.request("POST","/api/voice-music",{{"room",activeVoice},{"name",self["name"].toString()},{"identity",callIdentity}},
+        [this,revision,source,listen](QJsonObject data,QString error){
+            if(revision!=musicRevision || !inCall || leavingVoice || !media)return;
+            const auto url=data["url"].toString();
+            const auto token=data["token"].toString();
+            const QUrl endpoint(url);
+            if(!error.isEmpty() || token.isEmpty() ||
+               (endpoint.scheme()!="wss" && !(endpoint.scheme()=="ws" && callStateApi.server.scheme()=="http"))){
+                musicPending=false;musicTarget.clear();musicApplication={};refreshDock();refreshStage();note(UiText::MusicJoinError());return;
+            }
+            media->setMusicProcess(url,token,source.pid,source.executable,listen,musicVolume);
+        });
+    return true;
+}
+void DesktopWindow::syncMusicListeners(){
+    if(!musicListenersStrip)return;
+    const auto members=workspace["members"].toArray();
+    QList<MusicListenersStrip::Listener> listeners;
+    QSet<QString> seen;
+    for(auto it=musicListeners.constBegin();it!=musicListeners.constEnd();++it){
+        const auto id=it.key().section('.',0,0);
+        if(id.isEmpty() || seen.contains(id))continue;
+        seen.insert(id);
+        const auto name=byId(members,id)["name"].toString(it.value().toString());
+        listeners.append({id,name,avatars.value(id)});
+    }
+    std::sort(listeners.begin(),listeners.end(),[](const auto& a,const auto& b){
+        const auto order=QString::localeAwareCompare(a.name,b.name);
+        return order?order<0:a.id<b.id;
+    });
+    musicListenersStrip->setListeners(std::move(listeners));
+}
+void DesktopWindow::resetMusic(){
+    ++musicRevision;
+    if(media && (musicPending || musicSending || musicListening))media->setMusicProcess({}, {},0,{},false,100);
+    musicPending=musicSending=musicListening=musicReceivedOffer=false;
+    musicTarget.clear();musicApplication={};musicListeners={};
+}
 void DesktopWindow::refreshStage(){
     if(kind!="voice"||view!="room"){
-        if(cardLayout->count()){clear(cardLayout);frameHosts.clear();stageSignature.clear();}
+        if(cardLayout->count()){musicListenersStrip.clear();clear(cardLayout);frameHosts.clear();stageSignature.clear();}
         return;
     }
     const bool local=inCall&&!leavingVoice&&callOrigin==api.server.toString()&&selected==activeVoice;
@@ -794,8 +866,21 @@ void DesktopWindow::refreshStage(){
     const bool showProgress=connecting && joinProgress.isValid() && joinProgress.elapsed()>=500;
     emptyRoom->setText(showProgress?UiText::ConnectingToTheConversation():UiText::JoinTheConversation());
     auto* viewport=static_cast<QScrollArea*>(stage)->viewport();const auto margins=emptyRoom->parentWidget()->layout()->contentsMargins();int avail=qMax(1,viewport->width()-margins.left()-margins.right());bool narrow=width()<=700;auto signature=QString::number(avail)+":"+QString::fromUtf8(QJsonDocument(people).toJson(QJsonDocument::Compact))+selected+QString::number(local)+QString::number(connecting)+QString::number(muted);
+    QSet<QString> musicSenders;
+    if(local && musicSupported){
+        const auto reported=workspace["presence"].toObject().value(activeVoice).toObject()["people"].toArray();
+        for(const auto& item:reported){
+            const auto person=item.toObject();
+            if(person["music"].toBool()){
+                const auto sender=person["identity"].toString();
+                if(sender!=callIdentity){musicSenders.insert(sender);signature+="|music:"+sender;}
+            }
+        }
+        signature+="|musicTarget:"+musicTarget+QString::number(musicListening)+QString::number(musicPending)+QString::number(musicReceivedOffer);
+        if(musicSending)signature+="|musicSending";
+    }
     if(signature==stageSignature)return;stageSignature=signature;
-    clear(cardLayout);frameHosts.clear();QHBoxLayout* row=nullptr;int used=0;int gap=narrow?14:20;cardLayout->setSpacing(gap);
+    musicListenersStrip.clear();clear(cardLayout);frameHosts.clear();QHBoxLayout* row=nullptr;int used=0;int gap=narrow?14:20;cardLayout->setSpacing(gap);
     auto place=[&](QWidget* group,int w){if(!row||narrow||used+w+gap>avail){row=new QHBoxLayout;row->setContentsMargins(0,0,0,0);row->setSpacing(gap);row->setAlignment(Qt::AlignLeft|Qt::AlignTop);cardLayout->addLayout(row);used=0;}row->addWidget(group,0,Qt::AlignTop);used+=w+(used?gap:0);};
     for(auto v:people){
         const auto person=v.toObject();
@@ -809,6 +894,15 @@ void DesktopWindow::refreshStage(){
         auto* tile=new VoiceCard(cardW,name,id==selfId,speak,person["micKnown"].toBool()&&!person["mic"].toBool(),avatars.value(id),cam,false,share,narrow);
         tile->setProperty("connectionIdentity",identity);
         if(cam)tile->setFrame(trackFrames.value(camera));frameHosts[camera]=tile;
+        if(cam && !mine){
+            auto* expand=action("expand",UiText::ExpandCamera()+name,32);
+            expand->setObjectName("cameraCardExpand");
+            expand->setStyleSheet("QPushButton{background:#242424;border:0;border-radius:9px;padding:0}"
+                                  "QPushButton:hover,QPushButton:focus{background:#393939}"
+                                  "QPushButton:pressed{background:#454545}");
+            tile->addExpand(expand);
+            connect(expand,&QPushButton::clicked,tile,[this,camera,name]{viewTrack(camera,name);});
+        }
         if(local){auto* act=action(mine?"exit":"headphones",mine?QString(UiText::LeaveVoiceChannel()):UiText::Volume2()+name,32);
             if(mine){act->setIcon(tintedIcon("exit",QColor("#efaaaa")));act->setStyleSheet("QPushButton{background:#302124;border:0;border-radius:9px;padding:0} QPushButton:hover{background:#452a2e}");}
             else act->setIconSize({15,15});
@@ -820,10 +914,47 @@ void DesktopWindow::refreshStage(){
             && (self["role"]=="owner" || !member["permissions"].toArray().contains("manage_roles"));
         if(canModerate && person["mic"].toBool())addMediaAction(tile,id,"mute_mic",UiText::MuteMicrophone2()+name,"mic-off");
         if(canModerate && cam)addMediaAction(tile,id,"mute_camera",UiText::TurnOffCamera2()+name,"camera-off");
+        if(mine && musicSending){
+            auto* strip=new MusicListenersStrip(tile);
+            musicListenersStrip=strip;
+            tile->addMusicControls(strip);
+            syncMusicListeners();
+        }else if(musicSenders.contains(identity)||(local && musicListening && identity==musicTarget)){
+            auto* music=new QWidget;
+            music->setObjectName("participantMusic");
+            auto* layout=new QHBoxLayout(music);layout->setContentsMargins(0,0,0,0);layout->setSpacing(8);
+            const bool listening=identity==musicTarget;
+            auto* listen=new QPushButton(listening?UiText::MusicStopListening():UiText::MusicListen());
+            listen->setAccessibleName(listen->text());listen->setToolTip(listen->text());
+            listen->setIcon(icon("music"));listen->setFixedHeight(32);
+            listen->setStyleSheet("QPushButton{border:0;border-radius:9px;padding:0 10px;background:#282828;color:#eee}"
+                                  "QPushButton:hover,QPushButton:focus{background:#393939} QPushButton:disabled{color:#999}");
+            listen->setEnabled(!musicPending);
+            layout->addWidget(listen,0,listening?Qt::Alignment{}:Qt::AlignLeft);
+            connect(listen,&QPushButton::clicked,this,[this,identity]{changeMusic(musicApplication,musicTarget==identity?QString():identity);});
+            if(listening && musicListening && musicReceivedOffer){
+                listen->setText({});listen->setFixedWidth(32);
+                auto* gain=new QSlider(Qt::Horizontal);
+                gain->setRange(0,100);gain->setValue(musicVolume);
+                gain->setAccessibleName(UiText::MusicVolume());gain->setToolTip(QString::number(musicVolume)+"%");
+                gain->setStyleSheet("QSlider{background:transparent;border:0;padding:0} QSlider::groove:horizontal{height:4px;background:#444;border-radius:2px}"
+                    "QSlider::sub-page:horizontal{background:#66aaf0;border-radius:2px}"
+                    "QSlider::handle:horizontal{width:12px;margin:-4px 0;background:#66aaf0;border:0;border-radius:6px}"
+                    "QSlider::handle:horizontal:hover,QSlider::handle:horizontal:focus{background:#a5d1ff}");
+                layout->addWidget(gain,1);
+                auto* level=text(QString::number(musicVolume)+"%","font-size:11px;color:#ccc");
+                level->setMinimumWidth(32);level->setAlignment(Qt::AlignRight|Qt::AlignVCenter);layout->addWidget(level);
+                connect(gain,&QSlider::valueChanged,music,[this,level,gain](int value){
+                    musicVolume=value;level->setText(QString::number(value)+"%");gain->setToolTip(level->text());
+                    if(media)media->setMusicVolume(value);
+                });
+            }
+            tile->addMusicControls(music);
+        }
         if(share){auto* group=new QWidget;group->setFixedWidth(groupW);group->setObjectName("shareGroup");group->setStyleSheet("QWidget#shareGroup{background:#15191b;border-radius:22px}");auto* duo=new QHBoxLayout(group);duo->setContentsMargins(6,6,6,6);duo->setSpacing(8);duo->addWidget(tile,0,Qt::AlignTop);
             auto* shareCard=new VoiceCard(cardW,name,false,false,false,{},true,true,true);
             shareCard->setFrame(trackFrames[screen]);frameHosts[screen]=shareCard;
-            auto* expand=action("expand",UiText::ExpandScreen()+name,32);shareCard->addOverlay(expand,true);
+            auto* expand=action("expand",UiText::ExpandScreen()+name,32);shareCard->addExpand(expand);
             auto* sound=action("sound-off",UiText::StreamAudio(),32);
             sound->setObjectName("streamCardSound");shareCard->addOverlay(sound,true);
             sound->move(expand->x()-sound->width()-5,expand->y());
@@ -862,12 +993,10 @@ bool DesktopWindow::eventFilter(QObject* o,QEvent* event){
 void DesktopWindow::frameArrived(QString id,bool screen,const QImage& frame){
     if(!inCall)return;if(id.isEmpty())id=callIdentity;QString key=id+(screen?"/screen":"/camera");
     bool had=trackFrames.contains(key);if(frame.isNull())trackFrames.remove(key);else trackFrames[key]=frame;
-    if(screen){
-        if(viewer && viewer->track==key){
-            if(frame.isNull())viewer->clear();else viewer->setFrame(frame);
-        }
-        if(!had && !frame.isNull())syncViewer(true);
+    if(viewer && viewer->track==key){
+        if(frame.isNull())viewer->clear();else viewer->setFrame(frame);
     }
+    if(screen && !had && !frame.isNull())syncViewer(true);
     if(view!="room"||kind!="voice"||selected!=activeVoice||callOrigin!=api.server.toString())return;
     if(had!=!frame.isNull()){stageSignature.clear();refreshStage();}
     if(auto host=frameHosts.value(key);host&&!frame.isNull())host->setFrame(frame);
@@ -914,7 +1043,7 @@ void DesktopWindow::refreshStreamSound(){
         const bool on=local?sharingSound:!mutedStreams.contains(it.key().chopped(7));
         apply(button,local?available:inCall,on,local?ownAction:on?UiText::MuteStreamForMe():UiText::UnmuteStreamForMe());
     }
-    if(viewer && !viewer->track.isEmpty()){
+    if(viewer && !viewer->track.isEmpty() && !viewer->showingCamera()){
         const bool local=viewer->track==own;
         const bool on=local?sharingSound:!mutedStreams.contains(viewer->track.chopped(7));
         viewer->setSound(local?available:inCall,on,local?ownAction:on?UiText::MuteStreamForMe():UiText::UnmuteStreamForMe());
@@ -922,25 +1051,33 @@ void DesktopWindow::refreshStreamSound(){
 }
 void DesktopWindow::viewTrack(QString key,QString name,bool mini){
     if(!trackFrames.contains(key))return;
-    if(!viewer)viewer=new StreamViewer(this,[this]{toggleStreamSound(viewer->track);},[this]{
-        QWidget* area=messages->isVisible()?messages->viewport():content->currentWidget();
-        return QRect(area->mapTo(this,QPoint()),area->size());
-    });
+    if(!viewer){
+        viewer=new StreamViewer(this,[this]{toggleStreamSound(viewer->track);},[this]{
+            QWidget* area=messages->isVisible()?messages->viewport():content->currentWidget();
+            return QRect(area->mapTo(this,QPoint()),area->size());
+        });
+        viewer->onCameraDismiss=[this](const QString& track){
+            if(auto card=frameHosts.value(track))
+                if(auto* expand=card->findChild<QPushButton*>("cameraCardExpand"))expand->setFocus(Qt::OtherFocusReason);
+        };
+    }
+    viewer->open(key,name,trackFrames[key],mini,key==callIdentity+"/screen",!mini);
+    viewer->position(view=="room" && expandedMembers);
+    if(viewer->showingCamera())return;
     viewer->restoreInkColor(profile.value("screenInkColor").toString());
     viewer->onInkColorChanged=[this](const QString& color){
         profile["screenInkColor"]=color;
         saveLocal();
     };
-    viewer->open(key,name,trackFrames[key],mini,key==callIdentity+"/screen",!mini);
     viewer->onInk=[this](QString host,QJsonObject command){if(media)media->sendInk(host,command);};
     viewer->setInkTransport(inkTransport);
     if(key==callIdentity+"/screen")viewer->setInkSession(ownInkSession,true);
     else if(media)media->sendInk(key.chopped(7),{{"type","query"}});
-    viewer->position(view=="room" && expandedMembers);
     refreshStreamSound();
 }
 void DesktopWindow::syncViewer(bool newScreen){
     const bool watching=inCall && view=="room" && kind=="voice" && selected==activeVoice && callOrigin==api.server.toString();
+    if(!watching && viewer && viewer->showingCamera())viewer->clear();
     const bool hasViewer=viewer && !viewer->track.isEmpty();
     if(hasViewer){
         if(!trackFrames.contains(viewer->track) || (watching && !wasViewingCall && viewer->mini))viewer->clear();
@@ -1067,6 +1204,9 @@ void DesktopWindow::refreshDock(){
     };
     style(muteButton,muted?"mic-off":"mic",!muted,muted?UiText::UnmuteMicrophone():UiText::MuteMicrophone());
     style(cameraButton,cameraMode!=0?"camera":"camera-off",cameraMode!=0,cameraMode!=0?UiText::TurnOffCamera():UiText::TurnOnCamera());
+    musicSourceButton->setVisible(inCall && musicSupported && !foreign);
+    musicSourceButton->setEnabled(!musicPending);
+    style(musicSourceButton,"music",musicSending,musicSending?UiText::MusicSwitchSource():UiText::MusicChooseSource());
     style(quickEffects,"sparkles",true,UiText::CameraEffects());
     style(screenButton,"screen",screenMode!=0,screenMode!=0?UiText::StopScreenSharing2():UiText::ShareScreen());
     joinButton->setAccessibleName(UiText::LeaveVoiceChannel());joinButton->setToolTip(UiText::LeaveRoom2());joinButton->setText(compact?"":UiText::Leave2());
@@ -1140,6 +1280,7 @@ void DesktopWindow::finishServerSwitch(const QString& error,bool denied,int http
 void DesktopWindow::switchServer(const QJsonObject& entry,bool enroll,const QString& code,QString returnIdentity){
     if(sending || !outbox.isEmpty()){showSwitchNotice(UiText::YouHaveUnsentAttachmentsWaitForThem(),false);return;}
     auto target=DesktopProfile::origin(entry["url"].toString());if(target.isEmpty()||target==api.server||!switchTarget.isEmpty())return;
+    resetMusic();
     switchTarget=target.toString();switchReturnIdentity=returnIdentity;
     serverSwitch->setEnabled(false);
     if(localHome && pages->currentWidget()==localHome){localHome->setEnabled(false);note(UiText::Connecting());}

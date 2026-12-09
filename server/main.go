@@ -100,8 +100,19 @@ func reject(w http.ResponseWriter, status int, message string) {
 }
 
 func makeToken(c config, identity, name, room string, now time.Time, annotations bool) (string, error) {
+	return signRoomToken(c, identity, name, room, now, annotations, false)
+}
+
+const musicRoomPrefix = "nimbo-music:"
+
+func signRoomToken(c config, identity, name, room string, now time.Time, annotations, music bool) (string, error) {
+	grant := map[string]any{"roomJoin": true, "room": room, "canPublish": true, "canSubscribe": true, "canPublishData": annotations}
+	if music {
+		grant["room"] = musicRoomPrefix + room
+		grant["canPublishSources"] = []string{"screen_share_audio"}
+	}
 	claims := map[string]any{"iss": c.APIKey, "sub": identity, "name": name, "iat": now.Unix(), "nbf": now.Add(-30 * time.Second).Unix(), "exp": now.Add(10 * time.Minute).Unix(),
-		"video": map[string]any{"roomJoin": true, "room": room, "canPublish": true, "canSubscribe": true, "canPublishData": annotations}}
+		"video": grant}
 	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
@@ -166,6 +177,7 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 			Name       string `json:"name"`
 			Password   string `json:"password"`
 			Room       string `json:"room"`
+			Identity   string `json:"identity"`
 		}
 		decoder := json.NewDecoder(r.Body)
 		decoder.DisallowUnknownFields()
@@ -234,7 +246,8 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 			authName = authMember.Name
 		}
 		store.mu.Unlock()
-		if r.URL.Path == "/api/join" && !validSession {
+		music := r.URL.Path == "/api/voice-music"
+		if (r.URL.Path == "/api/join" || music) && !validSession {
 			reject(w, 401, "Сначала войдите по приглашению")
 			return
 		}
@@ -289,19 +302,47 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 			return
 		}
 		identity := id + "." + base64.RawURLEncoding.EncodeToString(nonce)
+		if music {
+			identity = request.Identity
+			if len(identity) > 150 || !strings.HasPrefix(identity, id+".") {
+				reject(w, 403, "WIN_MUSIC_VOICE_REQUIRED")
+				return
+			}
+			if presence != nil {
+				var live struct {
+					Participants []voicePerson `json:"participants"`
+				}
+				if err := presence.rpc(r.Context(), "ListParticipants", request.Room, &live); err != nil {
+					reject(w, 502, "WIN_MUSIC_VOICE_CHECK")
+					return
+				}
+				active := false
+				for _, person := range live.Participants {
+					if person.Identity == identity {
+						active = true
+						break
+					}
+				}
+				if !active {
+					reject(w, 403, "WIN_MUSIC_VOICE_REQUIRED")
+					return
+				}
+			}
+		}
 		request.Name = authName
-		annotations := r.URL.Query().Get("annotations") == "1"
-		token, err := makeToken(c, identity, request.Name, request.Room, time.Now(), annotations)
+		annotations := !music && r.URL.Query().Get("annotations") == "1"
+		token, err := signRoomToken(c, identity, request.Name, request.Room, time.Now(), annotations, music)
 		if err != nil {
 			reject(w, 500, "Не удалось создать сессию")
 			return
 		}
-		jsonReply(w, 200, map[string]any{"url": c.MediaURL, "token": token, "identity": identity, "expiresIn": 600, "annotations": annotations})
+		jsonReply(w, 200, map[string]any{"url": c.MediaURL, "token": token, "identity": identity, "expiresIn": 600, "annotations": annotations, "music": true})
 	}
 	mux.HandleFunc("POST /api/enroll", accessHandler)
 	mux.HandleFunc("POST /api/auth", accessHandler)
 	mux.HandleFunc("POST /api/profile-session", accessHandler)
 	mux.HandleFunc("POST /api/join", accessHandler)
+	mux.HandleFunc("POST /api/voice-music", accessHandler)
 	public, _ := fs.Sub(assets, "ui")
 	files := http.FileServer(http.FS(public))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {

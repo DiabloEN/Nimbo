@@ -220,3 +220,55 @@ func TestPreviewAccessWithoutMediaToken(t *testing.T) {
 		}
 	}
 }
+
+func TestMusicRoomIsIsolatedFromVoice(t *testing.T) {
+	c := testConfig()
+	h := newHandler(c)
+	_, session, _ := appLogin(t, h, "Ann", "")
+	const request = `{"name":"Ann","room":"lounge"}`
+	var voice struct{ Identity string }
+	initial := join(h, request, c.Origin, session)
+	mustStatus(t, initial, 200)
+	if err := json.Unmarshal(initial.Body.Bytes(), &voice); err != nil {
+		t.Fatal(err)
+	}
+	musicRequest, err := json.Marshal(map[string]string{"name": "Ann", "room": "lounge", "identity": voice.Identity})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustStatus(t, joinAt(h, "/api/voice-music", string(musicRequest), c.Origin), 401)
+	mustStatus(t, joinAt(h, "/api/voice-music", request, c.Origin, session), 403)
+	mustStatus(t, join(h, `{"name":"Ann","room":"nimbo-music:lounge"}`, c.Origin, session), 403)
+	for path, room := range map[string]string{"/api/join": "lounge", "/api/voice-music?annotations=1": "nimbo-music:lounge"} {
+		response := joinAt(h, path, string(musicRequest), c.Origin, session)
+		mustStatus(t, response, 200)
+		var result struct{ Token string }
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		parts := strings.Split(result.Token, ".")
+		if len(parts) != 3 {
+			t.Fatal("expected a signed media token")
+		}
+		payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var claims struct {
+			Video struct {
+				Room              string
+				CanPublishSources []string
+				CanPublishData    bool
+			}
+		}
+		if err := json.Unmarshal(payload, &claims); err != nil {
+			t.Fatal(err)
+		}
+		if claims.Video.Room != room || claims.Video.CanPublishData {
+			t.Fatalf("unexpected grant for %s: %+v", path, claims.Video)
+		}
+		if room != "lounge" && strings.Join(claims.Video.CanPublishSources, ",") != "screen_share_audio" {
+			t.Fatalf("incorrect music source grant: %+v", claims.Video)
+		}
+	}
+}

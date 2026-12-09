@@ -28,6 +28,7 @@ func (n *unixSeconds) UnmarshalJSON(b []byte) error {
 
 type voicePerson struct {
 	Reconnecting bool        `json:"reconnecting,omitempty"`
+	Music        bool        `json:"music,omitempty"`
 	Identity     string      `json:"identity"`
 	Name         string      `json:"name"`
 	JoinedAt     unixSeconds `json:"joinedAt"`
@@ -172,6 +173,39 @@ func (p *presenceService) poll(ctx context.Context) error {
 			}
 		}
 		next[room.Name] = voicePresence{room.SID, since, result.Participants}
+	}
+	for _, room := range list.Rooms {
+		voiceRoom, music := strings.CutPrefix(room.Name, musicRoomPrefix)
+		voice, active := next[voiceRoom]
+		if !music || !active {
+			continue
+		}
+		var musicRoom struct {
+			Participants []struct {
+				Identity string `json:"identity"`
+				Tracks   []struct {
+					Name   string          `json:"name"`
+					Source json.RawMessage `json:"source"`
+					Muted  bool            `json:"muted"`
+				} `json:"tracks"`
+			} `json:"participants"`
+		}
+		if err := p.rpc(ctx, "ListParticipants", room.Name, &musicRoom); err != nil {
+			continue
+		}
+		sending := map[string]bool{}
+		for _, person := range musicRoom.Participants {
+			for _, track := range person.Tracks {
+				source := strings.Trim(string(track.Source), `"`)
+				if track.Name == "nimbo-music" && !track.Muted && (source == "4" || source == "SCREEN_SHARE_AUDIO") {
+					sending[person.Identity] = true
+					break
+				}
+			}
+		}
+		for i := range voice.People {
+			voice.People[i].Music = sending[voice.People[i].Identity]
+		}
 	}
 	// Persist the beginning of each observed non-empty interval. The browser's
 	// clock and reloads cannot reset it. Polling resolution is three seconds.

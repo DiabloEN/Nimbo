@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "platform": "windows-x64",
-  "version": "0.3.61",
-  "size": 54229426,
-  "sha256": "7518d24917a8ac4192301d68a704466f4e688c5636d68fa2351c4877c3cda5f0"
+  "version": "0.3.67",
+  "size": 54286079,
+  "sha256": "beda7d45b372f1a5a1db247dfc1a61ca16acb1ac5b712d67b36b338d0eb524ba"
 }

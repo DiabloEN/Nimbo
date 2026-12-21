@@ -75,6 +75,6 @@ func TestChannelPostingRejectsInvalidPolicies(t *testing.T) {
 	for _, p := range []channelPostingPolicy{{Mode: "unknown"}, {Mode: "roles", RoleIDs: []string{"missing"}}, {Mode: "roles", RoleIDs: []string{"admin", "admin"}}} {
 		mustStatus(t, apiCall(h, "PATCH", "/api/channels/general", token, map[string]any{"name": "General", "posting": p}), 400)
 	}
-	mustStatus(t, apiCall(h, "PATCH", "/api/channels/lounge", token, map[string]any{"name": "Voice", "posting": channelPostingPolicy{Mode: "roles"}}), 400)
+	mustStatus(t, apiCall(h, "PATCH", "/api/channels/lounge", token, map[string]any{"name": "Voice", "posting": channelPostingPolicy{Mode: "roles"}}), 200)
 	mustStatus(t, apiCall(h, "POST", "/api/channels", token, map[string]any{"name": "News", "kind": "text", "posting": channelPostingPolicy{Mode: "roles", RoleIDs: []string{"admin"}}}), 200)
 }

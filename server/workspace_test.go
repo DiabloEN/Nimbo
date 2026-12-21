@@ -87,7 +87,7 @@ func TestWorkspacePermissionsPersistenceAndChat(t *testing.T) {
 	if retry.ID != first.ID {
 		t.Fatal("retry duplicated message")
 	}
-	mustStatus(t, apiCall(h, "POST", "/api/messages", guestSession, map[string]string{"channel": "lounge", "text": "No", "clientId": randomKey()}), 404)
+	mustStatus(t, apiCall(h, "POST", "/api/messages", guestSession, map[string]string{"channel": "lounge", "text": "Voice chat", "clientId": randomKey()}), 200)
 	mustStatus(t, apiCall(h, "PATCH", "/api/members/"+admin.ID, ownerSession, map[string]string{"role": "member"}), 200)
 	mustStatus(t, apiCall(h, "POST", "/api/channels", adminSession, map[string]string{"name": "No", "kind": "voice"}), 403) // same session, immediately revoked
 	saved, err := openWorkspace(path, ownerKey)

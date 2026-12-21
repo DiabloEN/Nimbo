@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { t } from '../i18n';
-import { computed, ref, watch, nextTick, onBeforeUnmount } from 'vue';
+import { computed, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useMiniPlayer } from '../composables/useMiniPlayer';
 import AppIcon from './AppIcon.vue';
 import ScreenAudioButton from './ScreenAudioButton.vue';
+import ScreenViewersStrip from './ScreenViewersStrip.vue';
 import type { VideoTile } from '../composables/useCall';
 import { screenSourceLabel } from '../composables/screenSource';
+import { fitGallery } from './callGallery';
 
 type Person = {
   identity: string;
@@ -36,6 +38,7 @@ const props = defineProps<{
   screenAudio?: boolean;
   screenAudioAvailable?: boolean;
   screenAudioBusy?: boolean;
+  screenViewers?: { identity: string; name: string }[];
   bindVideoHost: (id: string, host: HTMLElement | null) => void;
   refreshVideoLayout: () => void;
 }>();
@@ -52,6 +55,73 @@ const camerasFor = (id: string) =>
   props.tiles.filter((t) => t.participantId === id && t.source === 'camera').slice(0, 1);
 const screensFor = (id: string) =>
   props.tiles.filter((t) => t.participantId === id && t.source === 'screen');
+const screenEntries = computed(() =>
+  props.people.flatMap((person) => screensFor(person.identity).map((tile) => ({ person, tile }))),
+);
+
+const stage = ref<HTMLElement | null>(null);
+const personGallery = ref<HTMLElement | null>(null);
+const screenGallery = ref<HTMLElement | null>(null);
+const stageSize = ref({ width: 0, height: 0 });
+const personSize = ref({ width: 0, height: 0 });
+const screenSize = ref({ width: 0, height: 0 });
+const stacked = computed(
+  () => stageSize.value.width < 700 || stageSize.value.width < stageSize.value.height * (16 / 9),
+);
+const personLayout = computed(() =>
+  fitGallery(personSize.value.width, personSize.value.height, props.people.length),
+);
+const screenLayout = computed(() => {
+  const { width, height } = screenSize.value;
+  const count = screenEntries.value.length;
+  const fitted = fitGallery(width, height, count);
+  if (count === 1) return { ...fitted, tile: width, line: width, tileHeight: height };
+  // If many people share simultaneously, keep screen controls readable in a scrollable gallery.
+  const minimum = Math.min(200, width, (height * 16) / 9);
+  if (!count || fitted.tile >= minimum || minimum <= 0) return fitted;
+  const tile = Math.floor(minimum * 16) / 16;
+  const columns = Math.min(
+    count,
+    Math.max(1, Math.floor((width + fitted.gap) / (tile + fitted.gap))),
+  );
+  return {
+    ...fitted,
+    tile,
+    tileHeight: (tile * 9) / 16,
+    columns,
+    rows: Math.ceil(count / columns),
+    line: columns * tile + (columns - 1) * fitted.gap,
+  };
+});
+function galleryStyle(layout: ReturnType<typeof fitGallery>) {
+  return {
+    '--gallery-height': layout.tileHeight + 'px',
+    '--gallery-line': `${layout.line}px`,
+    '--gallery-tile': `${layout.tile}px`,
+    '--gallery-gap': `${layout.gap}px`,
+  };
+}
+let stageObserver: ResizeObserver | undefined;
+onMounted(() => {
+  stageObserver = new ResizeObserver((entries) => {
+    for (const { target, contentRect } of entries) {
+      const size = { width: contentRect.width, height: contentRect.height };
+      if (target === stage.value) stageSize.value = size;
+      else if (target === personGallery.value) personSize.value = size;
+      else if (target === screenGallery.value) screenSize.value = size;
+    }
+  });
+  for (const element of [stage.value, personGallery.value, screenGallery.value]) {
+    if (element) stageObserver.observe(element);
+  }
+});
+watch([personLayout, screenLayout], () => void nextTick(props.refreshVideoLayout));
+const viewers = computed(() =>
+  (props.screenViewers || []).map((viewer) => {
+    const person = props.people.find((entry) => entry.identity === viewer.identity);
+    return { ...viewer, name: person?.name || viewer.name, avatar: person?.avatar };
+  }),
+);
 function initials(name: string) {
   return name.trim().slice(0, 2).toUpperCase();
 }
@@ -120,141 +190,147 @@ watch(
   },
 );
 onBeforeUnmount(() => {
+  stageObserver?.disconnect();
   close();
   for (const id of hosts.keys()) props.bindVideoHost(id, null);
 });
 </script>
 
 <template>
-  <div class="call-grid">
+  <div
+    ref="stage"
+    class="call-grid call-stage-gallery"
+    :class="{ 'sharing-stage': screenEntries.length, 'stacked-stage': stacked }"
+  >
     <div
-      v-for="person in people"
-      :key="person.identity"
-      class="participant-group"
-      :class="{ 'has-screen': screensFor(person.identity).length > 0 }"
+      ref="personGallery"
+      class="call-person-gallery"
+      :class="{ tiny: personLayout.tile < 114, micro: personLayout.tile < 68 }"
     >
-      <article
-        class="person-card"
-        :class="{ speaking: person.speaking, 'with-camera': !!cameraFor(person.identity) }"
-        @contextmenu.prevent="emit('person-menu', person, $event)"
-      >
-        <button
-          v-if="person.local"
-          class="person-leave"
-          :aria-label="t('LeaveVoiceChannel')"
-          :title="t('LeaveRoom2')"
-          @click="emit('leave')"
+      <div class="gallery-line" :style="galleryStyle(personLayout)">
+        <article
+          v-for="person in people"
+          :key="person.identity"
+          class="person-card"
+          :class="{ speaking: person.speaking, 'with-camera': !!cameraFor(person.identity) }"
+          :aria-label="person.name"
+          @contextmenu.prevent="emit('person-menu', person, $event)"
         >
-          <AppIcon name="exit" :size="18" /></button
-        ><span v-if="person.reconnecting || person.speaking || !person.mic" class="person-state"
-          ><span
-            v-if="person.reconnecting"
-            class="reconnecting-dot"
-            :aria-label="t('WebReconnectingIndicator')"
-            :title="t('WebReconnectingIndicator')"
-          ></span
-          ><span v-else-if="person.speaking" class="wave" :aria-label="t('WebSpeaking')"
-            ><i></i><i></i><i></i><i></i></span
-          ><AppIcon v-else-if="!person.mic" name="mic-off" :size="14"
-        /></span>
-        <template v-if="cameraFor(person.identity)"
-          ><div
-            v-for="tile in camerasFor(person.identity)"
-            :key="tile.id"
-            :ref="(el) => host(tile.id, el)"
-            class="media-slot camera-slot"
-            :aria-label="t('WebCamera1', person.name)"
-          ></div
-        ></template>
-        <div v-else-if="screensFor(person.identity).length" class="camera-placeholder">
-          <div class="avatar">
+          <button
+            v-if="person.local"
+            class="person-leave"
+            :aria-label="t('LeaveVoiceChannel')"
+            :title="t('LeaveRoom2')"
+            @click="emit('leave')"
+          >
+            <AppIcon name="exit" :size="18" /></button
+          ><span v-if="person.reconnecting || person.speaking || !person.mic" class="person-state"
+            ><span
+              v-if="person.reconnecting"
+              class="reconnecting-dot"
+              :aria-label="t('WebReconnectingIndicator')"
+              :title="t('WebReconnectingIndicator')"
+            ></span
+            ><span v-else-if="person.speaking" class="wave" :aria-label="t('WebSpeaking')"
+              ><i></i><i></i><i></i><i></i></span
+            ><AppIcon v-else-if="!person.mic" name="mic-off" :size="14"
+          /></span>
+          <template v-if="cameraFor(person.identity)"
+            ><div
+              v-for="tile in camerasFor(person.identity)"
+              :key="tile.id"
+              :ref="(el) => host(tile.id, el)"
+              class="media-slot camera-slot"
+              :aria-label="t('WebCamera1', person.name)"
+            ></div
+          ></template>
+          <div v-else class="avatar">
             <img v-if="person.avatar" :src="person.avatar" alt="" /><template v-else>{{
               initials(person.name)
             }}</template>
           </div>
-        </div>
-        <div v-else class="avatar">
-          <img v-if="person.avatar" :src="person.avatar" alt="" /><template v-else>{{
-            initials(person.name)
-          }}</template>
-        </div>
-        <button
-          v-if="!person.local"
-          class="participant-volume"
-          :aria-label="t('WebVolume1', person.name)"
-          @click="emit('person-menu', person, $event)"
-        >
-          <AppIcon name="headphones" :size="16" />
-        </button>
-        <div v-if="person.canModerateMedia" class="media-admin-actions">
           <button
-            v-if="person.mic"
-            type="button"
-            :disabled="moderationBusy"
-            :aria-label="t('WebMuteMicrophone1', person.name)"
-            :title="t('WebMuteParticipantSMicrophone')"
-            @click="emit('moderate-media', person, 'mute_mic')"
+            v-if="!person.local"
+            class="participant-volume"
+            :aria-label="t('WebVolume1', person.name)"
+            @click="emit('person-menu', person, $event)"
           >
-            <AppIcon name="mic-off" :size="16" /></button
-          ><button
-            v-if="cameraFor(person.identity)"
-            type="button"
-            :disabled="moderationBusy"
-            :aria-label="t('WebTurnOffCamera1', person.name)"
-            :title="t('WebTurnOffParticipantSCamera')"
-            @click="emit('moderate-media', person, 'mute_camera')"
-          >
-            <AppIcon name="camera-off" :size="16" />
+            <AppIcon name="headphones" :size="16" />
           </button>
-        </div>
-        <div class="person-caption">
-          <strong
-            >{{ person.name
-            }}<span v-if="person.local || person.ownProfile"> {{ t('You') }}</span></strong
+          <div v-if="person.canModerateMedia" class="media-admin-actions">
+            <button
+              v-if="person.mic"
+              type="button"
+              :disabled="moderationBusy"
+              :aria-label="t('WebMuteMicrophone1', person.name)"
+              :title="t('WebMuteParticipantSMicrophone')"
+              @click="emit('moderate-media', person, 'mute_mic')"
+            >
+              <AppIcon name="mic-off" :size="16" /></button
+            ><button
+              v-if="cameraFor(person.identity)"
+              type="button"
+              :disabled="moderationBusy"
+              :aria-label="t('WebTurnOffCamera1', person.name)"
+              :title="t('WebTurnOffParticipantSCamera')"
+              @click="emit('moderate-media', person, 'mute_camera')"
+            >
+              <AppIcon name="camera-off" :size="16" />
+            </button>
+          </div>
+          <div class="person-caption">
+            <strong
+              >{{ person.name
+              }}<span v-if="person.local || person.ownProfile"> {{ t('You') }}</span></strong
+            >
+          </div>
+        </article>
+      </div>
+    </div>
+    <div v-show="screenEntries.length" ref="screenGallery" class="call-screen-gallery">
+      <div class="gallery-line" :style="galleryStyle(screenLayout)">
+        <article v-for="{ person, tile } in screenEntries" :key="tile.id" class="screen-card">
+          <div
+            :ref="(el) => host(tile.id, el)"
+            class="media-slot screen-slot"
+            :class="{ 'capture-paused': tile.paused }"
+            :aria-label="t('WebSharedScreenBy', person.name)"
           >
-        </div>
-      </article>
-      <article v-for="tile in screensFor(person.identity)" :key="tile.id" class="screen-card">
-        <div
-          :ref="(el) => host(tile.id, el)"
-          class="media-slot screen-slot"
-          :class="{ 'capture-paused': tile.paused }"
-          :style="{ aspectRatio: tile.aspectRatio || 16 / 9 }"
-          :aria-label="t('WebSharedScreenBy', person.name)"
-        >
-          <span v-if="tile.paused" class="capture-pause-note">{{ t('WebPausedStream') }}</span>
-        </div>
-        <div v-if="person.canModerateMedia" class="media-admin-actions screen-admin-actions">
+            <span v-if="tile.paused" class="capture-pause-note">{{ t('WebPausedStream') }}</span>
+          </div>
+          <ScreenViewersStrip v-if="tile.local && expandedId !== tile.id" :viewers="viewers" />
+          <div v-if="person.canModerateMedia" class="media-admin-actions screen-admin-actions">
+            <button
+              type="button"
+              :disabled="moderationBusy"
+              :aria-label="t('WebStopSharing1', person.name)"
+              :title="t('WebStopParticipantSScreenShare')"
+              @click="emit('moderate-media', person, 'mute_screen')"
+            >
+              <AppIcon name="screen-off" :size="18" />
+            </button>
+          </div>
+          <div class="screen-caption">
+            <AppIcon name="screen" :size="16" /><span
+              >{{ person.name }} · {{ screenSourceLabel(tile.displaySurface) }}</span
+            ><ScreenAudioButton
+              v-if="tile.local"
+              :enabled="screenAudio"
+              :available="screenAudioAvailable"
+              :busy="screenAudioBusy"
+              @toggle="emit('toggle-screen-audio')"
+            />
+          </div>
           <button
-            type="button"
-            :disabled="moderationBusy"
-            :aria-label="t('WebStopSharing1', person.name)"
-            :title="t('WebStopParticipantSScreenShare')"
-            @click="emit('moderate-media', person, 'mute_screen')"
+            class="expand-screen"
+            :aria-label="t('WebExpandSharedScreenBy', person.name)"
+            :title="t('ExpandStream')"
+            @click="enlarge(tile)"
           >
-            <AppIcon name="screen-off" :size="18" />
+            <AppIcon name="expand" :size="18" /><span>{{ t('Expand') }}</span>
           </button>
-        </div>
-        <div class="screen-caption">
-          <AppIcon name="screen" :size="16" /><span
-            >{{ person.name }} · {{ screenSourceLabel(tile.displaySurface) }}</span
-          ><ScreenAudioButton
-            v-if="tile.local"
-            :enabled="screenAudio"
-            :available="screenAudioAvailable"
-            :busy="screenAudioBusy"
-            @toggle="emit('toggle-screen-audio')"
-          />
-        </div>
-        <button
-          class="expand-screen"
-          :aria-label="t('WebExpandSharedScreenBy', person.name)"
-          :title="t('ExpandStream')"
-          @click="enlarge(tile)"
-        >
-          <AppIcon name="expand" :size="18" /><span>{{ t('Expand') }}</span>
-        </button>
-      </article>
+        </article>
+      </div>
     </div>
   </div>
   <Teleport to="body">
@@ -335,6 +411,7 @@ onBeforeUnmount(() => {
         >
           <span v-if="expanded?.paused" class="capture-pause-note">{{ t('WebPausedStream') }}</span>
         </div>
+        <ScreenViewersStrip v-if="expanded?.local" :viewers="viewers" @pointerdown.stop />
       </div>
       <button
         v-if="minimized"
@@ -367,6 +444,200 @@ onBeforeUnmount(() => {
   </Teleport>
 </template>
 <style scoped>
+.call-stage-gallery {
+  display: grid;
+  grid-template: 'people' minmax(0, 1fr) / minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  gap: 0;
+  align-items: stretch;
+}
+.call-stage-gallery.sharing-stage {
+  grid-template: 'screens people' minmax(0, 1fr) / minmax(0, 3fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.call-stage-gallery.sharing-stage.stacked-stage {
+  grid-template: 'screens' minmax(0, 3fr) 'people' minmax(0, 1fr) / minmax(0, 1fr);
+  gap: 6px;
+}
+.call-person-gallery,
+.call-screen-gallery {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  contain: size layout;
+}
+.call-person-gallery {
+  grid-area: people;
+}
+.call-screen-gallery {
+  grid-area: screens;
+  overflow: auto;
+}
+.gallery-line {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: var(--gallery-gap);
+  width: var(--gallery-line);
+  max-width: 100%;
+  margin: auto;
+}
+.call-person-gallery .person-card,
+.call-screen-gallery .screen-card {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  width: var(--gallery-tile);
+  height: var(--gallery-height);
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  border-radius: clamp(5px, calc(var(--gallery-tile) * 0.06), 18px);
+}
+.call-person-gallery .person-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(2px, calc(var(--gallery-tile) * 0.035), 14px);
+  overflow: hidden;
+}
+.call-person-gallery .person-card .avatar {
+  width: clamp(12px, calc(var(--gallery-tile) * 0.22), 80px);
+  height: auto;
+  aspect-ratio: 1;
+  margin: 0;
+  font-size: clamp(8px, calc(var(--gallery-tile) * 0.07), 25px);
+}
+.call-person-gallery .person-caption {
+  max-width: 100%;
+  width: 100%;
+  min-width: 0;
+  padding: 0 5%;
+}
+.call-person-gallery .person-caption strong {
+  font-size: clamp(9px, calc(var(--gallery-tile) * 0.055), 15px);
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.call-person-gallery .person-caption strong > span {
+  font-size: 0.85em;
+}
+.call-person-gallery .with-camera .camera-slot :deep(video) {
+  object-fit: contain;
+}
+.call-person-gallery .with-camera .camera-slot {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.call-person-gallery .with-camera .person-caption {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  text-align: left;
+  padding: clamp(3px, calc(var(--gallery-tile) * 0.025), 12px) 5%;
+  background: linear-gradient(transparent, #111d);
+}
+.call-person-gallery .person-state {
+  top: 5%;
+  right: 5%;
+  padding: 3px;
+  z-index: 1;
+}
+.call-person-gallery .person-state :deep(svg) {
+  width: clamp(8px, calc(var(--gallery-tile) * 0.09), 14px);
+  height: auto;
+}
+.call-person-gallery .person-leave,
+.call-person-gallery .participant-volume {
+  top: 5%;
+  left: 5%;
+}
+.call-person-gallery.tiny .person-state {
+  padding: 1px;
+}
+.call-person-gallery.tiny .person-leave,
+.call-person-gallery.tiny .participant-volume,
+.call-person-gallery.tiny .media-admin-actions button {
+  width: clamp(13px, calc(var(--gallery-tile) * 0.23), 26px);
+  height: clamp(13px, calc(var(--gallery-tile) * 0.23), 26px);
+  border-radius: 5px;
+}
+.call-person-gallery.tiny .person-leave :deep(svg),
+.call-person-gallery.tiny .participant-volume :deep(svg),
+.call-person-gallery.tiny .media-admin-actions :deep(svg) {
+  width: 70%;
+  height: 70%;
+}
+.call-person-gallery.micro .person-caption strong {
+  font-size: 8px;
+}
+.call-person-gallery.micro .person-caption strong > span {
+  display: none;
+}
+.call-person-gallery.micro .person-card {
+  gap: 1px;
+}
+.call-screen-gallery .screen-card {
+  --screen-caption-height: clamp(30px, calc(var(--gallery-tile) * 0.1), 48px);
+  overflow: visible;
+  align-self: auto;
+}
+.call-screen-gallery .screen-slot {
+  position: absolute;
+  inset: 0 0 var(--screen-caption-height);
+  aspect-ratio: auto;
+  overflow: hidden;
+  border-radius: clamp(5px, calc(var(--gallery-tile) * 0.06), 18px)
+    clamp(5px, calc(var(--gallery-tile) * 0.06), 18px) 0 0;
+}
+.call-screen-gallery .screen-slot :deep(video) {
+  object-fit: contain;
+}
+.call-screen-gallery .screen-caption {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: var(--screen-caption-height);
+  min-width: 0;
+  padding: 0 clamp(4px, calc(var(--gallery-tile) * 0.035), 17px);
+  gap: 4px;
+  font-size: clamp(9px, calc(var(--gallery-tile) * 0.05), 12px);
+}
+.call-screen-gallery .screen-caption > span {
+  min-width: 0;
+}
+.call-screen-gallery .screen-caption :deep(.screen-audio-toggle) {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+}
+.call-screen-gallery .expand-screen {
+  opacity: 1;
+  top: 5%;
+  right: 5%;
+  width: 32px;
+  min-height: 32px;
+  padding: 7px;
+  border-radius: 8px;
+}
+.call-screen-gallery .expand-screen span {
+  display: none;
+}
+.call-screen-gallery .screen-admin-actions {
+  bottom: var(--screen-caption-height);
+}
 .person-leave {
   position: absolute;
   top: 10px;
@@ -396,52 +667,6 @@ onBeforeUnmount(() => {
   }
 }
 
-.participant-group.has-screen {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(100%, 792px);
-  padding: 6px;
-  gap: 8px;
-  border-radius: 22px;
-  background: #15191b;
-  align-items: start;
-}
-.participant-group.has-screen .person-card,
-.participant-group.has-screen .person-card.with-camera,
-.participant-group.has-screen .screen-card {
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  align-self: start;
-  overflow: hidden;
-  text-align: left;
-}
-.camera-placeholder {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 16/9;
-  width: 100%;
-  background: #202020;
-}
-.camera-placeholder .avatar {
-  margin: 0;
-  flex: none;
-}
-.participant-group.has-screen .person-state {
-  z-index: 1;
-  top: 12px;
-  right: 12px;
-  background: #111c;
-  padding: 7px;
-  border-radius: 9px;
-}
-.screen-slot {
-  aspect-ratio: 16/9 !important;
-}
-.screen-slot :deep(video) {
-  object-fit: contain;
-}
 .capture-paused {
   position: relative;
 }
@@ -457,66 +682,6 @@ onBeforeUnmount(() => {
   font-size: 12px;
   text-align: center;
   pointer-events: none;
-}
-.participant-group.has-screen .person-caption {
-  display: flex;
-  align-items: center;
-  height: 48px;
-  min-height: 48px;
-  padding: 0 18px;
-}
-.participant-group.has-screen .person-caption strong {
-  min-width: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  line-height: 18px;
-}
-.screen-caption {
-  height: 48px;
-}
-.expand-screen {
-  opacity: 1;
-  padding: 8px;
-  min-height: 32px;
-  border-radius: 8px;
-}
-.expand-screen span {
-  display: none;
-}
-@media (max-width: 700px) {
-  .participant-group.has-screen {
-    gap: 6px;
-    padding: 4px;
-    border-radius: 18px;
-  }
-  .participant-group.has-screen .person-caption {
-    padding: 0 8px;
-    font-size: 11px;
-  }
-  .screen-caption {
-    padding-left: 8px !important;
-    font-size: 10px;
-  }
-  .screen-caption > svg {
-    display: none;
-  }
-}
-
-.screen-card {
-  overflow: visible;
-}
-.screen-slot {
-  border-radius: 18px 18px 0 0;
-  overflow: hidden;
-}
-.screen-caption {
-  padding: 8px 12px 8px 17px;
-  min-height: 48px;
-}
-.screen-caption > span {
-  min-width: 0;
 }
 .screen-viewer-footer {
   display: flex;
@@ -607,16 +772,6 @@ onBeforeUnmount(() => {
 .person-card .media-admin-actions button:hover {
   background: #393939;
   color: #fff;
-}
-.person-card:is(.with-camera, .has-screen .person-card):has(.media-admin-actions button)
-  .person-caption {
-  padding-right: 48px;
-}
-.person-card:is(.with-camera, .has-screen .person-card):has(
-    .media-admin-actions button:nth-child(2)
-  )
-  .person-caption {
-  padding-right: 82px;
 }
 @media (hover: none) {
   .media-admin-actions {

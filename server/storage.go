@@ -155,7 +155,7 @@ func (s *workspaceStore) storageStatus(w http.ResponseWriter, r *http.Request, a
 	legacyDisabled := false
 	if s.data.Storage.MaxFileBytes == 0 {
 		for _, ch := range s.data.Channels {
-			if ch.Kind == "text" && !policyForFiles(&s.data, ch.ID).Enabled {
+			if hasChat(&ch) && !policyForFiles(&s.data, ch.ID).Enabled {
 				legacyDisabled = true
 				break
 			}

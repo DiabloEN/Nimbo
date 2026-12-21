@@ -10,8 +10,9 @@ import { uploadForm, TRANSFER_TIMEOUT_MS } from './uploadForm';
 import { canWriteChannel } from './channelPosting';
 import { permitted } from './roles';
 import type { Mention, MentionNotice } from './mentions';
-export type Role = { id: string; name: string; permissions: string[] };
+export type Role = { id: string; name: string; permissions: string[]; color?: string };
 
+// The wire kind is retained for old clients and default sections. Membership is independent of it.
 export type ChannelSection = { id: string; name: string; kind: 'voice' | 'text' };
 export type PostingPolicy = { mode: 'everyone' | 'roles'; roleIds: string[] };
 export type Channel = {
@@ -36,6 +37,7 @@ export type Member = {
   name: string;
   role: 'owner' | 'admin' | 'member';
   roleIds?: string[];
+  nicknameColor?: string;
   permissions?: string[];
   chatMutedUntil?: number;
   avatarVersion?: string;
@@ -77,8 +79,14 @@ export type Message = {
   reactions?: Record<string, string[]>;
   deleted?: boolean;
   replyTo?: string;
-  reply?: { id: string; name: string; text: string; deleted?: boolean };
+  reply?: { id: string; authorId?: string; name: string; text: string; deleted?: boolean };
 };
+function defaultSections(): ChannelSection[] {
+  return [
+    { id: 'voice', name: 'Голосовые', kind: 'voice' },
+    { id: 'text', name: 'Текстовые', kind: 'text' },
+  ];
+}
 export function useWorkspace(session: { value: string }, renewSession?: () => Promise<boolean>) {
   const pendingMessages = ref<PendingMessage[]>([]);
   const notifications = ref<MentionNotice[]>([]),
@@ -88,10 +96,7 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
   const avatar = ref('');
   let orderPending = false;
   const sectionOrder = ref<string[]>(['voice', 'text']),
-    sections = ref<ChannelSection[]>([
-      { id: 'voice', name: 'Голосовые', kind: 'voice' },
-      { id: 'text', name: 'Текстовые', kind: 'text' },
-    ]);
+    sections = ref<ChannelSection[]>(defaultSections());
   const expired = ref(false),
     hasMore = ref(false),
     loadingOlder = ref(false),
@@ -106,7 +111,8 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
   const ownerExists = ref(false),
     onlineMembers = ref(new Set<string>()),
     presence = ref<Record<string, VoicePresence>>({}),
-    presenceAvailable = ref(false);
+    presenceAvailable = ref(false),
+    voiceChat = ref(false);
   const error = ref(''),
     messages = ref<Message[]>([]),
     textChannel = ref(''),
@@ -115,12 +121,14 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     ready = ref(false);
   const self = computed(() => members.value.find((m) => m.id === selfId.value));
   const can = (permission: string) => permitted(self.value, permission);
-  const canWrite = computed(() =>
-    canWriteChannel(
-      channels.value.find((c) => c.id === textChannel.value),
-      self.value,
-    ),
-  );
+  const canWrite = computed(() => {
+    const channel = channels.value.find((c) => c.id === textChannel.value);
+    return (
+      !!channel &&
+      (channel.kind === 'text' || voiceChat.value) &&
+      canWriteChannel(channel, self.value)
+    );
+  });
   const canManage = computed(() => can('manage_channels'));
   const chatMutedUntil = computed(() =>
     (self.value?.chatMutedUntil || 0) > now.value ? self.value!.chatMutedUntil! : 0,
@@ -259,12 +267,13 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     avatar.value = data.avatar || '';
     description.value = data.description || '';
     networkError.value = false;
+    voiceChat.value = data.voiceChat === true;
     if (!orderPending) {
-      sectionOrder.value = data.sectionOrder || ['voice', 'text'];
-      sections.value = data.sections || sections.value;
+      sections.value = data.sections || defaultSections();
+      sectionOrder.value = data.sectionOrder || sections.value.map((section) => section.id);
       channels.value = data.channels.map((c: Channel) => ({
         ...c,
-        section: data.channelSections?.[c.id] || c.kind,
+        section: data.channelSections?.[c.id] || c.section || c.kind,
       }));
     }
     name.value = data.name;
@@ -375,6 +384,7 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     presence.value = {};
     textChannel.value = '';
     presenceAvailable.value = false;
+    voiceChat.value = false;
     error.value = '';
     draftAttempt = undefined;
     pendingMessages.value = [];
@@ -828,6 +838,7 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     ownerExists,
     presence,
     presenceAvailable,
+    voiceChat,
     canManage,
     error,
     messages,

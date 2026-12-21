@@ -23,6 +23,7 @@ import { attachmentMedia } from '../composables/attachmentMedia';
 import AttachmentPreview from './AttachmentPreview.vue';
 import { fileSelectionError, preventFileNavigation } from '../composables/chatFiles';
 import { useVisibleMentions } from '../composables/useVisibleMentions';
+import { nicknameColor } from '../composables/roles';
 const props = defineProps<{
   fileDrafts?: Record<string, File[]>;
   pendingMessages?: PendingMessage[];
@@ -61,6 +62,12 @@ const props = defineProps<{
   reactionBusy: Record<string, boolean>;
   loadOlder: () => Promise<void>;
 }>();
+const authorColors = computed(() =>
+  new Map(props.members?.map((member) => [member.id, nicknameColor(member)])),
+);
+function authorColor(authorId?: string) {
+  return authorId ? authorColors.value.get(authorId) : undefined;
+}
 function writingAllowed() {
   return props.canWrite !== false;
 }
@@ -279,7 +286,7 @@ watch(
 function quote(message: Message) {
   const live = props.messages.find((m) => m.id === message.replyTo);
   return live
-    ? { id: live.id, name: live.name, text: live.text, deleted: live.deleted }
+    ? { id: live.id, authorId: live.authorId, name: live.name, text: live.text, deleted: live.deleted }
     : message.reply;
 }
 async function reply(message: Message) {
@@ -607,7 +614,7 @@ const messageTime = computed(
           >
           <div class="message-body">
             <div class="message-meta">
-              <strong>{{ message.name }}</strong
+              <strong :style="{ color: authorColor(message.authorId) }">{{ message.name }}</strong
               ><time :datetime="new Date(message.createdAt).toISOString()">{{
                 messageTime.format(message.createdAt)
               }}</time
@@ -616,7 +623,7 @@ const messageTime = computed(
               }}</small>
             </div>
             <div v-if="message.replyTo && !message.deleted" class="quoted-message">
-              <strong>{{ quote(message)?.name }}</strong
+              <strong :style="{ color: authorColor(quote(message)?.authorId) }">{{ quote(message)?.name }}</strong
               ><span>{{
                 quote(message)?.deleted ? t('MessageDeleted') : quote(message)?.text
               }}</span>
@@ -776,7 +783,7 @@ const messageTime = computed(
           >
           <div class="message-body">
             <div class="message-meta">
-              <strong>{{ members?.find((m) => m.id === selfId)?.name }}</strong
+              <strong :style="{ color: authorColor(selfId) }">{{ members?.find((m) => m.id === selfId)?.name }}</strong
               ><small>{{ t('OnlyVisibleToYou') }}</small>
             </div>
             <FormattedMessage
@@ -867,7 +874,7 @@ const messageTime = computed(
     </p>
     <div v-if="replyTarget" class="reply-draft">
       <div>
-        <strong>{{ t('Reply') }} {{ replyTarget.name }}</strong
+        <strong :style="{ color: authorColor(replyTarget.authorId) }">{{ t('Reply') }} {{ replyTarget.name }}</strong
         ><span>{{ replyTarget.deleted ? t('MessageDeleted') : replyTarget.text }}</span>
       </div>
       <button class="icon-button" :aria-label="t('CancelReply')" @click="replying = undefined">

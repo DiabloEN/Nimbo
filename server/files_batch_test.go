@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func batchFileRequest(t *testing.T, h http.Handler, token, client string, contents []string) *httptest.ResponseRecorder {
+func batchFileRequest(t *testing.T, h http.Handler, token, client string, contents []string, channel ...string) *httptest.ResponseRecorder {
 	t.Helper()
 	var b bytes.Buffer
 	m := multipart.NewWriter(&b)
@@ -24,7 +24,11 @@ func batchFileRequest(t *testing.T, h http.Handler, token, client string, conten
 	_ = m.WriteField("clientId", client)
 	_ = m.WriteField("text", "Two files")
 	_ = m.Close()
-	r := httptest.NewRequest("POST", "/api/channels/general/files", &b)
+	id := "general"
+	if len(channel) > 0 {
+		id = channel[0]
+	}
+	r := httptest.NewRequest("POST", "/api/channels/"+id+"/files", &b)
 	r.Header.Set("Content-Type", m.FormDataContentType())
 	r.Header.Set("Authorization", "Bearer "+token)
 	r.Header.Set("Origin", testConfig().Origin)

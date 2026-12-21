@@ -17,16 +17,43 @@ func sectionsFor(d *workspaceData) []channelSection {
 	}
 	return []channelSection{{"voice", "Голосовые", "voice"}, {"text", "Текстовые", "text"}}
 }
-func ensureSections(d *workspaceData) {
-	d.Sections = sectionsFor(d)
-	if d.ChannelSections == nil {
-		d.ChannelSections = map[string]string{}
-	}
-	for _, c := range d.Channels {
-		if d.ChannelSections[c.ID] == "" {
-			d.ChannelSections[c.ID] = c.Kind
+
+// Keep the historical fallback for pre-section data and a stable explicit assignment thereafter.
+func defaultSection(d *workspaceData, kind string) string {
+	sections := sectionsFor(d)
+	for _, s := range sections {
+		if s.ID == kind {
+			return s.ID
 		}
 	}
+	for _, s := range sections {
+		if s.Kind == kind {
+			return s.ID
+		}
+	}
+	return sectionOrder(d)[0]
+}
+func channelAssignments(d *workspaceData) map[string]string {
+	assignments := make(map[string]string, len(d.Channels))
+	for _, c := range d.Channels {
+		id := d.ChannelSections[c.ID]
+		valid := false
+		for _, s := range sectionsFor(d) {
+			if s.ID == id {
+				valid = true
+				break
+			}
+		}
+		if !valid {
+			id = defaultSection(d, c.Kind)
+		}
+		assignments[c.ID] = id
+	}
+	return assignments
+}
+func ensureSections(d *workspaceData) {
+	d.Sections = sectionsFor(d)
+	d.ChannelSections = channelAssignments(d)
 }
 func findSection(d *workspaceData, id string) *channelSection {
 	for i := range d.Sections {
@@ -39,16 +66,10 @@ func findSection(d *workspaceData, id string) *channelSection {
 func assignSection(d *workspaceData, c channel, id string) error {
 	ensureSections(d)
 	if id == "" {
-		for _, s := range d.Sections {
-			if s.Kind == c.Kind {
-				id = s.ID
-				break
-			}
-		}
+		id = defaultSection(d, c.Kind)
 	}
-	s := findSection(d, id)
-	if s == nil || s.Kind != c.Kind {
-		return fail(400, "Тип канала должен совпадать с типом секции")
+	if findSection(d, id) == nil {
+		return fail(400, "Секция не найдена")
 	}
 	d.ChannelSections[c.ID] = id
 	return nil
@@ -56,7 +77,7 @@ func assignSection(d *workspaceData, c channel, id string) error {
 func (s *workspaceStore) registerSections(handle func(string, func(http.ResponseWriter, *http.Request, string))) {
 	mutate := func(w http.ResponseWriter, r *http.Request, actor string) {
 		var req struct {
-			Name string `json:"name"`
+			Name *string `json:"name"`
 			Kind string `json:"kind"`
 		}
 		if r.Method != "DELETE" && !decodeRequest(w, r, &req) {
@@ -95,19 +116,28 @@ func (s *workspaceStore) registerSections(handle func(string, func(http.Response
 				d.SectionOrder = order
 				return nil
 			}
-			req.Name = strings.TrimSpace(req.Name)
-			if !validLabel(req.Name, 60) {
-				return fail(400, "Название секции: 1–60 символов")
+			if req.Name == nil && r.Method == "PATCH" {
+				return fail(400, "Не передано поле названия секции")
+			}
+			name := ""
+			if req.Name != nil {
+				name = strings.TrimSpace(*req.Name)
+			}
+			if name != "" && !validLabel(name, 60) {
+				return fail(400, "Название секции: до 60 символов")
 			}
 			if r.Method == "POST" {
 				if len(d.Sections) >= 32 {
 					return fail(409, "Можно создать до 32 секций")
 				}
+				if req.Kind == "" {
+					req.Kind = "text"
+				}
 				if req.Kind != "voice" && req.Kind != "text" {
 					return fail(400, "Выберите тип секции")
 				}
 				order := sectionOrder(d)
-				v := channelSection{randomKey(), req.Name, req.Kind}
+				v := channelSection{randomKey(), name, req.Kind}
 				d.Sections = append(d.Sections, v)
 				d.SectionOrder = append(order, v.ID)
 				return nil
@@ -116,7 +146,7 @@ func (s *workspaceStore) registerSections(handle func(string, func(http.Response
 			if v == nil {
 				return fail(404, "Секция не найдена")
 			}
-			v.Name = req.Name
+			v.Name = name
 			return nil
 		})
 		if err != nil {

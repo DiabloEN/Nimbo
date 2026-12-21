@@ -1,8 +1,10 @@
 package main
 
 import (
+	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -12,6 +14,7 @@ type workspaceRole struct {
 	ID          string   `json:"id"`
 	Name        string   `json:"name"`
 	Permissions []string `json:"permissions"`
+	Color       string   `json:"color"`
 }
 
 func rolesFor(d *workspaceData) []workspaceRole {
@@ -19,10 +22,10 @@ func rolesFor(d *workspaceData) []workspaceRole {
 	if name == "" {
 		name = "Владелец"
 	}
-	result := []workspaceRole{{"owner", name, append([]string{}, allPermissions...)}}
+	result := []workspaceRole{{ID: "owner", Name: name, Permissions: append([]string{}, allPermissions...), Color: d.OwnerRoleColor}}
 	definitions := d.Roles
 	if definitions == nil {
-		definitions = []workspaceRole{{"member", "Участник", []string{}}, {"moderator", "Модератор", []string{"manage_chat", "kick_members"}}, {"admin", "Администратор", append([]string{}, allPermissions...)}}
+		definitions = []workspaceRole{{ID: "member", Name: "Участник", Permissions: []string{}}, {ID: "moderator", Name: "Модератор", Permissions: []string{"manage_chat", "kick_members"}}, {ID: "admin", Name: "Администратор", Permissions: append([]string{}, allPermissions...)}}
 	}
 	for _, role := range definitions {
 		if role.ID != "owner" {
@@ -30,6 +33,58 @@ func rolesFor(d *workspaceData) []workspaceRole {
 		}
 	}
 	return result
+}
+
+// Nicknames are shown on dark backgrounds in both clients. Require WCAG AA
+// contrast on the lightest regular nickname background (#303030).
+func validRoleColor(color string) bool {
+	if color == "" {
+		return true
+	}
+	if len(color) != 7 || color[0] != '#' || strings.IndexFunc(color[1:], func(c rune) bool {
+		return !strings.ContainsRune("0123456789abcdefABCDEF", c)
+	}) >= 0 {
+		return false
+	}
+	linear := func(component uint64) float64 {
+		v := float64(component) / 255
+		if v <= 0.04045 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	rgb, _ := strconv.ParseUint(color[1:], 16, 24)
+	luminance := 0.2126*linear(rgb>>16) + 0.7152*linear((rgb>>8)&255) + 0.0722*linear(rgb&255)
+	return (luminance+0.05)/(linear(48)+0.05) >= 4.5
+}
+
+// The owner takes their own role color. Other members take the configured admin
+// color first, then the first assigned colored role in server definition order,
+// then the member color. Unconfigured colors fall back to each client's default.
+func nicknameColor(roles []workspaceRole, m *member) string {
+	colorOf := func(id string) string {
+		for _, role := range roles {
+			if role.ID == id && validRoleColor(role.Color) {
+				return role.Color
+			}
+		}
+		return ""
+	}
+	if m.Role == "owner" {
+		return colorOf("owner")
+	}
+	ids := memberRoles(m)
+	if slices.Contains(ids, "admin") {
+		if color := colorOf("admin"); color != "" {
+			return color
+		}
+	}
+	for _, role := range roles {
+		if role.ID != "owner" && role.ID != "admin" && role.ID != "member" && slices.Contains(ids, role.ID) && role.Color != "" && validRoleColor(role.Color) {
+			return role.Color
+		}
+	}
+	return colorOf("member")
 }
 func roleFor(d *workspaceData, id string) *workspaceRole {
 	for _, r := range rolesFor(d) {
@@ -113,6 +168,7 @@ func (s *workspaceStore) registerRoles(handle func(string, func(http.ResponseWri
 		var req struct {
 			Name        string   `json:"name"`
 			Permissions []string `json:"permissions"`
+			Color       *string  `json:"color"`
 		}
 		if r.Method != "DELETE" {
 			if !decodeRequest(w, r, &req) {
@@ -121,6 +177,10 @@ func (s *workspaceStore) registerRoles(handle func(string, func(http.ResponseWri
 			req.Name = strings.TrimSpace(req.Name)
 			if err := validateRole(req.Name, req.Permissions); err != nil {
 				report(w, err)
+				return
+			}
+			if req.Color != nil && !validRoleColor(*req.Color) {
+				reject(w, 400, "Выберите цвет ника с контрастом не ниже 4,5:1 (#RRGGBB)")
 				return
 			}
 		}
@@ -132,15 +192,19 @@ func (s *workspaceStore) registerRoles(handle func(string, func(http.ResponseWri
 			id := r.PathValue("id")
 			if id == "owner" {
 				if findMember(d, actor).Role != "owner" {
-					return fail(403, "Название роли владельца может менять только владелец")
+					return fail(403, "Название и цвет роли владельца может менять только владелец")
 				}
 				if r.Method != "PATCH" || len(req.Permissions) > 0 {
-					return fail(400, "Роль владельца можно только переименовать; её права закреплены")
+					return fail(400, "У роли владельца можно менять название и цвет; её права закреплены")
 				}
 				d.OwnerRoleName = req.Name
-				result = workspaceRole{"owner", req.Name, append([]string{}, allPermissions...)}
+				if req.Color != nil {
+					d.OwnerRoleColor = strings.ToLower(*req.Color)
+				}
+				result = workspaceRole{ID: "owner", Name: req.Name, Permissions: append([]string{}, allPermissions...), Color: d.OwnerRoleColor}
 				return nil
 			}
+			color := ""
 			if r.Method == "POST" {
 				if len(rolesFor(d))-1 >= 64 {
 					return fail(400, "Не более 64 ролей")
@@ -151,8 +215,9 @@ func (s *workspaceStore) registerRoles(handle func(string, func(http.ResponseWri
 				if old == nil {
 					return fail(404, "Роль не найдена")
 				}
+				color = old.Color
 				if id == "member" && (r.Method == "DELETE" || len(req.Permissions) > 0) {
-					return fail(400, "Базовую роль можно только переименовать")
+					return fail(400, "У базовой роли можно менять только название и цвет")
 				}
 				if id == "admin" && r.Method == "DELETE" {
 					return fail(400, "Базовую роль администратора нельзя удалить")
@@ -183,7 +248,10 @@ func (s *workspaceStore) registerRoles(handle func(string, func(http.ResponseWri
 				}
 				return nil
 			}
-			result = workspaceRole{id, req.Name, append([]string{}, req.Permissions...)}
+			if req.Color != nil {
+				color = strings.ToLower(*req.Color)
+			}
+			result = workspaceRole{ID: id, Name: req.Name, Permissions: append([]string{}, req.Permissions...), Color: color}
 			found := false
 			for i := range definitions {
 				if definitions[i].ID == id {

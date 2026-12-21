@@ -63,6 +63,18 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
             })
           "
         />{{ t('AllMembers') }}</label
+      ><label
+        ><input
+          type="checkbox"
+          :checked="modelValue.mode === 'roles' && !modelValue.roleIds.length"
+          :disabled="disabled"
+          @change="
+            emit('update:modelValue', {
+              mode: ($event.target as HTMLInputElement).checked ? 'roles' : 'everyone',
+              roleIds: [],
+            })
+          "
+        />{{ t('OwnerOnly') }}</label
       ><label v-for="role in roles.filter((r) => r.id !== 'owner')" :key="role.id"
         ><input
           type="checkbox"

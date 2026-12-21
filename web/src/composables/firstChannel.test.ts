@@ -27,4 +27,8 @@ describe('first visible sidebar channel', () => {
     expect(firstSidebarChannel(channels, ['voice', 'text'], sections)?.id).toBe('game');
     expect(firstSidebarChannel([], ['text'], sections)).toBeUndefined();
   });
+  it('includes voice-enabled channels in a mixed section in the configured order', () => {
+    const mixed = [{ ...channels[0], section: 'friends' }, ...channels.slice(1)];
+    expect(firstSidebarChannel(mixed, ['friends', 'voice', 'text'], sections)?.id).toBe('game');
+  });
 });

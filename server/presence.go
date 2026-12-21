@@ -85,6 +85,37 @@ func (p *presenceService) snapshot() (map[string]voicePresence, bool) {
 	defer p.mu.Unlock()
 	return p.withHints(), time.Since(p.checked) < 12*time.Second
 }
+
+// Consult the media service itself because the periodic roster can lag.
+func (p *presenceService) ensureVoiceEmpty(ctx context.Context, room string) error {
+	if p == nil {
+		return nil
+	}
+	var list struct {
+		Rooms []struct {
+			Name string `json:"name"`
+		} `json:"rooms"`
+	}
+	if err := p.rpc(ctx, "ListRooms", "", &list); err != nil {
+		return fail(503, "ROOM_VOICE_CHECK: Не удалось проверить голосовой канал")
+	}
+	for _, entry := range list.Rooms {
+		if entry.Name != room {
+			continue
+		}
+		var live struct {
+			Participants []voicePerson `json:"participants"`
+		}
+		if err := p.rpc(ctx, "ListParticipants", room, &live); err != nil {
+			return fail(503, "ROOM_VOICE_CHECK: Не удалось проверить голосовой канал")
+		}
+		if len(live.Participants) != 0 {
+			return fail(409, "ROOM_VOICE_OCCUPIED: В голосовом канале есть участники")
+		}
+		break
+	}
+	return nil
+}
 func (p *presenceService) rpc(ctx context.Context, method, room string, result any, identity ...string) error {
 	payload := map[string]any{}
 	if room != "" {

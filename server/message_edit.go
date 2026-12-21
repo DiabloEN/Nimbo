@@ -40,7 +40,7 @@ func (s *workspaceStore) editMessage(w http.ResponseWriter, r *http.Request, act
 	var result chatMessage
 	err := s.update(func(d *workspaceData) error {
 		ch := findChannel(d, req.Channel)
-		if ch == nil || ch.Kind != "text" {
+		if !hasChat(ch) {
 			return fail(404, "Комната недоступна")
 		}
 		if err := requireChannelWriter(d, ch, actor); err != nil {

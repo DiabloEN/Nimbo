@@ -142,6 +142,13 @@ func TestBuiltWebAssets(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "type=\"module\"") || w.Header().Get("Cache-Control") != "no-cache" {
 		t.Fatal("Vue entry point missing or cached across releases")
 	}
+	for _, path := range []string{"/favicon.svg", "/favicon-unread.svg"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != http.StatusOK || !strings.HasPrefix(w.Header().Get("Content-Type"), "image/svg+xml") {
+			t.Fatalf("missing notification icon %s", path)
+		}
+	}
 	count := 0
 	err := fs.WalkDir(assets, "ui/assets", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {

@@ -32,7 +32,7 @@ type chatActivity struct {
 func activityFor(d *workspaceData, id string) map[string]chatActivity {
 	activity := map[string]chatActivity{}
 	for _, ch := range d.Channels {
-		if ch.Archived || ch.Kind != "text" {
+		if !hasChat(&ch) {
 			continue
 		}
 		messages := d.Messages[ch.ID]
@@ -107,7 +107,7 @@ func resolveMentions(d *workspaceData, actor, text string, mentions []chatMentio
 func mentionNotices(d *workspaceData, id string) []mentionNotice {
 	notices := []mentionNotice{}
 	for _, ch := range d.Channels {
-		if ch.Archived || ch.Kind != "text" {
+		if !hasChat(&ch) {
 			continue
 		}
 		for _, m := range d.Messages[ch.ID] {

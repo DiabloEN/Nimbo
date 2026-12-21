@@ -20,23 +20,59 @@ const state = (name: string) => ({
   serverTime: Date.now(),
 });
 
+it('enables writing in a voice-enabled channel only when the workspace advertises voice chat', async () => {
+  const voice = { id: 'lounge', name: 'Lounge', kind: 'voice', description: '' };
+  let supported = true;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      ok({
+        ...state('Mixed'),
+        voiceChat: supported,
+        members: [{ id: 'me', name: 'Me', role: 'member' }],
+        channels: [voice],
+        sections: [{ id: 'friends', name: 'Friends', kind: 'text' }],
+        channelSections: { lounge: 'friends' },
+        sectionOrder: ['friends'],
+      }),
+    ),
+  );
+  const ws = useWorkspace({ value: 'session' });
+  await ws.refresh();
+  ws.textChannel.value = 'lounge';
+  expect(ws.voiceChat.value).toBe(true);
+  expect(ws.channels.value[0].section).toBe('friends');
+  expect(ws.canWrite.value).toBe(true);
+  supported = false;
+  await ws.refresh();
+  expect(ws.voiceChat.value).toBe(false);
+  expect(ws.canWrite.value).toBe(false);
+  supported = true;
+  await ws.refresh();
+  ws.stop();
+  expect(ws.voiceChat.value).toBe(false);
+});
+
 it('holds a single web presence watch, separates it from voice and releases it on exit', async () => {
   vi.stubGlobal('document', { hidden: false });
   let snapshots = 0;
   const watches: AbortSignal[] = [];
-  vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
-    if (url.includes('/api/workspace')) {
-      snapshots++;
-      expect(url).toBe(snapshots <= 2 ? '/api/workspace?webTab=open' : '/api/workspace');
-      return ok({ ...state('Test'), ...(snapshots === 1 ? {} : { onlineMembers: ['other'] }) });
-    }
-    if (!url.endsWith('/api/web-presence')) throw Error('Unexpected URL');
-    const signal = init.signal!;
-    watches.push(signal);
-    return new Promise<Response>((_, reject) =>
-      signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }),
-    );
-  }));
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init: RequestInit) => {
+      if (url.includes('/api/workspace')) {
+        snapshots++;
+        expect(url).toBe(snapshots <= 2 ? '/api/workspace?webTab=open' : '/api/workspace');
+        return ok({ ...state('Test'), ...(snapshots === 1 ? {} : { onlineMembers: ['other'] }) });
+      }
+      if (!url.endsWith('/api/web-presence')) throw Error('Unexpected URL');
+      const signal = init.signal!;
+      watches.push(signal);
+      return new Promise<Response>((_, reject) =>
+        signal.addEventListener('abort', () => reject(new Error('Stopped')), { once: true }),
+      );
+    }),
+  );
   const ws = useWorkspace({ value: 'session' });
   try {
     ws.start();
@@ -47,7 +83,9 @@ it('holds a single web presence watch, separates it from voice and releases it o
     expect(watches).toHaveLength(1);
     expect(ws.onlineMembers.value.has('other')).toBe(true);
     expect(ws.presence.value).toEqual({});
-  } finally { ws.stop(); }
+  } finally {
+    ws.stop();
+  }
   expect(watches[0]?.aborted).toBe(true);
   expect(ws.onlineMembers.value.size).toBe(0);
 });

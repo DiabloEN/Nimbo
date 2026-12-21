@@ -346,7 +346,7 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 	public, _ := fs.Sub(assets, "ui")
 	files := http.FileServer(http.FS(public))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" && r.URL.Path != "/index.html" && r.URL.Path != "/favicon.svg" && !strings.HasPrefix(r.URL.Path, "/assets/") && !strings.HasPrefix(r.URL.Path, "/effects/") {
+		if r.URL.Path != "/" && r.URL.Path != "/index.html" && r.URL.Path != "/favicon.svg" && r.URL.Path != "/favicon-unread.svg" && !strings.HasPrefix(r.URL.Path, "/assets/") && !strings.HasPrefix(r.URL.Path, "/effects/") {
 			http.NotFound(w, r)
 			return
 		}

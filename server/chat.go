@@ -13,9 +13,9 @@ func (s *workspaceStore) chatHistory(w http.ResponseWriter, r *http.Request, id 
 	q := r.URL.Query()
 	s.mu.Lock()
 	ch := findChannel(&s.data, q.Get("channel"))
-	if ch == nil || ch.Kind != "text" {
+	if !hasChat(ch) {
 		s.mu.Unlock()
-		reject(w, 404, "Текстовая комната недоступна")
+		reject(w, 404, "Комната недоступна")
 		return
 	}
 	// updateLocked deep-copies before each mutation; this slice and its
@@ -113,8 +113,8 @@ func (s *workspaceStore) react(w http.ResponseWriter, r *http.Request, id string
 			return fail(403, "Возможность писать временно ограничена модератором")
 		}
 		ch := findChannel(data, req.Channel)
-		if ch == nil || ch.Kind != "text" {
-			return fail(404, "Текстовая комната недоступна")
+		if !hasChat(ch) {
+			return fail(404, "Комната недоступна")
 		}
 		for i := range data.Messages[ch.ID] {
 			m := &data.Messages[ch.ID][i]
@@ -161,7 +161,7 @@ func (s *workspaceStore) deleteMessage(w http.ResponseWriter, r *http.Request, a
 	var result chatMessage
 	err := s.update(func(d *workspaceData) error {
 		ch := findChannel(d, r.URL.Query().Get("channel"))
-		if ch == nil || ch.Kind != "text" {
+		if !hasChat(ch) {
 			return fail(404, "Комната недоступна")
 		}
 		for i := range d.Messages[ch.ID] {

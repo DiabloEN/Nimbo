@@ -30,6 +30,7 @@ type channel struct {
 }
 type member struct {
 	RoleIDs        []string `json:"roleIds"`
+	NicknameColor  string   `json:"nicknameColor,omitempty"`
 	Permissions    []string `json:"permissions,omitempty"`
 	ChatMutedUntil int64    `json:"chatMutedUntil,omitempty"`
 	ID             string   `json:"id"`
@@ -69,6 +70,7 @@ type workspaceData struct {
 	Sections         []channelSection             `json:"sections,omitempty"`
 	ChannelSections  map[string]string            `json:"channelSections,omitempty"`
 	OwnerRoleName    string                       `json:"ownerRoleName,omitempty"`
+	OwnerRoleColor   string                       `json:"ownerRoleColor,omitempty"`
 	Roles            []workspaceRole              `json:"roles,omitempty"`
 	Avatar           string                       `json:"avatar,omitempty"`
 	SectionOrder     []string                     `json:"sectionOrder,omitempty"`
@@ -227,6 +229,9 @@ func findChannel(data *workspaceData, id string) *channel {
 		}
 	}
 	return nil
+}
+func hasChat(ch *channel) bool {
+	return ch != nil && !ch.Archived && (ch.Kind == "text" || ch.Kind == "voice")
 }
 func (s *workspaceStore) voiceAllowed(id string) bool {
 	s.mu.Lock()
@@ -419,6 +424,7 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		online := s.onlineMembersLocked(time.Now())
 		channels := []channel{}
 		members := []member{}
+		definitions := rolesFor(&s.data)
 		ownerExists := false
 		for _, ch := range s.data.Channels {
 			if !ch.Archived {
@@ -434,6 +440,7 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 			m.Avatar = ""
 			m.RoleIDs = memberRoles(&m)
 			m.Permissions = permissionsFor(&s.data, &m)
+			m.NicknameColor = nicknameColor(definitions, &m)
 			members = append(members, m)
 			ownerExists = ownerExists || m.Role == "owner"
 		}
@@ -441,10 +448,9 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		if hasPermission(&s.data, id, "manage_server") {
 			invitations = activeInvitations(&s.data)
 		}
-		definitions := rolesFor(&s.data)
 		sections := sectionOrder(&s.data)
 		sectionDefinitions := append([]channelSection{}, sectionsFor(&s.data)...)
-		assignments := s.data.ChannelSections
+		assignments := channelAssignments(&s.data)
 		name := s.data.Name
 		description := s.data.Description
 		avatar := s.data.Avatar
@@ -455,6 +461,7 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		jsonReply(w, 200, map[string]any{
 			"invitations":       invitations,
 			"chatActivity":      chatActivity,
+			"voiceChat":         true,
 			"notifications":     notifications,
 			"roles":             definitions,
 			"sectionOrder":      sections,
@@ -571,15 +578,19 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 			Posting     *channelPostingPolicy `json:"posting"`
 			Section     *string               `json:"section"`
 			Icon        *string               `json:"icon"`
-			Name        string                `json:"name"`
+			Name        *string               `json:"name"`
 			Kind        string                `json:"kind"`
-			Description string                `json:"description"`
+			Description *string               `json:"description"`
 		}
 		if r.Method != "DELETE" && !decodeRequest(w, r, &req) {
 			return
 		}
-		req.Name = strings.TrimSpace(req.Name)
-		req.Description = strings.TrimSpace(req.Description)
+		if req.Name != nil {
+			*req.Name = strings.TrimSpace(*req.Name)
+		}
+		if req.Description != nil {
+			*req.Description = strings.TrimSpace(*req.Description)
+		}
 		if req.Icon != nil && !validChannelIcon(*req.Icon) {
 			reject(w, 400, "Неизвестная иконка")
 			return
@@ -589,10 +600,15 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 			if err := requireManager(data, id, false); err != nil {
 				return err
 			}
-			if r.Method != "DELETE" && (!validLabel(req.Name, 60) || (req.Description != "" && !validLabel(req.Description, 200))) {
+			if r.Method != "DELETE" && ((r.Method == "POST" && req.Name == nil) ||
+				(req.Name != nil && !validLabel(*req.Name, 60)) ||
+				(req.Description != nil && *req.Description != "" && !validLabel(*req.Description, 200))) {
 				return fail(400, "Название: 1–60 символов, описание: до 200")
 			}
 			if r.Method == "POST" {
+				if req.Kind == "" {
+					req.Kind = "text"
+				}
 				if req.Kind != "voice" && req.Kind != "text" {
 					return fail(400, "Выберите голосовую или текстовую комнату")
 				}
@@ -600,7 +616,10 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 				if len(data.Channels) >= 64 {
 					return fail(409, "Достигнут лимит комнат теста (64, включая архив)")
 				}
-				result = channel{ID: randomKey(), Name: req.Name, Kind: req.Kind, Description: req.Description}
+				result = channel{ID: randomKey(), Name: *req.Name, Kind: req.Kind}
+				if req.Description != nil {
+					result.Description = *req.Description
+				}
 				if req.Icon != nil {
 					result.Icon = *req.Icon
 				}
@@ -625,6 +644,18 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 				ch.Archived = true
 				delete(data.Messages, ch.ID)
 			} else {
+				if req.Kind != "" && req.Kind != ch.Kind {
+					if req.Kind != "text" && req.Kind != "voice" {
+						return fail(400, "Выберите голосовую или текстовую комнату")
+					}
+					if ch.Kind == "voice" && req.Kind == "text" {
+						if err := presence.ensureVoiceEmpty(r.Context(), ch.ID); err != nil {
+							return err
+						}
+					}
+					ensureSections(data)
+					ch.Kind = req.Kind
+				}
 				if req.Section != nil {
 					if err := assignSection(data, *ch, *req.Section); err != nil {
 						return err
@@ -633,8 +664,12 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 				if err := setChannelPosting(data, ch, req.Posting); err != nil {
 					return err
 				}
-				ch.Name = req.Name
-				ch.Description = req.Description
+				if req.Name != nil {
+					ch.Name = *req.Name
+				}
+				if req.Description != nil {
+					ch.Description = *req.Description
+				}
 				if req.Icon != nil {
 					ch.Icon = *req.Icon
 				}
@@ -700,7 +735,7 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		var result chatMessage
 		err := s.update(func(data *workspaceData) error {
 			ch := findChannel(data, req.Channel)
-			if ch == nil || ch.Kind != "text" {
+			if !hasChat(ch) {
 				return fail(404, "Текстовая комната недоступна")
 			}
 			if findMember(data, id).ChatMutedUntil > time.Now().UnixMilli() {

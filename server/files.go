@@ -76,7 +76,7 @@ func fileAccess(d *workspaceData, actor, ch string, write bool) error {
 		return fail(401, "Войдите в Nimbo заново")
 	}
 	c := findChannel(d, ch)
-	if c == nil || c.Kind != "text" {
+	if !hasChat(c) {
 		return fail(404, "Текстовый канал недоступен")
 	}
 	if write {

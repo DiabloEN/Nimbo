@@ -28,6 +28,7 @@ const sdk = vi.hoisted(() => {
         return { track };
       }),
       setScreenShareEnabled: vi.fn(async () => undefined),
+      publishData: vi.fn(async (_bytes: Uint8Array, _options: unknown) => undefined),
       getTrackPublication: vi.fn(() => undefined as { track: unknown } | undefined),
       unpublishTrack: vi.fn(async (_track: unknown, _stop: boolean) => undefined),
       videoTrackPublications: new Map<string, { track: any }>(),
@@ -139,12 +140,13 @@ describe('useCall lifecycle and audio devices', () => {
   }
   beforeEach(() => {
     sdk.MockRoom.instances.length = 0;
-    vi.stubGlobal('window', { isSecureContext: true, innerHeight: 1080, devicePixelRatio: 1 });
+    vi.stubGlobal('window', { isSecureContext: true, innerHeight: 1080, innerWidth: 1440, devicePixelRatio: 1 });
     vi.stubGlobal('navigator', { mediaDevices: { getDisplayMedia: vi.fn() } });
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(invitation));
   });
   afterEach(async () => {
     for (const call of calls.splice(0)) await call.leave();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -171,7 +173,7 @@ describe('useCall lifecycle and audio devices', () => {
     expect(next.localParticipant.setMicrophoneEnabled).not.toHaveBeenCalled();
     expect(track.stop).not.toHaveBeenCalled();
     expect(fetch).toHaveBeenLastCalledWith(
-      'https://chat.example.org/api/join',
+      'https://chat.example.org/api/join?annotations=1',
       expect.objectContaining({ method: 'POST' }),
     );
   });
@@ -459,6 +461,143 @@ describe('useCall lifecycle and audio devices', () => {
       { name: 'Remote' },
     );
     expect(track.attach).not.toHaveBeenCalled();
+  });
+
+  it('clears the screen mark without a subscribed track, and never restores a muted stopped share after return', async () => {
+    const { call } = create();
+    await call.join(form);
+    const first = sdk.MockRoom.instances[0]!;
+    const publication = { trackSid: 'screen-1', source: 'screen', trackName: 'screen', isMuted: false };
+    const author = { identity: 'author', getTrackPublication: vi.fn(() => publication as typeof publication | undefined) };
+    first.remoteParticipants.set(author.identity, author);
+    first.emit('TrackPublished', publication, author);
+    expect(call.participants.value.find((peer) => peer.identity === author.identity)?.screen).toBe(true);
+    expect(call.videoTiles.value).toEqual([]);
+    publication.isMuted = true;
+    first.emit('TrackMuted', publication, author);
+    expect(call.participants.value.find((peer) => peer.identity === author.identity)?.screen).toBe(false);
+    author.getTrackPublication.mockReturnValue(undefined);
+    first.emit('TrackUnpublished', publication, author);
+    expect(call.participants.value.find((peer) => peer.identity === author.identity)?.screen).toBe(false);
+
+    await call.leave();
+    await call.join(form);
+    const second = sdk.MockRoom.instances[1]!;
+    // The publisher stopped while the viewer was away, leaving a muted SDK publication.
+    publication.isMuted = true;
+    author.getTrackPublication.mockReturnValue(publication);
+    second.remoteParticipants.set(author.identity, author);
+    second.emit('ParticipantConnected', author);
+    expect(call.participants.value.find((peer) => peer.identity === author.identity)?.screen).toBe(false);
+    expect(call.videoTiles.value).toEqual([]);
+    publication.isMuted = false;
+    second.emit('TrackPublished', publication, author);
+    first.emit('TrackUnpublished', publication, author);
+    expect(call.participants.value.find((peer) => peer.identity === author.identity)?.screen).toBe(true);
+  });
+
+  it('reports only visible subscribed screen video, including heartbeat and false on unsubscribe and leave', async () => {
+    vi.useFakeTimers();
+    let covered = false;
+    const documentState = {
+      visibilityState: 'visible',
+      elementFromPoint: () => ({}),
+      createElement: () => ({ append: vi.fn(), remove: vi.fn(), contains: () => !covered }),
+    };
+    vi.stubGlobal('document', documentState);
+    const { call } = create();
+    await call.join(form);
+    const room = sdk.MockRoom.instances[0]!;
+    const author = { identity: 'author', name: 'Author' };
+    room.remoteParticipants.set(author.identity, author);
+    const rect = { width: 0, height: 0, top: 0, bottom: 0, left: 0, right: 0 };
+    const video = {
+      paused: false, readyState: 3, videoWidth: 640, videoHeight: 360,
+      addEventListener: vi.fn(), removeEventListener: vi.fn(),
+      play: vi.fn().mockResolvedValue(undefined), getBoundingClientRect: () => rect,
+    };
+    const track = { kind: 'video', source: 'screen', sid: 'screen-1', attach: vi.fn(() => video), detach: vi.fn(), isMuted: false };
+    const publication = { trackSid: 'screen-1', kind: 'video', isSubscribed: true, isMuted: false, setEnabled: vi.fn(), setVideoDimensions: vi.fn() };
+    room.emit('TrackSubscribed', track, publication, author);
+    const send = room.localParticipant.publishData;
+    const expected = (watching: boolean) => [
+      new TextEncoder().encode(JSON.stringify({ sid: 'screen-1', watching })),
+      { reliable: true, destinationIdentities: ['author'], topic: 'nimbo.screen.viewer.v1' },
+    ];
+    expect(send).not.toHaveBeenCalled();
+    Object.assign(rect, { width: 640, height: 360, bottom: 360, right: 640 });
+    call.refreshVideoLayout();
+    expect(send).toHaveBeenLastCalledWith(...expected(true));
+    vi.advanceTimersByTime(3000);
+    expect(send).toHaveBeenCalledTimes(2);
+    covered = true;
+    call.refreshVideoLayout();
+    expect(send).toHaveBeenLastCalledWith(...expected(false));
+    covered = false;
+    call.refreshVideoLayout();
+    expect(send).toHaveBeenLastCalledWith(...expected(true));
+    call.selectReceiveQuality('audio');
+    expect(send).toHaveBeenLastCalledWith(...expected(false));
+    call.selectReceiveQuality('auto');
+    expect(send).toHaveBeenLastCalledWith(...expected(true));
+    documentState.visibilityState = 'hidden';
+    call.refreshVideoLayout();
+    expect(send).toHaveBeenLastCalledWith(...expected(false));
+    documentState.visibilityState = 'visible';
+    call.refreshVideoLayout();
+    expect(send).toHaveBeenLastCalledWith(...expected(true));
+    room.emit('TrackUnsubscribed', track);
+    expect(send).toHaveBeenLastCalledWith(...expected(false));
+    room.emit('TrackSubscribed', track, publication, author);
+    expect(send).toHaveBeenLastCalledWith(...expected(true));
+    await call.leave();
+    expect(send).toHaveBeenLastCalledWith(...expected(false));
+    const count = send.mock.calls.length;
+    vi.advanceTimersByTime(15000);
+    expect(send).toHaveBeenCalledTimes(count);
+  });
+
+  it('keeps viewer leases only for the current publication and SDK peers, expires or clears them, and ignores ordinary call members', async () => {
+    vi.useFakeTimers();
+    const { call } = create();
+    await call.join(form);
+    const room = sdk.MockRoom.instances[0]!;
+    const viewer = { identity: 'viewer', name: 'Viewer' };
+    const member = { identity: 'member', name: 'Member' };
+    room.remoteParticipants.set(viewer.identity, viewer);
+    room.remoteParticipants.set(member.identity, member);
+    const publication = { trackSid: 'screen-1', track: undefined, isMuted: false };
+    room.localParticipant.getTrackPublication.mockReturnValue(publication);
+    const receive = (sid: string, watching: boolean, peer = viewer, topic = 'nimbo.screen.viewer.v1') =>
+      room.emit('DataReceived', new TextEncoder().encode(JSON.stringify({ sid, watching })), peer, undefined, topic);
+    receive('old-share', true);
+    receive('screen-1', true, { identity: 'unknown', name: 'Unknown' });
+    receive('screen-1', true, viewer, 'other-topic');
+    expect(call.screenViewers.value).toEqual([]);
+    receive('screen-1', true);
+    expect(call.screenViewers.value).toEqual([viewer]);
+    vi.advanceTimersByTime(6000);
+    receive('screen-1', true);
+    vi.advanceTimersByTime(9000);
+    expect(call.screenViewers.value).toEqual([viewer]);
+    vi.advanceTimersByTime(3000);
+    expect(call.screenViewers.value).toEqual([]);
+    receive('screen-1', true);
+    receive('screen-1', false);
+    expect(call.screenViewers.value).toEqual([]);
+    receive('screen-1', true);
+    publication.trackSid = 'screen-2';
+    receive('screen-1', true);
+    expect(call.screenViewers.value).toEqual([]);
+    receive('screen-2', true);
+    room.remoteParticipants.delete(viewer.identity);
+    room.emit('ParticipantDisconnected', viewer);
+    expect(call.screenViewers.value).toEqual([]);
+    room.remoteParticipants.set(viewer.identity, viewer);
+    receive('screen-2', true);
+    room.localParticipant.getTrackPublication.mockReturnValue(undefined);
+    room.emit('LocalTrackUnpublished', { source: 'screen' });
+    expect(call.screenViewers.value).toEqual([]);
   });
 
   it('keeps camera and screen separate and enlarges the existing screen element without recapture', async () => {

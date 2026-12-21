@@ -11,8 +11,8 @@ func setChannelPosting(d *workspaceData, ch *channel, policy *channelPostingPoli
 	if policy == nil {
 		return nil
 	}
-	if ch.Kind != "text" {
-		return fail(400, "Настройка записи доступна только текстовым каналам")
+	if !hasChat(ch) {
+		return fail(400, "Настройка записи недоступна")
 	}
 	if policy.Mode == "everyone" {
 		ch.Posting = nil

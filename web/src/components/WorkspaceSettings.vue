@@ -5,12 +5,13 @@ import AvatarEditor from './AvatarEditor.vue';
 import RoleAssignment from './RoleAssignment.vue';
 import { computed, nextTick, ref, watch } from 'vue';
 
-import { permitted, editableMember, roleLabel } from '../composables/roles';
+import { permitted, editableMember, roleLabel, nicknameColor } from '../composables/roles';
 import ChannelEditor from './ChannelEditor.vue';
 import type { ChannelSection, Channel, Member, Role } from '../composables/useWorkspace';
 const props = defineProps<{
   sections: ChannelSection[];
   view: 'workspace' | 'channels';
+  voiceChat?: boolean;
   roles: Role[];
   avatar: string;
   sectionOrder: string[];
@@ -191,6 +192,7 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
         :channels="channels"
         :section-order="sectionOrder"
         :mutate="mutate"
+        :voice-chat="voiceChat"
       />
     </template>
     <p
@@ -221,7 +223,8 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
             }}</template></span
           >
           <div>
-            <strong>{{ m.name }}{{ m.id === self?.id ? ' ' + t('You') : '' }}</strong
+            <strong :style="{ color: nicknameColor(m) }"
+              >{{ m.name }}{{ m.id === self?.id ? ' ' + t('You') : '' }}</strong
             ><small>{{ m.blocked ? blockLabel(m) : roleLabel(m, roles) }}</small>
           </div>
           <div v-if="editableMember(self, m)" class="member-actions">

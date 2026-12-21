@@ -30,4 +30,18 @@ describe('channel posting', () => {
     expect(canWriteChannel(channel, undefined)).toBe(false);
     expect(canWriteChannel(channel, { ...member, role: 'owner', blocked: true })).toBe(false);
   });
+  it('applies the same posting policy to channels with voice enabled', () => {
+    const voice = { ...channel, kind: 'voice' as const };
+    expect(canWriteChannel(voice, member)).toBe(false);
+    expect(canWriteChannel(voice, { ...member, roleIds: ['authors'] })).toBe(true);
+    expect(canWriteChannel({ ...voice, posting: { mode: 'roles', roleIds: [] } }, member)).toBe(
+      false,
+    );
+    expect(
+      canWriteChannel(
+        { ...voice, posting: { mode: 'roles', roleIds: [] } },
+        { ...member, role: 'owner' },
+      ),
+    ).toBe(true);
+  });
 });

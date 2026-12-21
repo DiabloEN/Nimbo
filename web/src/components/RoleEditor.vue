@@ -2,7 +2,7 @@
 import { uiMessage, t } from '../i18n';
 import { computed, nextTick, ref } from 'vue';
 import type { Member, Role } from '../composables/useWorkspace';
-import { permissionLabels, permitted } from '../composables/roles';
+import { permissionLabels, permitted, validRoleColor } from '../composables/roles';
 const props = defineProps<{
   roles: Role[];
   self?: Member;
@@ -11,14 +11,16 @@ const props = defineProps<{
 }>();
 const editing = ref<string>(),
   name = ref(''),
+  color = ref(''),
   permissions = ref<string[]>([]),
   busy = ref(false),
   error = ref(''),
   removal = ref<Role>(),
   root = ref<HTMLElement>();
-const displayedRoles = computed(() =>
+const displayedRoles = computed<Role[]>(() =>
   editing.value === '' ? [...props.roles, { id: '', name: '', permissions: [] }] : props.roles,
 );
+const supportsColor = computed(() => props.roles.some((role) => typeof role.color === 'string'));
 function canEdit(role: Role) {
   if (role.id === 'owner') return props.self?.role === 'owner';
   return (
@@ -36,6 +38,7 @@ async function edit(role?: Role) {
   if (busy.value) return;
   editing.value = role?.id || '';
   name.value = role?.name || '';
+  color.value = role?.color || '';
   permissions.value = [...(role?.permissions || [])];
   error.value = '';
   removal.value = undefined;
@@ -70,14 +73,16 @@ async function save() {
     error.value = 'Введите название роли.';
     return;
   }
+  if (!validRoleColor(color.value)) return;
   const id = editing.value;
+  const roleColor = supportsColor.value ? { color: color.value } : {};
   await run(() =>
     props.mutate(
       id ? '/api/roles/' + id : '/api/roles',
       id ? 'PATCH' : 'POST',
       id === 'owner'
-        ? { name: name.value.trim() }
-        : { name: name.value.trim(), permissions: permissions.value },
+        ? { name: name.value.trim(), ...roleColor }
+        : { name: name.value.trim(), permissions: permissions.value, ...roleColor },
     ),
   );
 }
@@ -86,7 +91,6 @@ function confirmRemoval(role: Role) {
   removal.value = role;
 }
 function describe(role: Role) {
-  if (role.id === 'owner') return t('TheOwnerHasAllPermissionsOnlyThe');
   return (
     role.permissions.map((p) => uiMessage(permissionLabels[p])).join(' · ') ||
     t('NoAdditionalPermissions')
@@ -120,14 +124,45 @@ function describe(role: Role) {
               :disabled="busy"
             />
             <div v-if="nameOnly(role.id)" class="role-edit-actions">
-              <button class="soft-button" :disabled="busy">{{ t('Save') }}</button
+              <button class="soft-button" :disabled="busy || !validRoleColor(color)">
+                {{ t('Save') }}</button
               ><button type="button" class="text-button" :disabled="busy" @click="cancel">
                 {{ t('Cancel') }}
               </button>
             </div>
           </div>
-          <small v-if="nameOnly(role.id)">{{ describe(role) }}</small>
-          <div v-else class="role-expanded">
+          <div v-if="supportsColor" class="role-color-settings">
+            <label class="role-color-label" :for="'role-color-' + role.id">{{
+              t('RoleNicknameColor')
+            }}</label>
+            <input
+              type="color"
+              class="role-color-picker"
+              :aria-label="t('RoleNicknameColor')"
+              :value="/^#[0-9a-f]{6}$/i.test(color) ? color : '#ededed'"
+              :disabled="busy"
+              @input="color = ($event.target as HTMLInputElement).value"
+            />
+            <input
+              :id="'role-color-' + role.id"
+              v-model="color"
+              class="role-color-value"
+              :aria-invalid="!validRoleColor(color)"
+              placeholder="#RRGGBB"
+              maxlength="7"
+              :disabled="busy"
+              autocomplete="off"
+            />
+            <button
+              type="button"
+              class="text-button"
+              :disabled="busy || !color"
+              @click="color = ''"
+            >
+              {{ t('RoleDefaultColor') }}
+            </button>
+          </div>
+          <div v-if="!nameOnly(role.id)" class="role-expanded">
             <div class="permission-list">
               <label v-for="(title, id) in permissionLabels" :key="id"
                 ><input
@@ -139,7 +174,8 @@ function describe(role: Role) {
               >
             </div>
             <div class="role-edit-actions">
-              <button class="primary" :disabled="busy">{{ t('Save') }}</button
+              <button class="primary" :disabled="busy || !validRoleColor(color)">
+                {{ t('Save') }}</button
               ><button type="button" class="text-button" :disabled="busy" @click="cancel">
                 {{ t('Cancel') }}
               </button>
@@ -150,7 +186,7 @@ function describe(role: Role) {
         <template v-else>
           <div class="role-summary">
             <strong>{{ role.name }}</strong
-            ><small>{{ describe(role) }}</small>
+            ><small v-if="role.id !== 'owner'">{{ describe(role) }}</small>
           </div>
           <div v-if="canEdit(role)" class="member-actions">
             <button
@@ -240,8 +276,42 @@ function describe(role: Role) {
   padding: 9px 12px;
   min-height: 34px;
 }
-.inline-role-form > small {
-  margin-top: 6px;
+.role-color-settings {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.role-color-label {
+  font-size: 12px;
+}
+.role-color-settings input {
+  margin: 0;
+  height: 34px;
+  border: 0;
+  border-radius: 8px;
+  background: #202020;
+}
+.role-color-settings input:focus {
+  background: #303030;
+}
+.role-color-picker {
+  width: 38px;
+  padding: 5px;
+  cursor: pointer;
+}
+.role-color-picker::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+.role-color-value {
+  width: 96px;
+  padding: 8px;
+  font-size: 12px;
+}
+.role-color-value[aria-invalid='true'] {
+  color: #efaaaa;
 }
 .role-expanded .permission-list {
   margin: 18px 0;

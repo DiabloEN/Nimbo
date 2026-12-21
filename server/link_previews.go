@@ -316,7 +316,7 @@ func (s *workspaceStore) registerLinkPreviews(handle func(string, func(http.Resp
 		s.mu.Lock()
 		ch := findChannel(&s.data, q.Get("channel"))
 		found := false
-		if ch != nil && ch.Kind == "text" {
+		if hasChat(ch) {
 			for _, m := range s.data.Messages[ch.ID] {
 				if m.ID == q.Get("message") && !m.Deleted {
 					found = strings.Contains(m.Text, link)

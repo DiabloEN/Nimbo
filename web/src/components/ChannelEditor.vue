@@ -11,19 +11,16 @@ const props = defineProps<{
   sections: ChannelSection[];
   channels: Channel[];
   sectionOrder: string[];
+  voiceChat?: boolean;
   mutate: (path: string, method: string, body?: unknown) => Promise<unknown>;
 }>();
 const posting = ref<PostingPolicy>({ mode: 'everyone', roleIds: [] });
-const editKind = computed(
-  () =>
-    props.sections.find((s) => s.id === adding.value)?.kind ||
-    props.channels.find((c) => c.id === editing.value)?.kind,
-);
-const icon = ref('sound'),
+const editKind = ref<Channel['kind']>('text');
+const icon = ref('hash'),
   targetSection = ref(''),
   sectionEditing = ref<string | null>(null),
   sectionName = ref(''),
-  sectionKind = ref('voice');
+  sectionKind = ref<Channel['kind']>('voice');
 async function editSection(s?: ChannelSection) {
   cancel();
   sectionEditing.value = s?.id || '';
@@ -33,7 +30,7 @@ async function editSection(s?: ChannelSection) {
   document.getElementById(s ? 'section-name-' + s.id : 'new-section-name')?.focus();
 }
 async function saveSection() {
-  if (!sectionName.value.trim()) {
+  if (!props.voiceChat && !sectionName.value.trim()) {
     error.value = 'Введите название секции.';
     return;
   }
@@ -41,7 +38,7 @@ async function saveSection() {
     await props.mutate(
       sectionEditing.value ? '/api/sections/' + sectionEditing.value : '/api/sections',
       sectionEditing.value ? 'PATCH' : 'POST',
-      { name: sectionName.value, kind: sectionKind.value },
+      { name: sectionName.value.trim(), ...(!props.voiceChat ? { kind: sectionKind.value } : {}) },
     );
     sectionEditing.value = null;
   });
@@ -54,13 +51,16 @@ const busy = ref(false),
   removal = ref<Channel>(),
   drag = ref<{ kind: 'section' | 'channel'; id: string; group: string }>();
 const preview = ref<{ sections: string[]; channels: Channel[] }>();
+function sectionTitle(section: ChannelSection) {
+  return section.name || t('UnnamedSection', String(props.sectionOrder.indexOf(section.id) + 1));
+}
 const groups = computed(() =>
   (preview.value?.sections || props.sectionOrder).map((id) => {
     const section = props.sections.find((s) => s.id === id)!;
     return {
       kind: id,
       type: section.kind,
-      title: section.name,
+      title: sectionTitle(section),
       channels: (preview.value?.channels || props.channels).filter(
         (c) => (c.section || c.kind) === id,
       ),
@@ -88,6 +88,7 @@ function edit(ch: Channel) {
   targetSection.value = ch.section || ch.kind;
   adding.value = '';
   name.value = ch.name;
+  editKind.value = ch.kind;
   icon.value = ch.icon || (ch.kind === 'voice' ? 'sound' : 'hash');
 }
 function cancel() {
@@ -95,6 +96,26 @@ function cancel() {
   editing.value = '';
   adding.value = '';
   name.value = '';
+  editKind.value = 'text';
+  icon.value = 'hash';
+}
+async function add(section: string) {
+  cancel();
+  sectionEditing.value = null;
+  targetSection.value = section;
+  adding.value = section;
+  if (!props.voiceChat) {
+    editKind.value = props.sections.find((s) => s.id === section)?.kind || 'text';
+    icon.value = editKind.value === 'voice' ? 'sound' : 'hash';
+  }
+  await nextTick();
+  document.getElementById('new-channel-name-' + section)?.focus();
+}
+function setVoice(enabled: boolean) {
+  const current = props.channels.find((ch) => ch.id === editing.value);
+  if (!current?.icon && icon.value === (editKind.value === 'voice' ? 'sound' : 'hash'))
+    icon.value = enabled ? 'sound' : 'hash';
+  editKind.value = enabled ? 'voice' : 'text';
 }
 async function save() {
   if (!name.value.trim()) {
@@ -108,12 +129,10 @@ async function save() {
       {
         name: name.value,
         section: targetSection.value || adding.value,
-        kind:
-          props.sections.find((s) => s.id === adding.value)?.kind ||
-          props.channels.find((c) => c.id === editing.value)?.kind,
+        kind: editKind.value,
         description: props.channels.find((c) => c.id === editing.value)?.description || '',
         icon: icon.value,
-        ...(editKind.value === 'text' ? { posting: posting.value } : {}),
+        ...(props.voiceChat || editKind.value === 'text' ? { posting: posting.value } : {}),
       },
     );
     cancel();
@@ -157,7 +176,7 @@ function movePointer(e: PointerEvent) {
     width: rect.width,
     title:
       item.kind === 'section'
-        ? props.sections.find((s) => s.id === item.id)?.name || ''
+        ? groups.value.find((s) => s.kind === item.id)?.title || ''
         : props.channels.find((c) => c.id === item.id)?.name || '',
     names:
       item.kind === 'section'
@@ -272,7 +291,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
 </script>
 <template>
   <div class="channel-editor">
-    <p v-if="error" class="form-error" role="alert">{{ uiMessage(error) }}</p>
+    <p v-if="error" class="form-error channel-error" role="alert">{{ uiMessage(error) }}</p>
     <TransitionGroup name="order" tag="div"
       ><section
         v-for="group in groups"
@@ -305,7 +324,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
               v-model="sectionName"
               :aria-label="t('SectionName')"
               maxlength="60"
-              required
+              :required="!voiceChat"
               :disabled="busy"
               @keydown.esc.prevent="sectionEditing = null"
             /><button
@@ -342,7 +361,9 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             @click="editSection(sections.find((s) => s.id === group.kind))"
           >
             {{ group.title }}</button
-          ><span class="section-kind">{{ group.type === 'voice' ? t('Voice') : t('Text') }}</span
+          ><span v-if="!voiceChat" class="section-kind">{{
+            group.type === 'voice' ? t('Voice') : t('Text')
+          }}</span
           ><button
             v-if="!group.channels.length && sections.length > 1"
             class="text-button"
@@ -355,12 +376,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             class="text-button"
             :disabled="busy"
             :aria-label="t('WebAddChannel1', group.title)"
-            @click="
-              cancel();
-              targetSection = group.kind;
-              adding = group.kind;
-              icon = group.type === 'voice' ? 'sound' : 'hash';
-            "
+            @click="add(group.kind)"
           >
             <AppIcon name="plus" :size="16" />{{ t('Add') }}
           </button>
@@ -400,14 +416,22 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
                 @keydown.esc.prevent="cancel"
               /><select v-model="targetSection" :aria-label="t('ChannelSection')" :disabled="busy">
                 <option
-                  v-for="s in sections.filter((s) => s.kind === ch.kind)"
+                  v-for="s in sections.filter((s) => voiceChat || s.kind === ch.kind)"
                   :key="s.id"
                   :value="s.id"
                 >
-                  {{ s.name }}
+                  {{ sectionTitle(s) }}
                 </option></select
+              ><label v-if="voiceChat" class="channel-voice-toggle"
+                ><input
+                  type="checkbox"
+                  role="switch"
+                  :checked="editKind === 'voice'"
+                  :disabled="busy"
+                  @change="setVoice(($event.target as HTMLInputElement).checked)"
+                />{{ t('ChannelVoiceChat') }}</label
               ><ChannelPostingSettings
-                v-if="ch.kind === 'text'"
+                v-if="voiceChat || editKind === 'text'"
                 v-model="posting"
                 :roles="roles"
                 :disabled="busy"
@@ -434,7 +458,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
               ><strong
                 >{{ ch.name
                 }}<small v-if="ch.posting?.mode === 'roles'" class="posting-hint">{{
-                  t('PostByRole')
+                  ch.posting.roleIds.length ? t('PostByRole') : t('OwnerOnly')
                 }}</small></strong
               ><button
                 class="text-button"
@@ -458,12 +482,27 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
           @submit.prevent="save"
         >
           <ChannelIconPicker v-model="icon" :disabled="busy" /><input
+            :id="'new-channel-name-' + group.kind"
             v-model="name"
             :aria-label="t('NewChannelName')"
             :placeholder="t('ChannelName')"
             required
             maxlength="60"
+            :disabled="busy"
             @keydown.esc="cancel"
+          /><label v-if="voiceChat" class="channel-voice-toggle"
+            ><input
+              type="checkbox"
+              role="switch"
+              :checked="editKind === 'voice'"
+              :disabled="busy"
+              @change="setVoice(($event.target as HTMLInputElement).checked)"
+            />{{ t('ChannelVoiceChat') }}</label
+          ><ChannelPostingSettings
+            v-if="voiceChat || editKind === 'text'"
+            v-model="posting"
+            :roles="roles"
+            :disabled="busy"
           /><button class="text-button" :disabled="busy">{{ t('Create') }}</button
           ><button
             type="button"
@@ -473,13 +512,8 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             :title="t('Cancel')"
             @click="cancel"
           >
-            <AppIcon name="close" :size="16" /></button
-          ><ChannelPostingSettings
-            v-if="group.type === 'text'"
-            v-model="posting"
-            :roles="roles"
-            :disabled="busy"
-          />
+            <AppIcon name="close" :size="16" />
+          </button>
         </form></section
     ></TransitionGroup>
     <div class="section-tools">
@@ -489,11 +523,12 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
           v-model="sectionName"
           :aria-label="t('NewSectionName')"
           :placeholder="t('SectionName')"
-          required
+          :required="!voiceChat"
           maxlength="60"
           :disabled="busy"
           @keydown.esc.prevent="sectionEditing = null"
         /><AppSelect
+          v-if="!voiceChat"
           id="new-section-kind"
           :label="t('SectionType')"
           v-model="sectionKind"
@@ -653,9 +688,6 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
   .channel-group header {
     flex-wrap: wrap;
   }
-  .section-kind {
-    font-size: 9px;
-  }
   .inline-channel-form {
     flex-wrap: wrap;
   }
@@ -715,13 +747,13 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
 }
 .inline-channel-form {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   flex: 1;
   min-width: 0;
 }
-.inline-channel-form input {
+.inline-channel-form > input {
   margin: 0;
   padding: 10px;
   flex: 1;
@@ -730,6 +762,60 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
 .inline-channel-form button {
   flex-shrink: 0;
   padding: 8px;
+}
+.channel-voice-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  margin: 0;
+  color: #ccc;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.channel-voice-toggle input {
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  align-items: center;
+  width: 30px;
+  height: 18px;
+  padding: 3px;
+  margin: 0;
+  border: 0;
+  border-radius: 9px;
+  background: #444;
+  cursor: pointer;
+}
+.channel-voice-toggle input::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ddd;
+}
+.channel-voice-toggle input:checked {
+  background: #3977ab;
+}
+.channel-voice-toggle input:checked::before {
+  transform: translateX(12px);
+  background: #fff;
+}
+.channel-voice-toggle input:focus-visible {
+  outline: none;
+  filter: brightness(1.5);
+}
+.channel-voice-toggle input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.channel-error {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 1100;
+  max-width: min(420px, calc(100vw - 32px));
 }
 .new-channel {
   padding-left: 22px;
@@ -741,7 +827,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
   .inline-channel-form {
     flex-wrap: wrap;
   }
-  .inline-channel-form input {
+  .inline-channel-form > input {
     flex-basis: 100%;
   }
 }

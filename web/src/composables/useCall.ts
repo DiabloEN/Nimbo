@@ -17,6 +17,7 @@ import type {
   LocalVideoTrack,
   RemoteAudioTrack,
   RemoteTrackPublication,
+  TrackPublication,
   VideoCaptureOptions,
 } from 'livekit-client';
 import {
@@ -40,11 +41,24 @@ import videoOnSound from '../assets/sounds/voice-video-on.wav';
 import videoOffSound from '../assets/sounds/voice-video-off.wav';
 
 type MediaKind = 'mic' | 'camera' | 'screen';
+const screenViewerTopic = 'nimbo.screen.viewer.v1';
+const viewerHeartbeat = 3000;
+const viewerTTL = 10000;
+type ScreenViewer = { identity: string; name: string };
+type ScreenTarget = { identity: string; sid: string };
+function screenPublication(peer: Participant) {
+  const publication = peer.getTrackPublication?.(Track.Source.ScreenShare);
+  return publication && !publication.isMuted ? publication : undefined;
+}
+function hasScreen(peer: Participant) {
+  const publication = peer.getTrackPublication?.(Track.Source.ScreenShare);
+  return !!publication && (!publication.isMuted || !retainedWindowsScreen(publication));
+}
 function mediaState(peer: Participant) {
   return {
     mic: !!peer.isMicrophoneEnabled,
     camera: !!peer.isCameraEnabled,
-    screen: !!peer.isScreenShareEnabled,
+    screen: hasScreen(peer),
   };
 }
 
@@ -259,6 +273,117 @@ export function useCall(
   >();
   const videoHosts = new Map<string, HTMLElement>();
   const videoTiles = ref<VideoTile[]>([]);
+  const screenViewers = ref<ScreenViewer[]>([]);
+  const viewerLeases = new Map<string, ScreenViewer & { seen: number }>();
+  const reportedScreens = new Map<string, ScreenTarget & { sent: number }>();
+  let viewedLocalSid = '';
+  let viewerTimer: ReturnType<typeof setInterval> | undefined;
+  function syncScreenViewers() {
+    const next = [...viewerLeases.values()].map(({ identity, name }) => ({ identity, name }));
+    if (
+      next.length !== screenViewers.value.length ||
+      next.some((viewer, index) => viewer.identity !== screenViewers.value[index]?.identity ||
+        viewer.name !== screenViewers.value[index]?.name)
+    ) {
+      screenViewers.value = next;
+    }
+  }
+  function refreshViewerLeases(current: Room | null) {
+    const sid = current?.state === 'connected'
+      ? screenPublication(current.localParticipant)?.trackSid || ''
+      : '';
+    if (viewedLocalSid !== sid) {
+      viewedLocalSid = sid;
+      viewerLeases.clear();
+    }
+    for (const [identity, lease] of viewerLeases) {
+      if (!current?.remoteParticipants.has(identity) || Date.now() - lease.seen >= viewerTTL)
+        viewerLeases.delete(identity);
+    }
+    syncScreenViewers();
+  }
+  function reportScreen(current: Room, target: ScreenTarget, watching: boolean) {
+    const payload = new TextEncoder().encode(JSON.stringify({ sid: target.sid, watching }));
+    void current.localParticipant
+      .publishData(payload, {
+        reliable: true,
+        destinationIdentities: [target.identity],
+        topic: screenViewerTopic,
+      })
+      .catch(() => { /* A later heartbeat retries after a transient interruption. */ });
+  }
+  function screenVisible(video: HTMLVideoElement, container: HTMLElement) {
+    const rect = video.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(window.innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(window.innerHeight, rect.bottom);
+    if (!(right > left && bottom > top)) return false;
+    if (!document.elementFromPoint) return true;
+    // An enlarged player can occlude the inline previews beneath it.
+    return [0.5, 0.25, 0.75].some((fraction) => {
+      const hit = document.elementFromPoint(left + (right - left) * fraction, top + (bottom - top) * fraction);
+      return !!hit && container.contains(hit);
+    });
+  }
+  function updateScreenReports() {
+    const current = room;
+    if (!current || current.state !== 'connected') return;
+    const visible = new Map<string, ScreenTarget>();
+    if (receiveQuality.value !== 'audio' && globalThis.document?.visibilityState !== 'hidden') {
+      for (const [track, item] of attachments) {
+        const tile = item.tile;
+        const video = item.element as HTMLVideoElement;
+        if (!tile || tile.local || tile.source !== 'screen' || tile.paused || !tile.streamId ||
+            !item.publication?.isSubscribed || item.publication.isMuted || track.isMuted ||
+            video.paused || video.readyState < 2 || !video.videoWidth || !video.videoHeight ||
+            !current.remoteParticipants.has(tile.participantId)) continue;
+        if (screenVisible(video, item.container)) {
+          visible.set(tile.streamId, { identity: tile.participantId, sid: tile.streamId });
+        }
+      }
+    }
+    for (const [sid, target] of reportedScreens) {
+      if (visible.has(sid)) continue;
+      reportScreen(current, target, false);
+      reportedScreens.delete(sid);
+    }
+    const now = Date.now();
+    for (const [sid, target] of visible) {
+      const last = reportedScreens.get(sid);
+      if (last && now - last.sent < viewerHeartbeat) continue;
+      reportScreen(current, target, true);
+      reportedScreens.set(sid, { ...target, sent: now });
+    }
+  }
+  function stopScreenReports(current: Room | null) {
+    if (current?.state === 'connected') {
+      for (const target of reportedScreens.values()) reportScreen(current, target, false);
+    }
+    reportedScreens.clear();
+    viewerLeases.clear();
+    viewedLocalSid = '';
+    syncScreenViewers();
+  }
+  function receiveScreenReport(
+    current: Room,
+    bytes: Uint8Array,
+    peer: Participant | undefined,
+    topic: string | undefined,
+  ) {
+    if (topic !== screenViewerTopic || !peer || current.remoteParticipants.get(peer.identity) !== peer || bytes.length > 512) return;
+    refreshViewerLeases(current);
+    if (!viewedLocalSid) return;
+    try {
+      const data = JSON.parse(new TextDecoder().decode(bytes));
+      if (data.sid !== viewedLocalSid || typeof data.watching !== 'boolean') return;
+      if (data.watching) {
+        viewerLeases.set(peer.identity, { identity: peer.identity, name: peer.name || '', seen: Date.now() });
+      }
+      else viewerLeases.delete(peer.identity);
+      syncScreenViewers();
+    } catch {
+      /* Ignore malformed data packets. */
+    }
+  }
   let tileCounter = 0;
   const limiter = createVideoLimiter();
   let qualityTimer: ReturnType<typeof setInterval> | undefined;
@@ -333,6 +458,7 @@ export function useCall(
         hidden,
       );
     }
+    updateScreenReports();
   }
   const participants = ref<
     {
@@ -399,9 +525,10 @@ export function useCall(
           mic: p.isMicrophoneEnabled,
           micKnown: true,
           camera: p.isCameraEnabled,
-          screen: p.isScreenShareEnabled,
+          screen: hasScreen(p),
         }))
       : [];
+    refreshViewerLeases(room);
   }
   function removeTrack(track: MediaTrack) {
     const owner = audioOwners.get(track);
@@ -432,6 +559,14 @@ export function useCall(
       attachments.delete(track);
       if (item.tile) videoHosts.delete(item.tile.id);
       syncVideoTiles();
+      if (item.tile?.source === 'screen') updateScreenReports();
+    }
+  }
+  function removeVideoPublication(publication: TrackPublication, peer: Participant | undefined) {
+    if (publication.track?.kind === 'video') removeTrack(publication.track);
+    for (const [track, item] of attachments) {
+      if (item.publication === publication || (peer && item.tile?.participantId === peer.identity &&
+          publication.trackSid && item.tile.streamId === publication.trackSid)) removeTrack(track);
     }
   }
   function attachTrack(
@@ -486,7 +621,7 @@ export function useCall(
         name: participant.name || 'Гость',
         source: track.source === Track.Source.ScreenShare ? 'screen' : 'camera',
         local,
-        streamId: track.sid,
+        streamId: publication?.trackSid || track.sid,
         displaySurface: local
           ? track.mediaStreamTrack?.getSettings?.().displaySurface
           : screenSurface(publication?.trackName),
@@ -527,9 +662,17 @@ export function useCall(
       };
       video.addEventListener('loadedmetadata', updateSize);
       video.addEventListener('resize', updateSize);
+      if (tile.source === 'screen' && !local) {
+        video.addEventListener('playing', updateScreenReports);
+        video.addEventListener('pause', updateScreenReports);
+      }
       attachments.get(track)!.cleanup = () => {
         video.removeEventListener('loadedmetadata', updateSize);
         video.removeEventListener('resize', updateSize);
+        if (tile.source === 'screen' && !local) {
+          video.removeEventListener('playing', updateScreenReports);
+          video.removeEventListener('pause', updateScreenReports);
+        }
       };
       updateSize();
     }
@@ -555,7 +698,11 @@ export function useCall(
     joining.value = false;
     clearInterval(qualityTimer);
     qualityTimer = undefined;
+    clearInterval(viewerTimer);
+    viewerTimer = undefined;
+    globalThis.document?.removeEventListener?.('visibilitychange', applyReceive);
     const previous = room;
+    stopScreenReports(previous);
     const previousContext = playbackContext;
     playbackContext = undefined;
     room = null;
@@ -583,7 +730,7 @@ export function useCall(
     const guard = generation;
     try {
       // Obtain admission before leaving the old channel. No new device is opened.
-      const response = await serverFetch(origin, command ? '/api/voice-move/join' : '/api/join', {
+      const response = await serverFetch(origin, command ? '/api/voice-move/join?annotations=1' : '/api/join?annotations=1', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session },
         signal: AbortSignal.timeout(8000),
@@ -678,7 +825,7 @@ export function useCall(
       const origin = form.origin || activeServer.value;
       let invitation = prepared;
       if (!invitation) {
-        const response = await serverFetch(origin, '/api/join', {
+        const response = await serverFetch(origin, '/api/join?annotations=1', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -723,8 +870,10 @@ export function useCall(
         audioCaptureDefaults: micOptions(),
       });
       const active = candidate;
-      active.on(RoomEvent.DataReceived, (_data, participant, _kind, topic) => {
-        if (room === active && !participant && topic === 'nimbo.voice-move') moveRequested.value++;
+      active.on(RoomEvent.DataReceived, (data, participant, _kind, topic) => {
+        if (room !== active) return;
+        if (!participant && topic === 'nimbo.voice-move') moveRequested.value++;
+        receiveScreenReport(active, data, participant, topic);
       });
       room = active;
       sync();
@@ -732,9 +881,14 @@ export function useCall(
         if (room === active) {
           attachTrack(track, participant, false, publication);
           applyReceive();
+          sync();
         }
       });
-      active.on(RoomEvent.TrackUnsubscribed, removeTrack);
+      active.on(RoomEvent.TrackUnsubscribed, (track) => {
+        if (room !== active) return;
+        removeTrack(track);
+        sync();
+      });
       active.on(RoomEvent.LocalTrackPublished, (publication, participant) => {
         if (room !== active) return;
         trackMedia(participant, publication.source, !publication.isMuted);
@@ -749,8 +903,8 @@ export function useCall(
       active.on(RoomEvent.LocalTrackUnpublished, (publication) => {
         if (room !== active) return;
         trackMedia(active.localParticipant, publication.source, false);
-        if (publication.track) removeTrack(publication.track);
-        if (room === active) sync();
+        removeVideoPublication(publication, active.localParticipant);
+        sync();
         if (publication.source === Track.Source.ScreenShare) {
           const audio = active.localParticipant.getTrackPublication(
             Track.Source.ScreenShareAudio,
@@ -778,28 +932,38 @@ export function useCall(
         state[kind] = enabled;
         mediaCue(active, kind, enabled);
       }
-      active.on(RoomEvent.TrackPublished, (pub, peer) =>
-        trackMedia(peer, pub.source, !pub.isMuted),
-      );
-      active.on(RoomEvent.TrackUnpublished, (pub, peer) => trackMedia(peer, pub.source, false));
+      active.on(RoomEvent.TrackPublished, (pub, peer) => {
+        if (room !== active) return;
+        trackMedia(peer, pub.source, !pub.isMuted);
+        sync();
+      });
+      active.on(RoomEvent.TrackUnpublished, (pub, peer) => {
+        if (room !== active) return;
+        trackMedia(peer, pub.source, false);
+        removeVideoPublication(pub, peer);
+        sync();
+      });
       // Camera disable mutes a publication; it need not unpublish/unsubscribe it.
       active.on(RoomEvent.TrackMuted, (publication, participant) => {
         if (room !== active) return;
         if (participant) trackMedia(participant, publication.source, false);
-        if (publication.track?.kind === 'video') {
+        if (retainedWindowsScreen(publication)) {
+          removeVideoPublication(publication, participant);
+        } else if (publication.track?.kind === 'video') {
           const tile = attachments.get(publication.track)?.tile;
-          if (tile?.source === 'screen' && !retainedWindowsScreen(publication)) {
+          if (tile?.source === 'screen') {
             // A browser capture pause is not the end of the publication. Keep its
             // host and viewer selection so resuming does not lose the open player.
             tile.paused = true;
             syncVideoTiles();
-          } else removeTrack(publication.track);
+          } else removeVideoPublication(publication, participant);
         }
         if (publication === active.localParticipant.getTrackPublication(Track.Source.ScreenShare)) {
           const audio = active.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio);
           if (audio) void audio.mute().catch(() => audio.track?.stop());
         }
         sync();
+        updateScreenReports();
       });
       active.on(RoomEvent.TrackUnmuted, (publication, participant) => {
         if (room !== active) return;
@@ -819,6 +983,7 @@ export function useCall(
               : (publication as RemoteTrackPublication),
           );
         sync();
+        updateScreenReports();
       });
       let peers: Set<string> | undefined;
       const seedPeers = () => {
@@ -844,6 +1009,12 @@ export function useCall(
         void peerChanged(peer, true);
       });
       active.on(RoomEvent.ParticipantDisconnected, (peer) => {
+        if (room !== active) return;
+        for (const [track, item] of attachments) {
+          if (item.tile?.participantId === peer.identity && !item.tile.local) removeTrack(track);
+        }
+        viewerLeases.delete(peer.identity);
+        syncScreenViewers();
         void peerChanged(peer, false);
       });
       active.on(RoomEvent.ActiveSpeakersChanged, () => {
@@ -855,14 +1026,32 @@ export function useCall(
       active.on(RoomEvent.Reconnecting, () => {
         if (room === active) {
           peers = undefined;
+          stopScreenReports(active);
           sync();
           status.value = 'Соединение потеряно. Пробуем восстановить…';
         }
       });
       active.on(RoomEvent.Reconnected, () => {
         if (room === active) {
+          for (const [track, item] of attachments) {
+            if (item.tile?.source !== 'screen') continue;
+            const peer = item.tile.local ? active.localParticipant : active.remoteParticipants.get(item.tile.participantId);
+            const publication = peer?.getTrackPublication?.(Track.Source.ScreenShare);
+            if (!publication || publication.track !== track || (publication.isMuted && retainedWindowsScreen(publication))) {
+              removeTrack(track);
+            } else {
+              item.tile.paused = publication.isMuted;
+            }
+          }
+          for (const peer of active.remoteParticipants.values()) {
+            const publication = peer.getTrackPublication?.(Track.Source.ScreenShare);
+            if (publication?.track && publication.isSubscribed)
+              attachTrack(publication.track, peer, false, publication);
+          }
+          syncVideoTiles();
           seedPeers();
           sync();
+          applyReceive();
           status.value = 'Связь восстановлена.';
         }
       });
@@ -893,6 +1082,12 @@ export function useCall(
       sync();
       seedPeers();
       speakingMeter.start();
+      globalThis.document?.addEventListener?.('visibilitychange', applyReceive);
+      viewerTimer = setInterval(() => {
+        if (room !== active) return;
+        refreshViewerLeases(active);
+        updateScreenReports();
+      }, viewerHeartbeat);
       qualityTimer = setInterval(() => {
         if (room !== active) return;
         applyReceive();
@@ -1123,6 +1318,7 @@ export function useCall(
     volumeFor,
     setParticipantVolume,
     videoTiles,
+    screenViewers,
     bindVideoHost,
     refreshVideoLayout: applyReceive,
     videoCount,

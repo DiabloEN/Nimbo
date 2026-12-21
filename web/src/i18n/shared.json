@@ -756,8 +756,8 @@
     "Create and assign roles"
   ],
   "TheOwnerHasAllPermissionsOnlyThe": [
-    "Все права владельца закреплены. Можно изменить только название.",
-    "The owner has all permissions. Only the name can be changed."
+    "Все права владельца закреплены. Можно изменить название и цвет ника.",
+    "The owner has all permissions. The name and nickname color can be changed."
   ],
   "NoAdditionalPermissions": [
     "Без дополнительных разрешений",
@@ -766,6 +766,18 @@
   "RoleName": [
     "Название роли",
     "Role name"
+  ],
+  "RoleNicknameColor": [
+    "Цвет ника",
+    "Nickname color"
+  ],
+  "RoleDefaultColor": [
+    "Стандартный цвет",
+    "Default color"
+  ],
+  "RoleColorContrast": [
+    "Выберите цвет ника с контрастом не ниже 4,5:1 (#RRGGBB)",
+    "Choose a nickname color with a contrast of at least 4.5:1 (#RRGGBB)"
   ],
   "Save": [
     "Сохранить",
@@ -2736,12 +2748,12 @@
     "Unknown or duplicate permission"
   ],
   "ServerOnlyTheOwnerCanRenameTheOwner": [
-    "Название роли владельца может менять только владелец",
-    "Only the owner can rename the owner role"
+    "Название и цвет роли владельца может менять только владелец",
+    "Only the owner can change the owner role name and color"
   ],
   "ServerTheOwnerRoleCanOnlyBeRenamed": [
-    "Роль владельца можно только переименовать; её права закреплены",
-    "The owner role can only be renamed. Its permissions are fixed"
+    "У роли владельца можно менять название и цвет; её права закреплены",
+    "The owner role name and color can be changed. Its permissions are fixed"
   ],
   "ServerUpTo64RolesAreSupported": [
     "Не более 64 ролей",
@@ -2752,8 +2764,8 @@
     "Role not found"
   ],
   "ServerTheBaseRoleCanOnlyBeRenamed": [
-    "Базовую роль можно только переименовать",
-    "The base role can only be renamed"
+    "У базовой роли можно менять только название и цвет",
+    "Only the base role name and color can be changed"
   ],
   "ServerTheBaseAdministratorRoleCannotBeRemoved": [
     "Базовую роль администратора нельзя удалить",

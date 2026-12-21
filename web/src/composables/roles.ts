@@ -1,5 +1,22 @@
 import { t } from '../i18n';
 import type { Member, Role } from './useWorkspace';
+export function nicknameColor(member?: Member) {
+  return member?.nicknameColor && /^#[0-9a-f]{6}$/i.test(member.nicknameColor)
+    ? member.nicknameColor
+    : undefined;
+}
+export function validRoleColor(color: string) {
+  if (!color) return true;
+  if (!/^#[0-9a-f]{6}$/i.test(color)) return false;
+  const linear = (component: number) => {
+    const v = component / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  };
+  const rgb = Number.parseInt(color.slice(1), 16);
+  const luminance =
+    0.2126 * linear(rgb >> 16) + 0.7152 * linear((rgb >> 8) & 255) + 0.0722 * linear(rgb & 255);
+  return (luminance + 0.05) / (linear(48) + 0.05) >= 4.5;
+}
 export const permissionLabels: Record<string, string> = {
   manage_server: 'Название, подпись и аватар сервера',
   manage_channels: 'Создание и изменение каналов',

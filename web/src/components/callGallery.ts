@@ -1,0 +1,40 @@
+const aspectRatio = 16 / 9;
+
+export function fitGallery(width: number, height: number, count: number) {
+  if (width <= 0 || height <= 0 || count <= 0)
+    return { columns: 1, rows: 0, tile: 0, gap: 0, line: 0, tileHeight: 0 };
+
+  // Keep the gaps proportional even when a narrow stage contains many participants.
+  const normalGap = count > 12 || width < 450 || height < 230 ? 6 : width < 800 ? 10 : 14;
+  const gap =
+    Math.floor(
+      Math.min(normalGap, Math.min(width, height) / Math.max(1, Math.sqrt(count) * 3)) * 16,
+    ) / 16;
+  let best = 0;
+  let columns = 1;
+  for (let candidate = 1; candidate <= count; candidate++) {
+    const rows = Math.ceil(count / candidate);
+    const tile = Math.min(
+      (width - (candidate - 1) * gap) / candidate,
+      ((height - (rows - 1) * gap) / rows) * aspectRatio,
+    );
+    if (tile > best) {
+      best = tile;
+      columns = candidate;
+    }
+  }
+
+  // Round down to avoid a flex row wrapping at fractional device-pixel widths.
+  const tile = Math.floor(best * 16) / 16;
+  const rows = Math.ceil(count / columns);
+  // Use spare vertical space up to a square without narrowing a 16:9 video.
+  const tileHeight = Math.min(tile, Math.floor(((height - (rows - 1) * gap) / rows) * 16) / 16);
+  return {
+    columns,
+    rows,
+    tileHeight,
+    tile,
+    gap,
+    line: columns * tile + (columns - 1) * gap,
+  };
+}

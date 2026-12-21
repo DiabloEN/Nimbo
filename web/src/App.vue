@@ -36,7 +36,7 @@ import InvitationSettings from './components/InvitationSettings.vue';
 import EffectPicker from './components/EffectPicker.vue';
 import QuickEffects from './components/QuickEffects.vue';
 import DockNotice from './components/DockNotice.vue';
-import { roleLabel, editableMember } from './composables/roles';
+import { roleLabel, editableMember, nicknameColor } from './composables/roles';
 import MemberMenu from './components/MemberMenu.vue';
 import PasswordInput from './components/PasswordInput.vue';
 import AppIcon from './components/AppIcon.vue';
@@ -160,9 +160,12 @@ const localProfileOpen = ref(false);
 const personal = ref(profileLibrary.current() || readProfile()),
   importPreview = ref<ProfileFile>(),
   transferNote = ref('');
-const initialNavigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+const initialNavigation = performance.getEntriesByType('navigation')[0] as
+  | PerformanceNavigationTiming
+  | undefined;
 const initialServerLink = openedServerLink(location.href, initialNavigation?.type);
-if (!location.hash.startsWith('#/connect/') && !initialServerLink) restoreServerOrigin(personal.value.servers);
+if (!location.hash.startsWith('#/connect/') && !initialServerLink)
+  restoreServerOrigin(personal.value.servers);
 const initialEntry = personal.value.servers.find((s) => s.url === activeServer.value);
 if (initialEntry) profileKey.value = initialEntry.profileKey;
 const browserLanguages = ref(navigator.languages);
@@ -238,7 +241,10 @@ try {
   /* optional preference */
 }
 function toggleMembers() {
-  membersExpanded.value = !membersExpanded.value;
+  if (window.matchMedia('(max-width:800px)').matches && !navigationOpen.value) {
+    navigationOpen.value = true;
+    membersExpanded.value = true;
+  } else membersExpanded.value = !membersExpanded.value;
   try {
     localStorage.setItem('nimbo-members-expanded', String(membersExpanded.value));
   } catch {
@@ -290,7 +296,12 @@ const cameraOptions = computed(() =>
 );
 const form = reactive({ name: '', password: '', withMic: true });
 const signInTarget = ref('');
-const returnWithProfile = computed(() => !!signInTarget.value && !form.password && personal.value.servers.some(s => s.url === signInTarget.value));
+const returnWithProfile = computed(
+  () =>
+    !!signInTarget.value &&
+    !form.password &&
+    personal.value.servers.some((s) => s.url === signInTarget.value),
+);
 const requestedServer = ref<ReturnType<typeof readServerLink>>();
 function useLoginLink(raw: string, plainOrigin = false) {
   const link = readServerLink(raw, { plainOrigin });
@@ -314,8 +325,6 @@ const { unread, markRead } = useUnreadChannels(
   workspace.chatActivity,
 );
 const selectedChannel = computed(() => rooms.value.find((r) => r.id === selectedId.value));
-const voiceRooms = computed(() => rooms.value.filter((r) => r.kind === 'voice'));
-const textRooms = computed(() => rooms.value.filter((r) => r.kind === 'text'));
 const isText = computed(() => selectedChannel.value?.kind === 'text');
 type VoiceLocation = {
   origin: string;
@@ -333,7 +342,28 @@ const foreignVoice = computed(() => !!voice.value && voice.value.origin !== acti
 const viewingCall = computed(
   () => !!localVoiceRoom.value && selectedId.value === localVoiceRoom.value,
 );
-const compactDock = computed(() => page.value === '/room' && (isText.value || foreignVoice.value));
+const voiceChat = computed(
+  () => workspace.voiceChat.value && selectedChannel.value?.kind === 'voice',
+);
+const showConversation = computed(() => isText.value || voiceChat.value);
+const splitCall = computed(() => voiceChat.value && viewingCall.value);
+const chatOnly = computed(() => showConversation.value && !splitCall.value);
+const compactDock = computed(
+  () => page.value === '/room' && (chatOnly.value || foreignVoice.value),
+);
+const navigationOpen = ref(false);
+function openChannelChat(id: string) {
+  if (!rooms.value.some((r) => r.id === id)) return;
+  selectedId.value = id;
+  navigate('/room');
+}
+watch(
+  [selectedId, showConversation],
+  ([id, enabled]) => {
+    void workspace.selectText(enabled ? id : '');
+  },
+  { flush: 'sync' },
+);
 const roomTitle = computed(() => selectedChannel.value?.name || t('WebWorkspace'));
 const invite = ref<HTMLDialogElement | null>(null),
   copied = ref('');
@@ -388,7 +418,6 @@ const sections = [
 const hotkeys = useHotkeys(workspace.selfId, (id) => {
   if (!authenticated.value) return;
   if (id === 'members') {
-    navigate('/room');
     toggleMembers();
     return;
   }
@@ -446,6 +475,7 @@ function initials(name: string) {
   return name.trim().slice(0, 2).toUpperCase() || 'Н';
 }
 function navigate(path: string) {
+  navigationOpen.value = false;
   currentPath.value = path;
   if (window.location.hash !== '#' + path) window.location.hash = path;
 }
@@ -455,7 +485,6 @@ function openHome() {
   if (!first) return;
   selectedId.value = first.id;
   homeScrollRequest.value++;
-  void workspace.selectText(first.kind === 'text' ? first.id : '');
 }
 const enrollmentPage = location.hash.startsWith('#/enroll/');
 const resolvingEntry = ref(true);
@@ -671,7 +700,8 @@ async function signIn() {
   useLoginLink(form.password);
   if (signInTarget.value) {
     selectServerOrigin(signInTarget.value);
-    profileKey.value = personal.value.servers.find((s) => s.url === signInTarget.value)?.profileKey || '';
+    profileKey.value =
+      personal.value.servers.find((s) => s.url === signInTarget.value)?.profileKey || '';
   }
   if (!(await access.signIn(form.name, form.password, returnWithProfile.value))) return;
   finishSignIn(true);
@@ -1316,13 +1346,16 @@ function leaveRoom() {
 }
 async function returnToCall() {
   const original = voice.value;
+  if (original && localVoiceRoom.value) {
+    openChannelChat(original.room);
+    return;
+  }
   const server = personal.value.servers.find((s) => s.url === original?.origin);
   if (!original || !server) return;
   await switchServer(server);
   if (voice.value === original && locked.value && localVoiceRoom.value === original.room) {
     selectedId.value = original.room;
     navigate('/room');
-    void workspace.selectText('');
   }
 }
 async function chooseRoom(id: string) {
@@ -1330,11 +1363,7 @@ async function chooseRoom(id: string) {
   if (!ch) return;
   selectedId.value = id;
   navigate('/room');
-  if (ch.kind === 'text') {
-    void workspace.selectText(id);
-    return;
-  }
-  void workspace.selectText('');
+  if (ch.kind === 'text') return;
   if (joining.value || changingRoom || (id === localVoiceRoom.value && hasRoom.value)) return;
   clearResume();
   changingRoom = true;
@@ -1433,9 +1462,7 @@ watch(rooms, () => {
     selectedId.value =
       rooms.value.find((r) => r.id === requested)?.id || firstChannel.value?.id || '';
   }
-  void workspace.selectText(
-    rooms.value.find((r) => r.id === selectedId.value)?.kind === 'text' ? selectedId.value : '',
-  );
+  void workspace.selectText(showConversation.value ? selectedId.value : '');
 });
 watch(
   () => messages.value.at(-1)?.id,
@@ -1544,7 +1571,8 @@ async function restoreSignIn() {
         applyPersonal(cookieProfile);
       } catch (e) {
         access.reset();
-        transferNote.value = e instanceof Error ? e.message : 'Профиль не сохранился в браузере. Скачайте его файл.';
+        transferNote.value =
+          e instanceof Error ? e.message : 'Профиль не сохранился в браузере. Скачайте его файл.';
         return;
       }
     }
@@ -1555,7 +1583,13 @@ async function restoreSignIn() {
       () => void restoreSignIn(),
       Math.min(15000, 3000 * ++restoreAttempts),
     );
-  } else if (!linked && !ownEntry && personal.value.name && !form.password && currentPath.value !== '/login') {
+  } else if (
+    !linked &&
+    !ownEntry &&
+    personal.value.name &&
+    !form.password &&
+    currentPath.value !== '/login'
+  ) {
     localProfileOpen.value = true;
   }
 }
@@ -1632,7 +1666,11 @@ onBeforeUnmount(() => {
     :busy="restoring"
     @retry="restoreSignIn"
   />
-  <main v-else-if="!authenticated && (resolvingEntry || restoring)" class="auth-page" aria-busy="true">
+  <main
+    v-else-if="!authenticated && (resolvingEntry || restoring)"
+    class="auth-page"
+    aria-busy="true"
+  >
     <span class="brand" role="status" :aria-label="t('LoadingNimbo')">nimbo<span>.</span></span>
   </main>
   <main v-else-if="!authenticated && localProfileOpen" class="local-profile-home">
@@ -1743,7 +1781,8 @@ onBeforeUnmount(() => {
             :placeholder="t('WhatShouldWeCallYou')"
         /></label>
         <label
-          >{{ t('CodeOrInvitationLink') }}<input
+          >{{ t('CodeOrInvitationLink')
+          }}<input
             v-model="form.password"
             @paste="pasteLoginLink"
             @input="useLoginLink(($event.target as HTMLInputElement).value)"
@@ -1770,13 +1809,19 @@ onBeforeUnmount(() => {
   <div
     v-show="authenticated"
     :inert="switchingServer ? true : undefined"
-    class="app-shell"
+    class="app-shell has-member-panel"
     :class="{
-      'with-members': page === '/room' && membersExpanded,
-      'has-member-panel': page === '/room',
+      'with-members': membersExpanded,
+      'channels-open': navigationOpen,
     }"
   >
-    <aside class="sidebar">
+    <button
+      v-if="navigationOpen"
+      class="nav-scrim"
+      :aria-label="t('Close')"
+      @click="navigationOpen = false"
+    ></button>
+    <aside class="sidebar" id="channel-rail" @keydown.esc="navigationOpen = false">
       <div class="sidebar-brand-row">
         <a class="brand" href="#/room" @click.prevent="openHome">nimbo<span>.</span></a
         ><ServerSwitcher
@@ -1785,53 +1830,67 @@ onBeforeUnmount(() => {
           @refresh="refreshServerNames"
         />
       </div>
-      <a
-        class="workspace"
-        href="#/room"
-        @click.prevent="openHome"
-        :aria-label="spaceName + t('WebOpenTheFirstChat')"
-        ><div class="workspace-icon">
-          <img
-            v-if="workspace.avatar.value"
-            :src="workspace.avatar.value"
-            :alt="t('WebServerAvatar')"
-          /><template v-else
-            >{{ Array.from(spaceName.trim())[0]?.toUpperCase() || 'N'
-            }}<b aria-hidden="true">.</b></template
-          >
-        </div>
-        <div>
-          <div class="server-heading">
-            <strong>{{ spaceName }}</strong
-            ><span
-              v-if="
-                workspace.latency.value &&
-                workspace.latency.value > 700 &&
-                !workspace.networkError.value
-              "
-              class="network-latency"
-              >{{ workspace.latency.value }} {{ t('Ms') }}</span
-            ><span
+      <div class="server-summary">
+        <a
+          class="workspace"
+          href="#/room"
+          @click.prevent="openHome"
+          :aria-label="spaceName + t('WebOpenTheFirstChat')"
+        >
+          <div class="workspace-badge">
+            <div class="workspace-icon">
+              <img
+                v-if="workspace.avatar.value"
+                :src="workspace.avatar.value"
+                :alt="t('WebServerAvatar')"
+              />
+              <template v-else
+                >{{ Array.from(spaceName.trim())[0]?.toUpperCase() || 'N'
+                }}<b aria-hidden="true">.</b></template
+              >
+            </div>
+            <span
               class="network-dot"
               :class="networkIndicator.color"
-              :title="networkIndicator.label"
+              :title="
+                workspace.latency.value && networkIndicator.color === 'green'
+                  ? workspace.latency.value + ' ' + t('Ms')
+                  : networkIndicator.label
+              "
               :aria-label="networkIndicator.label"
               role="status"
             ></span>
           </div>
-          <span>{{ workspace.description.value || t('APlaceForFriends') }}</span
-          ><span
-            v-if="
-              workspace.networkError.value ||
-              call.linkQuality.value === 'lost' ||
-              call.linkQuality.value === 'poor'
-            "
-            class="network-warning"
-            role="status"
-            >{{ networkIndicator.label }}</span
-          >
-        </div></a
-      >
+          <div>
+            <div class="server-heading">
+              <strong>{{ spaceName }}</strong>
+            </div>
+            <span>{{ workspace.description.value || t('APlaceForFriends') }}</span>
+          </div>
+        </a>
+        <button
+          class="icon-button people-toggle"
+          type="button"
+          aria-controls="server-members"
+          :aria-expanded="membersExpanded"
+          :aria-label="t('WebServerMembers')"
+          :title="t('WebServerMembers')"
+          @click="toggleMembers"
+        >
+          <AppIcon name="users" :size="18" />
+        </button>
+        <span
+          class="network-warning"
+          role="status"
+          :class="networkIndicator.color"
+          :title="networkIndicator.label"
+          >{{
+            networkIndicator.color === 'red' || networkIndicator.color === 'yellow'
+              ? networkIndicator.label
+              : ''
+          }}</span
+        >
+      </div>
       <div class="channel-scroll">
         <div
           class="channel-section"
@@ -1840,27 +1899,29 @@ onBeforeUnmount(() => {
             .filter(Boolean)"
           :key="group.id"
         >
-          <template v-if="group.kind === 'voice'"
-            ><div class="channel-label">
-              <span
-                class="section-kind-icon"
-                role="img"
-                :aria-label="t('WebVoiceRooms')"
-                :title="t('WebVoiceRooms')"
-                ><AppIcon name="sound" :size="12" /></span
-              ><span>{{ group.name }}</span>
-            </div>
-            <nav class="channels" :aria-label="t('WebVoiceRooms')">
+          <div v-if="group.name" class="channel-label">
+            <span>{{ group.name }}</span>
+          </div>
+          <nav class="channels" :aria-label="group.name || t('Channels')">
+            <template
+              v-for="room in rooms.filter((c) => (c.section || c.kind) === group.id)"
+              :key="room.id"
+            >
               <div
-                v-for="room in voiceRooms.filter((c) => (c.section || c.kind) === group.id)"
-                :key="room.id"
+                v-if="room.kind === 'voice'"
                 class="channel-item"
                 :class="{ 'voice-drop-target': dropRoom === room.id }"
                 @dragover="dragOverRoom($event, room.id)"
                 @dragleave="leaveDropRoom"
                 @drop="dropPerson($event, room.id)"
               >
-                <div class="voice-channel-row" :class="{ selected: selectedId === room.id }">
+                <div
+                  class="voice-channel-row"
+                  :class="{
+                    selected: selectedId === room.id,
+                    'can-read': workspace.voiceChat.value,
+                  }"
+                >
                   <button
                     class="voice-channel-open"
                     :disabled="joining"
@@ -1871,9 +1932,28 @@ onBeforeUnmount(() => {
                     "
                     @click="chooseRoom(room.id)"
                   >
-                    <AppIcon :name="room.icon || 'sound'" :size="18" /><span>{{
-                      room.name
-                    }}</span></button
+                    <AppIcon :name="room.icon || 'sound'" :size="18" />
+                    <span
+                      v-if="unread.has(room.id)"
+                      class="voice-unread"
+                      role="img"
+                      :aria-label="t('UnreadMessages')"
+                    ></span
+                    ><span>{{ room.name }}</span></button
+                  ><button
+                    v-if="workspace.voiceChat.value"
+                    type="button"
+                    class="voice-read"
+                    :class="{
+                      'has-notification': workspace.notifications.value.some(
+                        (n) => n.channel === room.id,
+                      ),
+                    }"
+                    :aria-label="t('OpenRoomChat') + ' · ' + room.name"
+                    :title="t('OpenRoomChat')"
+                    @click="openChannelChat(room.id)"
+                  >
+                    <AppIcon name="chat" :size="16" /></button
                   ><span
                     v-if="peopleIn(room.id).length && workspace.duration(room.id)"
                     class="activity-time"
@@ -1933,32 +2013,24 @@ onBeforeUnmount(() => {
                   </li>
                 </ul>
               </div>
-            </nav> </template
-          ><template v-else
-            ><div class="channel-label text-channels-label">
-              <span
-                class="section-kind-icon"
-                role="img"
-                :aria-label="t('WebTextChannels')"
-                :title="t('WebTextChannels')"
-                ><svg width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="m9 4-2 16M17 4l-2 16M4 9h16M3 15h16"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                  /></svg></span
-              ><span>{{ group.name }}</span>
-            </div>
-            <nav class="channels" :aria-label="t('WebTextRooms')">
+
               <button
-                v-for="room in textRooms.filter((c) => (c.section || c.kind) === group.id)"
-                :key="room.id"
+                v-else
                 :class="{ selected: selectedId === room.id }"
                 @click="chooseRoom(room.id)"
               >
-                <span class="text-channel-icon">
+                <span class="text-channel-icon" :title="t('TextChannel')">
                   <AppIcon :name="room.icon || 'hash'" :size="18" />
+                  <span class="text-only-mark" role="img" :aria-label="t('TextChannel')">
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                      <path
+                        d="M5 1.5 3.5 10.5M8.5 1.5 7 10.5M1.8 4.5h9M1.2 7.5h9"
+                        stroke="currentColor"
+                        stroke-width="1.35"
+                        stroke-linecap="round"
+                      />
+                    </svg>
+                  </span>
                   <span
                     v-if="unread.has(room.id)"
                     class="channel-unread-dot"
@@ -1971,8 +2043,9 @@ onBeforeUnmount(() => {
                   class="channel-mention"
                   :aria-label="t('UnreadMentionsOrReplies')"
                 ></small>
-              </button></nav
-          ></template>
+              </button>
+            </template>
+          </nav>
         </div>
         <p v-if="!rooms.length" class="field-help">{{ t('WebNoRoomsYet') }}</p>
       </div>
@@ -2005,34 +2078,64 @@ onBeforeUnmount(() => {
 
     <div
       class="main-column"
-      :class="{ 'room-view': page === '/room', 'chat-view': page === '/room' && isText }"
+      :class="{
+        'room-view': page === '/room',
+        'chat-view': page === '/room' && chatOnly,
+        'voice-layout': page === '/room' && splitCall,
+      }"
     >
       <header class="topbar">
-        <div v-if="page === '/room'" class="compact-room-title">
-          <AppIcon :name="selectedChannel?.icon || (isText ? 'hash' : 'sound')" :size="21" />
-          <h1 class="chat-title-label">
-            {{ roomTitle
-            }}<span
-              v-if="isText && workspace.notifications.value.some((n) => n.channel === selectedId)"
-              class="chat-title-dot"
-              role="status"
-              :aria-label="t('UnreadMentionsOrReplies')"
-            ></span>
-          </h1>
-          <ChatNotificationToggle
-            v-if="isText"
-            :enabled="chatAlerts.subscriptions.value.includes(selectedId)"
-            @toggle="chatAlerts.toggle(selectedId)"
-          /><span v-if="!isText" class="room-member-count">{{ peopleIn(selectedId).length }}</span>
-        </div>
-        <h1 v-else-if="settingsOpen" id="settings-title" class="settings-heading">
-          {{ t('Settings') }} <span>·</span>
-          {{ uiMessage(sections.find((s) => s.id === section)?.name)
-          }}<template v-if="section === 'workspace'"
-            ><span>·</span><small>{{ members.length }}</small></template
+        <div class="topbar-leading">
+          <button
+            class="open-navigation icon-button"
+            aria-controls="channel-rail"
+            :aria-expanded="navigationOpen"
+            :aria-label="t('Channels')"
+            @click="navigationOpen = true"
           >
-        </h1>
-        <h1 v-else id="profile-title" class="settings-heading">{{ t('Profile') }}</h1>
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            >
+              <path d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+          <div v-if="page === '/room'" class="compact-room-title">
+            <AppIcon :name="selectedChannel?.icon || (isText ? 'hash' : 'sound')" :size="21" />
+            <h1 class="chat-title-label">
+              {{ roomTitle
+              }}<span
+                v-if="
+                  showConversation &&
+                  workspace.notifications.value.some((n) => n.channel === selectedId)
+                "
+                class="chat-title-dot"
+                role="status"
+                :aria-label="t('UnreadMentionsOrReplies')"
+              ></span>
+            </h1>
+            <ChatNotificationToggle
+              v-if="chatOnly"
+              :enabled="chatAlerts.subscriptions.value.includes(selectedId)"
+              @toggle="chatAlerts.toggle(selectedId)"
+            /><span v-if="!isText" class="room-member-count">{{
+              peopleIn(selectedId).length
+            }}</span>
+          </div>
+          <h1 v-else-if="settingsOpen" id="settings-title" class="settings-heading">
+            {{ t('Settings') }} <span>·</span>
+            {{ uiMessage(sections.find((s) => s.id === section)?.name)
+            }}<template v-if="section === 'workspace'"
+              ><span>·</span><small>{{ members.length }}</small></template
+            >
+          </h1>
+          <h1 v-else id="profile-title" class="settings-heading">{{ t('Profile') }}</h1>
+        </div>
         <div id="chat-call-controls" v-show="compactDock" class="chat-call-controls"></div>
         <div class="topbar-actions">
           <button
@@ -2050,7 +2153,7 @@ onBeforeUnmount(() => {
             {{ uiMessage(workspaceError) }}
           </p>
           <p v-if="storageNote" class="form-error" role="alert">{{ uiMessage(storageNote) }}</p>
-          <div v-show="!isText" class="room-body">
+          <div v-show="!chatOnly" class="room-body">
             <section class="stage-content" :aria-label="t('WebVoiceRoomParticipants')">
               <div v-if="(!connected || !viewingCall) && waitingPeople.length" class="waiting-grid">
                 <article v-for="person in waitingPeople" :key="person.identity" class="person-card">
@@ -2083,7 +2186,7 @@ onBeforeUnmount(() => {
                     : t('JoinTheConversation')
                 }}</strong>
               </button>
-              <div v-show="connected && viewingCall">
+              <div class="live-gallery" v-show="connected && viewingCall">
                 <CallStage
                   :follow-remote-screen="foreignVoice"
                   @leave="leaveRoom"
@@ -2093,6 +2196,7 @@ onBeforeUnmount(() => {
                   :screen-audio="call.screenAudio.value"
                   :screen-audio-available="call.screenAudioAvailable.value"
                   :screen-audio-busy="!!call.pending.value"
+                  :screen-viewers="call.screenViewers.value"
                   @toggle-screen-audio="call.toggleScreenAudio"
                   :people="stagePeople"
                   @person-menu="openVolume"
@@ -2104,9 +2208,17 @@ onBeforeUnmount(() => {
                   :refresh-video-layout="call.refreshVideoLayout"
                 />
               </div>
-              <p v-if="call.screenAudioNote.value" class="field-help" role="status">
+              <div v-if="call.screenAudioNote.value" class="field-help media-hint" role="status">
                 {{ uiMessage(call.screenAudioNote.value) }}
-              </p>
+                <button
+                  class="icon-button"
+                  type="button"
+                  :aria-label="t('Close')"
+                  @click="call.screenAudioNote.value = ''"
+                >
+                  <AppIcon name="close" :size="16" />
+                </button>
+              </div>
               <p v-if="mediaModerationError" class="field-help" role="alert">
                 {{ uiMessage(mediaModerationError) }}
               </p>
@@ -2119,54 +2231,76 @@ onBeforeUnmount(() => {
               </p>
             </section>
           </div>
-          <ChatPanel
-            :scroll-request="homeScrollRequest"
-            :file-drafts="activeFileDrafts"
-            :key="activeServer"
-            :pending-messages="
-              workspace.pendingMessages.value.filter((p) => p.channel === selectedId)
+          <section v-show="showConversation" class="conversation">
+            <h2 v-if="splitCall" class="conversation-title">
+              <AppIcon name="chat" :size="17" />{{ t('ChannelChatTitle') }}
+              <ChatNotificationToggle
+                :enabled="chatAlerts.subscriptions.value.includes(selectedId)"
+                @toggle="chatAlerts.toggle(selectedId)"
+              />
+            </h2>
+            <ChatPanel
+              :scroll-request="homeScrollRequest"
+              :file-drafts="activeFileDrafts"
+              :key="activeServer"
+              :pending-messages="
+                workspace.pendingMessages.value.filter((p) => p.channel === selectedId)
+              "
+              :retry-pending="workspace.retryPending"
+              :dismiss-pending="workspace.dismissPending"
+              :edit-message="workspace.editMessage"
+              :can-write="workspace.canWrite.value"
+              :request="workspace.request"
+              :download-file="workspace.downloadFile"
+              :load-file="workspace.loadFile"
+              :avatars="avatars"
+              :members="members"
+              :roles="workspace.roles.value"
+              :active="page === '/room' && showConversation"
+              :unread-message="
+                unread.has(selectedId) ? workspace.chatActivity.value[selectedId]?.id : undefined
+              "
+              @read-messages="markRead(selectedId, $event)"
+              :unread-mentions="
+                workspace.notifications.value
+                  .filter((n) => n.channel === selectedId)
+                  .map((n) => n.id)
+              "
+              @read-mentions="workspace.readMentions"
+              :model-value="draft.text"
+              :format="draft.format"
+              @draft-change="drafts[draftKey] = $event"
+              :messages="messages"
+              :can-moderate="workspace.can('manage_chat')"
+              :muted-until="workspace.chatMutedUntil.value"
+              :remove-message="workspace.removeMessage"
+              :channel="selectedId"
+              :self-id="workspace.selfId.value"
+              :has-more="workspace.hasMore.value"
+              :loading-older="workspace.loadingOlder.value"
+              :load-older="workspace.loadOlder"
+              :sending="sending"
+              :reaction-busy="workspace.reactionBusy.value"
+              :send-message="sendMessage"
+              @react="workspace.react"
+              @member-menu="
+                (message, event) =>
+                  openVolume({ identity: message.authorId, name: message.name }, event)
+              "
+            />
+          </section>
+          <p
+            v-if="
+              voiceChat &&
+              !locked &&
+              status &&
+              !/^(Выберите комнату|Вы вышли из комнаты)/.test(status)
             "
-            :retry-pending="workspace.retryPending"
-            :dismiss-pending="workspace.dismissPending"
-            :edit-message="workspace.editMessage"
-            :can-write="workspace.canWrite.value"
-            :request="workspace.request"
-            :download-file="workspace.downloadFile"
-            :load-file="workspace.loadFile"
-            :avatars="avatars"
-            v-show="isText"
-            :members="members"
-            :roles="workspace.roles.value"
-            :active="page === '/room' && isText"
-            :unread-message="
-              unread.has(selectedId) ? workspace.chatActivity.value[selectedId]?.id : undefined
-            "
-            @read-messages="markRead(selectedId, $event)"
-            :unread-mentions="
-              workspace.notifications.value.filter((n) => n.channel === selectedId).map((n) => n.id)
-            "
-            @read-mentions="workspace.readMentions"
-            :model-value="draft.text"
-            :format="draft.format"
-            @draft-change="drafts[draftKey] = $event"
-            :messages="messages"
-            :can-moderate="workspace.can('manage_chat')"
-            :muted-until="workspace.chatMutedUntil.value"
-            :remove-message="workspace.removeMessage"
-            :channel="selectedId"
-            :self-id="workspace.selfId.value"
-            :has-more="workspace.hasMore.value"
-            :loading-older="workspace.loadingOlder.value"
-            :load-older="workspace.loadOlder"
-            :sending="sending"
-            :reaction-busy="workspace.reactionBusy.value"
-            :send-message="sendMessage"
-            @react="workspace.react"
-            @member-menu="
-              (message, event) =>
-                openVolume({ identity: message.authorId, name: message.name }, event)
-            "
-          />
+            class="room-status voice-status"
+            role="alert"
+          >
+            {{ uiMessage(status) }}
+          </p>
         </div>
       </main>
       <main v-show="settingsOpen" class="settings-page" aria-labelledby="settings-title">
@@ -2335,6 +2469,7 @@ onBeforeUnmount(() => {
               :key="activeServer + section"
               v-if="section === 'channels'"
               view="channels"
+              :voice-chat="workspace.voiceChat.value"
               :roles="workspace.roles.value"
               :avatar="workspace.avatar.value"
               :sections="workspace.sections.value"
@@ -2381,13 +2516,13 @@ onBeforeUnmount(() => {
         </div>
       </main>
       <!-- Audio is deliberately outside all page visibility containers. -->
-      <div ref="audio"></div>
+      <div ref="audio" class="call-audio-host"></div>
       <div ref="videos" class="media-parking" hidden aria-hidden="true"></div>
       <Teleport defer to="#chat-call-controls" :disabled="!compactDock"
         ><footer v-show="locked" class="call-dock" :class="{ 'call-dock-compact': compactDock }">
           <div class="controls-row">
             <button
-              v-if="foreignVoice && voice"
+              v-if="voice && (foreignVoice || compactDock)"
               class="call-origin"
               :title="t('ReturnToCall') + ' ' + voice.server + ' · ' + voice.title"
               @click="returnToCall"
@@ -2497,27 +2632,17 @@ onBeforeUnmount(() => {
       >
     </div>
     <aside
-      v-if="page === '/room'"
+      v-if="authenticated"
       id="server-members"
       class="members-sidebar"
+      :inert="!membersExpanded"
+      :aria-hidden="!membersExpanded"
       :aria-label="t('WebServerMembers')"
     >
       <div class="members-panel" :class="{ expanded: membersExpanded }">
-        <button
-          class="members-toggle"
-          :aria-expanded="membersExpanded"
-          aria-controls="server-members-list"
-          @click="toggleMembers"
-        >
-          <span
-            >{{ t('Members') }} <span class="members-count">{{ members.length }}</span></span
-          ><AppIcon
-            name="chevronDown"
-            class="members-arrow"
-            :class="{ rotated: membersExpanded }"
-            :size="16"
-          />
-        </button>
+        <h2 class="roster-title">
+          {{ t('Members') }} <span class="members-count">{{ members.length }}</span>
+        </h2>
         <div class="members-content" :inert="!membersExpanded" :aria-hidden="!membersExpanded">
           <ul id="server-members-list">
             <li
@@ -2529,10 +2654,11 @@ onBeforeUnmount(() => {
             >
               <span class="member-presence-avatar">
                 <span class="avatar small"
-                ><img v-if="avatars[person.id]" :src="avatars[person.id]" alt="" /><template
-                  v-else
-                  >{{ initials(person.name) }}</template
-                ></span>
+                  ><img v-if="avatars[person.id]" :src="avatars[person.id]" alt="" /><template
+                    v-else
+                    >{{ initials(person.name) }}</template
+                  ></span
+                >
                 <span
                   v-if="workspace.onlineMembers.value.has(person.id)"
                   class="member-online-dot"
@@ -2542,7 +2668,8 @@ onBeforeUnmount(() => {
                 ></span>
               </span>
               <div>
-                <strong>{{ person.name }}{{ person.id === self?.id ? ' ' + t('You') : '' }}</strong
+                <strong :style="{ color: nicknameColor(person) }"
+                  >{{ person.name }}{{ person.id === self?.id ? ' ' + t('You') : '' }}</strong
                 ><span>{{
                   person.blocked ? t('AccessBlocked') : roleLabel(person, workspace.roles.value)
                 }}</span>

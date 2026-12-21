@@ -1,4 +1,9 @@
 {
+  "ChannelChatTitle": ["Чат", "Chat"],
+  "ChannelVoiceChat": ["Голосовой чат", "Voice chat"],
+  "OpenRoomChat": ["Открыть чат", "Open chat"],
+  "WebScreenViewers": ["Зрители демонстрации", "Screen share viewers"],
+  "WebScreenViewer": ["Зритель", "Viewer"],
   "WebSignInToThisServer": [
     "Войти на этот сервер",
     "Sign in to this server"
@@ -379,6 +384,7 @@
     "Переместить секцию %1",
     "Move section %1"
   ],
+  "UnnamedSection": ["Без названия %1", "Untitled %1"],
   "WebAddChannel1": [
     "Добавить канал: %1",
     "Add channel: %1"

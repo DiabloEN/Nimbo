@@ -6,40 +6,51 @@
 // Child controls overlay them without contributing to the card's size hint.
 class VoiceCard final : public QWidget {
 public:
-    VoiceCard(int width,QString name,bool local,bool speaking,bool micOff,QPixmap photo,bool visual,bool screen=false,bool grouped=false,bool narrow=false):
-        name(std::move(name)),photo(std::move(photo)),mine(local),speaks(speaking),quiet(micOff),visual(visual),screen(screen),grouped(grouped),narrow(narrow){
+    VoiceCard(QSize size,QString name,bool local,bool speaking,bool micOff,QPixmap photo,bool visual,bool screen=false):
+        name(std::move(name)),mine(local),speaks(speaking),quiet(micOff),visual(visual),screen(screen){
         setAutoFillBackground(false);setStyleSheet("QWidget#screenCard,QWidget#cameraCard,QWidget#voiceCard{background:transparent}");
         setObjectName(screen?"screenCard":visual?"cameraCard":"voiceCard");
-        int h=visual||grouped?qRound(width*9./16)+(grouped?48:47):(narrow?170:190);
-        setFixedSize(width,h);setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
+        setFixedSize(size);setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
+        if(!visual)portrait=Ui::avatar(this->name,photo,avatarSize(),false,true);
         setAccessibleName(this->name+(mine?UiText::You():""));setMouseTracking(true);
-        state=new QLabel(this);state->setAttribute(Qt::WA_TransparentForMouseEvents);state->setStyleSheet("background:transparent");if(quiet)state->setPixmap(Ui::icon("mic-off").pixmap(14,14));
-        state->setGeometry(width-31,15,17,18);state->setVisible(!speaks&&quiet);
+        state=new QLabel(this);state->setAttribute(Qt::WA_TransparentForMouseEvents);state->setStyleSheet("background:transparent");
+        if(quiet)state->setPixmap(Ui::icon("mic-off").pixmap(indicatorSize(),indicatorSize()));
+        positionIndicator();state->setVisible(!speaks&&quiet);
         connect(qApp,&QApplication::focusChanged,this,[this]{updateOverlays();});
     }
     void setMicrophone(bool speaking,bool micOff) {
         if(speaks==speaking && quiet==micOff)return;
         speaks=speaking;quiet=micOff;
-        if(quiet)state->setPixmap(Ui::icon("mic-off").pixmap(14,14));
+        if(quiet)state->setPixmap(Ui::icon("mic-off").pixmap(indicatorSize(),indicatorSize()));
         state->setVisible(!speaks&&quiet);
         update();
     }
     void setFrame(const QImage& img){frame=img;update();}
+    QRect videoRect() const{return QRect(0,0,width(),screen?qMax(0,height()-screenCaptionHeight()):height());}
+    int controlSize() const{return width()<114?qBound(13,qRound(width()*.23),26):32;}
     void addOverlay(QPushButton* button,bool always=false){
-        button->setParent(this);button->move(screen?width()-button->width()-10:10,10);
+        button->setParent(this);
+        if(screen){
+            const int size=qMin(26,screenCaptionHeight());button->setFixedSize(size,size);
+            button->setIconSize({qMin(18,size),qMin(18,size)});
+            button->move(qMax(0,width()-button->width()-captionMargin()),height()-(screenCaptionHeight()+button->height())/2);
+            screenSound=button;
+        }else{
+            scaleControl(button);button->move(inset(),inset());
+        }
         if(always)button->show();else addHover(button,140);
     }
     void addExpand(QPushButton* button){
-        button->setParent(this);button->move(width()-button->width()-10,10);button->show();
+        button->setParent(this);scaleControl(button);const int margin=screen?inset():qMin(10,inset());
+        button->move(qMax(0,width()-button->width()-margin),margin);button->show();
         if(!screen){
             indicatorOffset=button->width()+5;
-            state->move(state->x()-indicatorOffset,state->y());
+            positionIndicator();
         }
     }
     void addMusicControls(QWidget* controls){
-        if(visual||grouped)setFixedHeight(height()+46);
         controls->setParent(this);
-        controls->setStyleSheet("QWidget#participantMusic,QWidget#musicListenersStrip{background:transparent}");
+        controls->setStyleSheet(visual?"QWidget#participantMusic,QWidget#musicListenersStrip{background:#151515;border-radius:8px}":"QWidget#participantMusic,QWidget#musicListenersStrip{background:transparent}");
         musicControls=controls;
         positionMusicControls();
         controls->show();
@@ -52,51 +63,82 @@ public:
             auto* row=new QHBoxLayout(tools);row->setContentsMargins(4,4,4,4);row->setSpacing(4);
             addHover(tools,100);
         }
-        button->setIconSize({18,18});button->setStyleSheet("QPushButton{padding:0;background:transparent;border:0;border-radius:8px} QPushButton:hover{background:#393939}");
+        scaleControl(button);button->setStyleSheet("QPushButton{padding:0;background:transparent;border:0;border-radius:8px} QPushButton:hover{background:#393939}");
         tools->layout()->addWidget(button);tools->adjustSize();
-        tools->move(screen?10:width()-10-tools->width(),height()-tools->height()-(screen?48:40));
+        tools->move(screen?inset():qMax(0,width()-inset()-tools->width()),qMax(0,height()-tools->height()-(screen?screenCaptionHeight():labelHeight()+musicHeight())));
     }
 protected:
     void resizeEvent(QResizeEvent*)override{positionMusicControls();}
     void enterEvent(QEnterEvent* e)override{QWidget::enterEvent(e);updateOverlays();}
     void leaveEvent(QEvent* e)override{QWidget::leaveEvent(e);updateOverlays();}
     void paintEvent(QPaintEvent*)override{
-        QPainter p(this);p.setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);QPainterPath shape;shape.addRoundedRect(rect(),18,18);p.setClipPath(shape);p.fillRect(rect(),QColor(speaks?"#242424":"#151515"));
-        int top=0;bool hasSlot=visual||grouped;
-        if(hasSlot){
-            top=qRound(width()*9./16);QRect slot(0,0,width(),top);p.fillRect(slot,QColor(visual?"#050505":"#202020"));
+        QPainter p(this);p.setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);QPainterPath shape;
+        const int radius=qBound(5,qRound(width()*.06),18);shape.addRoundedRect(rect(),radius,radius);
+        p.setClipPath(shape);p.fillRect(rect(),QColor(speaks?"#242424":"#151515"));
+        if(visual){
+            const auto slot=videoRect();p.fillRect(slot,QColor("#050505"));
             if(!frame.isNull()){
-                if(screen){auto size=frame.size().scaled(slot.size(),Qt::KeepAspectRatio);p.drawImage(QRect(QPoint((width()-size.width())/2,(top-size.height())/2),size),frame);}
-                else{p.save();p.translate(slot.width(),0);p.scale(-1,1);auto crop=frame.size().scaled(slot.size(),Qt::KeepAspectRatioByExpanding);double factor=double(frame.width())/crop.width();QSizeF source(width()*factor,top*factor);p.drawImage(slot,frame,QRectF((frame.width()-source.width())/2,(frame.height()-source.height())/2,source.width(),source.height()));p.restore();}
+                const auto size=frame.size().scaled(slot.size(),Qt::KeepAspectRatio);
+                QRect target(QPoint(),size);target.moveCenter(slot.center());
+                p.save();if(!screen){p.translate(slot.width(),0);p.scale(-1,1);}p.drawImage(target,frame);p.restore();
             }
         }
-        if(!visual){int d=narrow?45:54;auto pix=Ui::avatar(name,photo,d);auto y=hasSlot?(top-d)/2:narrow?33:38;p.drawPixmap((width()-d)/2,y,pix);}
-        QFont f("Roboto");f.setPixelSize(13);f.setWeight(QFont::Medium);p.setFont(f);p.setPen(QColor("#ededed"));
-        const QString label=(screen?UiText::Screen2():"")+name;auto mineMark=mine&&!screen?QString::fromUtf8(UiText::You()):QString();
-        int margin=hasSlot?18:20;int markWidth=mineMark.isEmpty()?0:27;
-        QString elided=p.fontMetrics().elidedText(label,Qt::ElideRight,qMax(1,width()-margin*2-markWidth));
-        int tw=p.fontMetrics().horizontalAdvance(elided);int x=hasSlot?margin:(width()-tw-markWidth)/2;
-        int cy=hasSlot?top+(grouped?24:23):(narrow?105:119);
-        p.drawText(QRect(x,cy-10,tw+1,20),Qt::AlignVCenter|Qt::AlignLeft,elided);
-        if(!mineMark.isEmpty()){f.setPixelSize(11);p.setFont(f);p.setPen(QColor("#a0a0a0"));p.drawText(QRect(x+tw,cy-10,32,20),Qt::AlignVCenter|Qt::AlignLeft,mineMark);}
+        const int gap=width()<68?1:qBound(2,qRound(width()*.035),14);
+        const int avatarY=qMax(0,(height()-musicHeight()-avatarSize()-gap-labelHeight())/2);
+        if(!visual)p.drawPixmap((width()-avatarSize())/2,avatarY,portrait);
+        const int labelY=screen?height()-screenCaptionHeight():visual?height()-musicHeight()-labelHeight()-captionPadding():avatarY+avatarSize()+gap;
+        if(visual && !screen){
+            const QRect gradient(0,qMax(0,labelY-captionPadding()),width(),height()-musicHeight()-qMax(0,labelY-captionPadding()));
+            QLinearGradient fade(gradient.topLeft(),gradient.bottomLeft());fade.setColorAt(0,Qt::transparent);fade.setColorAt(1,QColor(17,17,17,221));p.fillRect(gradient,fade);
+        }
+        QFont f("Roboto");f.setPixelSize(screen?qBound(9,qRound(width()*.05),12):labelFontSize());f.setWeight(QFont::Medium);p.setFont(f);p.setPen(QColor("#ededed"));
+        const QString label=screen?name+UiText::Screen():name;
+        const QString mineMark=mine&&!screen&&width()>=68?QString::fromUtf8(UiText::You()):QString();
+        const int margin=captionMargin();
+        QFont markFont=f;markFont.setPixelSize(qMax(7,qRound(f.pixelSize()*.85)));
+        const int markWidth=QFontMetrics(markFont).horizontalAdvance(mineMark);
+        const int captionHeight=screen?screenCaptionHeight():labelHeight();
+        const int iconWidth=screen?16:0;
+        if(screen)p.drawPixmap(margin,labelY+(captionHeight-14)/2,Ui::icon("screen").pixmap(14,14));
+        const int right=screenSound?screenSound->width()+4:0;
+        const QString elided=p.fontMetrics().elidedText(label,Qt::ElideRight,qMax(1,width()-margin*2-markWidth-iconWidth-right));
+        const int tw=p.fontMetrics().horizontalAdvance(elided),x=visual?margin+iconWidth:(width()-tw-markWidth)/2;
+        p.drawText(QRect(x,labelY,tw+1,captionHeight),Qt::AlignVCenter|Qt::AlignLeft,elided);
+        if(!mineMark.isEmpty()){p.setFont(markFont);p.setPen(QColor("#a0a0a0"));p.drawText(QRect(x+tw,labelY,markWidth+1,captionHeight),Qt::AlignVCenter|Qt::AlignLeft,mineMark);}
         if(speaks && !screen){
-            const int inset=hasSlot?12:16, padding=hasSlot?7:0;
-            const QRectF badge(width()-inset-14-2*padding-indicatorOffset,inset,14+2*padding,16+2*padding);
+            const int padding=visual?3:0;
+            const qreal scale=indicatorSize()/14.;
+            const QRectF badge(qMax(0,width()-inset()-indicatorSize()-2*padding-indicatorOffset),inset(),indicatorSize()+2*padding,16*scale+2*padding);
             p.setPen(Qt::NoPen);
-            if(hasSlot){p.setBrush(QColor(17,17,17,204));p.drawRoundedRect(badge,9,9);}
+            if(visual){p.setBrush(QColor(17,17,17,204));p.drawRoundedRect(badge,6,6);}
             p.setBrush(QColor("#ccc"));
             constexpr int bars[]={7,14,10,7};
             for(int i=0;i<4;++i){
-                const qreal x=badge.left()+padding+i*4, y=badge.center().y()-bars[i]/2.;
-                p.drawRoundedRect(QRectF(x,y,2,bars[i]),1,1);
+                const qreal x=badge.left()+padding+i*4*scale, y=badge.center().y()-bars[i]*scale/2.;
+                p.drawRoundedRect(QRectF(x,y,2*scale,bars[i]*scale),1,1);
             }
         }
     }
 private:
-    void positionMusicControls(){
-        if(musicControls)musicControls->setGeometry(12,height()-(visual||grouped?46:44),qMax(0,width()-24),36);
+    int inset() const{return qRound(width()*.05);}
+    int indicatorSize() const{return qBound(8,qRound(width()*.09),14);}
+    int avatarSize() const{return qMax(1,qMin(height()/2,qBound(12,qRound(width()*.22),80)));}
+    int labelFontSize() const{return width()<68?8:qBound(9,qRound(width()*.055),15);}
+    int labelHeight() const{return qCeil(labelFontSize()*1.25);}
+    int captionMargin() const{return screen?qBound(4,qRound(width()*.035),17):inset();}
+    int captionPadding() const{return qBound(3,qRound(width()*.025),12);}
+    int screenCaptionHeight() const{return qMin(height(),qBound(30,qRound(width()*.1),48));}
+    int musicHeight() const{return musicControls?qMin(height()/2,44):0;}
+    void positionIndicator(){state->setGeometry(qMax(0,width()-inset()-indicatorSize()-indicatorOffset),inset(),indicatorSize(),indicatorSize());}
+    void scaleControl(QPushButton* button){
+        if(width()>=114)return;
+        const int size=controlSize();button->setFixedSize(size,size);button->setIconSize({qRound(size*.7),qRound(size*.7)});
     }
-    QString name;QPixmap photo;QImage frame;bool mine,speaks,quiet,visual,screen,grouped,narrow;QLabel* state;QWidget* tools=nullptr;
+    void positionMusicControls(){
+        if(musicControls)musicControls->setGeometry(captionMargin(),height()-musicHeight(),qMax(0,width()-captionMargin()*2),qMax(0,musicHeight()-4));
+    }
+    QString name;QPixmap portrait;QImage frame;bool mine,speaks,quiet,visual,screen;QLabel* state;QWidget* tools=nullptr;
+    QPushButton* screenSound=nullptr;
     QWidget* musicControls=nullptr;
     int indicatorOffset=0;
     QList<QPropertyAnimation*> fades;

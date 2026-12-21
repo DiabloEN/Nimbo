@@ -44,7 +44,7 @@ void DesktopWindow::shortcutAction(int i){
     case 0:if(inCall)toggleMute();break;
     case 1:if(inCall)chooseVideo(false);break;
     case 2:if(inCall)chooseVideo(true);break;
-    case 3:openView("room");setMemberPanel(!expandedMembers,true);break;
+    case 3:setMemberPanel(!expandedMembers,true);break;
     case 4:{
         QSettings prefs(dataPath+"/desktop.ini",QSettings::IniFormat);
         updateCameraEffect(!prefs.value("blur",false).toBool(),prefs.value("blurRadius",12).toInt());

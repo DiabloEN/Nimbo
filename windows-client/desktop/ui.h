@@ -1,5 +1,6 @@
 #pragma once
 #include <QtWidgets>
+#include <cmath>
 
 namespace Ui {
 bool animationsEnabled();
@@ -156,6 +157,30 @@ inline QLabel* text(const QString& value, const QString& style = {}) {
     label->setStyleSheet("background:transparent;border:0;"+style);
     return label;
 }
+inline QString roleColor(const QJsonValue& value) {
+    static const QRegularExpression hex("^#[0-9a-fA-F]{6}$");
+    const auto color=value.toString();
+    return hex.match(color).hasMatch()?color:QString();
+}
+inline bool validRoleColor(const QString& value) {
+    if(value.isEmpty())return true;
+    if(roleColor(value).isEmpty())return false;
+    const auto color=QColor(value);
+    const auto linear=[](int component){
+        const double v=component/255.0;
+        return v<=0.04045?v/12.92:std::pow((v+0.055)/1.055,2.4);
+    };
+    const double luminance=0.2126*linear(color.red())+0.7152*linear(color.green())+0.0722*linear(color.blue());
+    return (luminance+0.05)/(linear(48)+0.05)>=4.5;
+}
+inline QString nicknameStyle(const QJsonObject& member,const QString& base){
+    const auto color=roleColor(member["nicknameColor"]);
+    return color.isEmpty()?base:base+";color:"+color;
+}
+inline void setNicknameColor(QLabel* label,const QJsonObject& member,const QString& base){
+    const auto style="background:transparent;border:0;"+nicknameStyle(member,base);
+    if(label->styleSheet()!=style)label->setStyleSheet(style);
+}
 class IconButton final : public QPushButton {
 public:
     void setHoverIcons(const QIcon& normal,const QIcon& hot){resting=normal;hovered=hot;setIcon(normal);}
@@ -171,7 +196,7 @@ inline IconButton* action(const QString& name,const QString& tip,int size=34) {
     b->setProperty("flatIcon",true); b->setAccessibleName(tip); b->setToolTip(tip);
     b->setCursor(Qt::PointingHandCursor); return b;
 }
-inline QPixmap avatar(QString name,const QPixmap& source,int size,bool square=false) {
+inline QPixmap avatar(QString name,const QPixmap& source,int size,bool square=false,bool callPortrait=false) {
     QPixmap result(size*2,size*2);result.setDevicePixelRatio(2);result.fill(Qt::transparent);
     QPainter p(&result);p.setRenderHint(QPainter::Antialiasing);p.setRenderHint(QPainter::SmoothPixmapTransform);
     const qreal radius=square?(size>=60?16:10):size/2.;
@@ -181,9 +206,12 @@ inline QPixmap avatar(QString name,const QPixmap& source,int size,bool square=fa
         const int side=qMin(source.width(),source.height());
         p.drawPixmap(QRect(0,0,size,size),source,QRect((source.width()-side)/2,(source.height()-side)/2,side,side));
     }else{
-        p.fillRect(QRect(0,0,size,size),square?QColor("#ddd"):QColor("#303030"));
+        if(callPortrait && !square){
+            QLinearGradient gradient(0,0,size,size);gradient.setColorAt(0,QColor("#595959"));gradient.setColorAt(1,QColor("#292929"));
+            p.fillRect(QRect(0,0,size,size),gradient);
+        }else p.fillRect(QRect(0,0,size,size),square?QColor("#ddd"):QColor("#303030"));
         QFont font("Roboto");font.setPixelSize(square?(size>=60?36:24):qRound(size*.34));
-        font.setWeight(square?QFont::Normal:QFont::Medium);p.setFont(font);
+        font.setWeight(square||callPortrait?QFont::Normal:QFont::Medium);p.setFont(font);
         if(square){
             auto chars=name.trimmed().toUcs4();
             auto initial=chars.empty()?QStringLiteral("N"):QString::fromUcs4(chars.constData(),1).toUpper();
@@ -195,7 +223,7 @@ inline QPixmap avatar(QString name,const QPixmap& source,int size,bool square=fa
             p.setPen(QColor("#111"));p.drawText(QPointF(left,baseline),initial);
             p.setFont(dotFont);p.setPen(QColor("#888"));p.drawText(QPointF(left+advance,baseline),".");
         }else{
-            p.setPen(Qt::white);p.drawText(QRect(0,0,size,size),Qt::AlignCenter,name.left(2).toUpper());
+            p.setPen(callPortrait?QColor("#ddd"):QColor(Qt::white));p.drawText(QRect(0,0,size,size),Qt::AlignCenter,name.left(2).toUpper());
         }
     }
     return result;

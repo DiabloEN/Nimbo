@@ -1,5 +1,6 @@
 #include "interface_text.h"
 #include "share_picker.h"
+#include "window_share_source.h"
 #include "ui.h"
 #include <QtWidgets>
 #include <QWindowCapture>
@@ -23,6 +24,7 @@ struct Source {
     HWND handle=nullptr;
     QPixmap image;
     DWORD pid=0;
+    std::shared_ptr<const WindowShareSource> identity;
 };
 
 QString executablePath(DWORD pid){
@@ -82,7 +84,7 @@ BOOL CALLBACK collectProgram(HWND h,LPARAM data){
     const int count=GetWindowTextW(h,buffer.data(),int(buffer.size()));
     const auto title=QString::fromWCharArray(buffer.data(),count).trimmed();
     if(!title.isEmpty() && !title.startsWith("Window 0x",Qt::CaseInsensitive))
-        reinterpret_cast<QList<Source>*>(data)->append({title,path,nullptr,h,{}});
+        reinterpret_cast<QList<Source>*>(data)->append({title,path,nullptr,h,{},0,WindowShareSource::identify(h)});
     return TRUE;
 }
 
@@ -265,18 +267,20 @@ public:
                     accept();
                 return;
             }
-            if(src.monitor){selection=ShareSource{src.monitor->name(),{}};accept();}
+            if(src.monitor){selection=ShareSource{ShareSource::Kind::Monitor,src.monitor->name(),{}, {}};accept();}
             else if(src.handle){
-                if(IsWindow(src.handle) && programPath(src.handle)==src.program){
+                if(src.identity && src.identity->valid() && programPath(src.handle)==src.program){
                     // Load Qt's capture backend only when the user starts sharing.
                     for(const auto& window:QWindowCapture::capturableWindows()){
                         const auto* native=QCapturableWindowPrivate::handle(window);
-                        if(native && reinterpret_cast<HWND>(native->id)==src.handle && window.isValid()){
-                            selection=ShareSource{{},window};accept();return;
+                        if(native && reinterpret_cast<HWND>(native->id)==src.handle && window.isValid() && src.identity->valid()){
+                            selection=ShareSource{ShareSource::Kind::Window,{},window,src.identity};accept();return;
                         }
                     }
                 }
                 populate(false);
+                qWarning("SHARE_SOURCE_LOST: selected picker window identity could not be verified");
+                QToolTip::showText(confirm->mapToGlobal(QPoint(0,confirm->height())),UiText::ShareSourceLost(),confirm);
             }else populate(true);
         });
         connect(scroll->verticalScrollBar(),&QScrollBar::valueChanged,this,[this]{positionPreviews();});

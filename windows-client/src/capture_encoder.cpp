@@ -35,7 +35,7 @@ Encoder openEncoder(QSize size, int bitrate) {
 }
 
 bool encode(ISVCEncoder& encoder, const QImage& image, livekit::EncodedVideoSource& destination,
-            std::chrono::steady_clock::time_point started) {
+            std::chrono::steady_clock::time_point started,const std::function<bool()>& permitted) {
     const int w = image.width(), h = image.height();
     auto rgba = livekit::VideoFrame::create(w, h, livekit::VideoBufferType::RGBA);
     for (int y = 0; y < h; ++y) std::memcpy(rgba.data() + y*w*4, image.constScanLine(y), w*4);
@@ -65,12 +65,12 @@ bool encode(ISVCEncoder& encoder, const QImage& image, livekit::EncodedVideoSour
         const auto size = std::accumulate(layer.pNalLengthInByte, layer.pNalLengthInByte + layer.iNalCount, 0);
         frame.data.insert(frame.data.end(), layer.pBsBuf, layer.pBsBuf + size);
     }
-    return destination.captureFrame(frame);
+    return (!permitted || permitted()) && destination.captureFrame(frame);
 }
 }
 
-CaptureEncoder::CaptureEncoder(std::shared_ptr<livekit::EncodedVideoSource> source, bool screenShare)
-    : source_(std::move(source)), bitrateLimit_(bitrateLimit(screenShare)), worker_(&CaptureEncoder::run, this) {}
+CaptureEncoder::CaptureEncoder(std::shared_ptr<livekit::EncodedVideoSource> source, bool screenShare,std::function<bool()> permitted)
+    : source_(std::move(source)), bitrateLimit_(bitrateLimit(screenShare)), permitted_(std::move(permitted)), worker_(&CaptureEncoder::run, this) {}
 
 CaptureEncoder::~CaptureEncoder() {
     {
@@ -106,6 +106,7 @@ void CaptureEncoder::run() {
                 if (stopping_) return;
                 image.swap(next_);
             }
+            if(permitted_ && !permitted_())continue;
             const auto feedback = source_->takeFeedback();
             if (feedback.rate_control && feedback.rate_control->target_bitrate_bps) {
                 const int target = int(std::clamp<std::uint64_t>(feedback.rate_control->target_bitrate_bps, 16000, bitrateLimit_));
@@ -124,7 +125,7 @@ void CaptureEncoder::run() {
             }
             needKeyframe |= feedback.keyframe_requested;
             if (needKeyframe) encoder->ForceIntraFrame(true);
-            if (encode(*encoder, image, *source_, started)) needKeyframe = false;
+            if (encode(*encoder, image, *source_, started, permitted_)) needKeyframe = false;
         }
     } catch (...) {
         std::lock_guard lock(mutex_);

@@ -205,14 +205,14 @@ QString fileSize(qint64 size){
 }
 }
 void DesktopWindow::attachFiles(QStringList paths){
-    if(paths.isEmpty()||!compose->isEnabled()||sending||kind!="text")return;
+    if(paths.isEmpty()||!compose->isEnabled()||sending||!conversationAvailable())return;
     auto error=fileSelectionError(fileDrafts.value(selected)+paths);
     chatFileError->setText(error);chatFileError->setVisible(!error.isEmpty());
     if(!error.isEmpty())return;
     const auto request=++fileRequest;
     api.request("GET","/api/channels/"+QString::fromLatin1(QUrl::toPercentEncoding(selected))+"/files",{},
         [this,paths,request,gen=channelGeneration](QJsonObject policy,QString err){
-            if(gen!=channelGeneration || fileRequest!=request || kind!="text" || !compose->isEnabled() || sending)return;
+            if(gen!=channelGeneration || fileRequest!=request || !conversationAvailable() || !compose->isEnabled() || sending)return;
             if(!err.isEmpty())err=UiText::CouldNotCheckFilePermissionsTryAttaching();
             else if(!policy["policy"].toObject()["enabled"].toBool())err=UiText::FilesAreDisabledInThisChannelThe();
             else {const auto limit=policy["maxBytes"].toInteger(20*1048576);err=fileSelectionError(fileDrafts.value(selected)+paths,limit,policy["maxBatchBytes"].toInteger(limit));}
@@ -223,7 +223,7 @@ void DesktopWindow::attachFiles(QStringList paths){
 
 void DesktopWindow::refreshFileDrafts(){
     const auto files=fileDrafts.value(selected);
-    draftPanel->setVisible(kind=="text"&&!files.isEmpty());
+    draftPanel->setVisible(conversationAvailable()&&!files.isEmpty());
     if(displayedFiles==files)return;
     displayedFiles=files;Ui::clear(draftPanel->layout());
     for(int i=0;i<files.size();++i){
@@ -350,7 +350,7 @@ void DesktopWindow::updateMentionIndicators(){
     }
     for(int i=0;i<channels->count();++i){
         auto* item=channels->item(i);auto room=item->data(Qt::UserRole).toJsonObject();
-        if(room["kind"]!="text")continue;
+        if(room["kind"]!="text" && !(room["kind"]=="voice" && workspace["voiceChat"].toBool()))continue;
         const auto channel=room["id"].toString();
         const int active=(unread.contains(channel)?2:0)|(fresh.contains(channel)?1:0);
         if(item->data(Qt::UserRole+1).toInt()==active)continue;
@@ -360,9 +360,9 @@ void DesktopWindow::updateMentionIndicators(){
         if(active&2)notices<<UiText::UnreadMentionsOrReplies();
         item->setData(Qt::AccessibleDescriptionRole,notices.join(". "));
     }
-    const bool active=kind=="text" && view=="room" && unread.contains(selected);
+    const bool active=conversationAvailable() && view=="room" && unread.contains(selected);
     mentionDot->setVisible(active);
-    if(active || (view=="room" && kind=="text" && fresh.contains(selected))){if(!mentionTimer.isActive())mentionTimer.start();}
+    if(active || (view=="room" && conversationAvailable() && fresh.contains(selected))){if(!mentionTimer.isActive())mentionTimer.start();}
     else{mentionTimer.stop();mentionVisibleSince.clear();}
 }
 

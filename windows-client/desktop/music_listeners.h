@@ -12,10 +12,17 @@ public:
         QPixmap photo;
     };
 
-    explicit MusicListenersStrip(QWidget* parent=nullptr):QWidget(parent){
-        setObjectName("musicListenersStrip");
+    explicit MusicListenersStrip(QWidget* parent=nullptr,bool viewers=false):QWidget(parent),viewers_(viewers){
+        setObjectName(viewers?"screenViewersStrip":"musicListenersStrip");
         icon_=new QLabel(this);
-        icon_->setPixmap(Ui::icon("headphones").pixmap(16,16));
+        if(viewers){
+            QPixmap eye(32,32);eye.fill(Qt::transparent);
+            QPainter p(&eye);p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(QPen(QColor("#ededed"),2.4,Qt::SolidLine,Qt::RoundCap,Qt::RoundJoin));
+            QPainterPath lens;lens.moveTo(2,16);lens.cubicTo(8,3,24,3,30,16);
+            lens.cubicTo(24,29,8,29,2,16);p.drawPath(lens);p.drawEllipse(QPoint(16,16),4,4);
+            p.end();eye.setDevicePixelRatio(2);icon_->setPixmap(eye);
+        }else icon_->setPixmap(Ui::icon("headphones").pixmap(16,16));
         icon_->setAlignment(Qt::AlignCenter);
         icon_->setFixedSize(20,24);
         overflow_=new QPushButton(this);
@@ -131,8 +138,9 @@ private:
         const bool showingPopup=popup_;
         hideOverflow();
         icon_->move(0,(height()-icon_->height())/2);
-        setAccessibleName(UiText::MusicListeners()+QStringLiteral(" · ")+QString::number(listeners_.size()));
-        icon_->setToolTip(listeners_.isEmpty()?UiText::MusicNobodyListening():UiText::MusicListeners());
+        const QString group=viewers_?UiText::ScreenViewers():UiText::MusicListeners();
+        setAccessibleName(group+QStringLiteral(" · ")+QString::number(listeners_.size()));
+        icon_->setToolTip(!viewers_ && listeners_.isEmpty()?QString(UiText::MusicNobodyListening()):group);
         const int left=icon_->width()+gap;
         const int room=qMax(0,width()-left);
         const int count=listeners_.size();
@@ -165,7 +173,7 @@ private:
         overflow_->setVisible(hidden>0);
         if(hidden){
             overflow_->setText(QStringLiteral("+")+QString::number(hidden));
-            overflow_->setAccessibleName(UiText::MusicListeners()+QStringLiteral(" ")+overflow_->text());
+            overflow_->setAccessibleName(group+QStringLiteral(" ")+overflow_->text());
             overflow_->move(left+span+(span?gap:0),y);
             overflow_->raise();
         }
@@ -257,6 +265,7 @@ private:
         panel->hide();panel->deleteLater();
     }
 
+    const bool viewers_;
     QList<Listener> listeners_;
     QList<AvatarButton*> avatars_;
     QLabel* icon_;

@@ -44,10 +44,9 @@ def assets(web, destination):
     (destination/"servers.png").write_bytes(svg_to_bytes(svg_string=source_svg,width=64,height=64))
     app = (web/"src/App.vue").read_text(encoding="utf-8")
     heading = re.search(r'class="channel-label text-channels-label"\s*>\s*<span\b[^>]*>\s*(<svg\b.*?</svg>)', app, re.S)
-    if heading is None:
-        raise ValueError("Original text-channel heading icon missing")
-    section_svg = heading[1].replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" color="#888" ', 1)
-    (destination/"section-hash.png").write_bytes(svg_to_bytes(svg_string=section_svg,width=64,height=64))
+    if heading is not None:
+        section_svg = heading[1].replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" color="#888" ', 1)
+        (destination/"section-hash.png").write_bytes(svg_to_bytes(svg_string=section_svg,width=64,height=64))
     password = (web/"src/components/PasswordInput.vue").read_text(encoding="utf-8")
     eye = re.search(r"<svg\b[^>]*>.*?</svg>",password,re.S).group()
     eye = re.sub(r"<svg\b", '<svg xmlns="http://www.w3.org/2000/svg" color="#aaa"',eye,count=1)

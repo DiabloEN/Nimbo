@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "ink_input.h"
 #include "ink_toolbar.h"
+#include "music_listeners.h"
 #include <optional>
 
 class StreamSurface final : public InkInput {
@@ -77,9 +78,10 @@ public:
         });
         hide();
     }
-    void open(const QString& key,const QString& name,const QImage& image,bool small,bool local,bool focus){
+    void open(const QString& key,const QString& name,const QImage& image,bool compact,bool local,bool focus){
         if(track!=key){if(tools)tools->setExpanded(false);setInkSession({},false);}
         track=key;own=local;camera=key.endsWith("/camera");
+        if(viewers)viewers->hide();
         surface->mirror=camera;
         title->setText(camera?QString(UiText::Camera())+" · "+name:name+UiText::Screen());
         setAccessibleName(camera?UiText::CameraViewer():UiText::StreamViewer());
@@ -87,7 +89,7 @@ public:
         closeButton->setToolTip(closeButton->accessibleName());
         mode->setVisible(!camera);
         sound->setVisible(!camera);
-        setFrame(image);setMini(small,focus);show();raise();
+        setFrame(image);setMini(compact,focus);show();raise();
         if(focus)setFocus(Qt::OtherFocusReason);
     }
     void setFrame(const QImage& image){
@@ -98,18 +100,18 @@ public:
         sound->setEnabled(available);sound->setIcon(Ui::icon(enabled?"sound":"sound-off"));
         sound->setAccessibleName(label);sound->setToolTip(label);
     }
-    void setMini(bool small,bool focus=false){
-        mini=small;syncPen();
-        mode->setAccessibleName(small?UiText::ExpandStream():UiText::MinimizeStream());
-        mode->setToolTip(small?UiText::Expand():UiText::SwitchToMiniPlayer());
-        if(small)mode->setIcon(Ui::icon("expand"));
+    void setMini(bool compact,bool focus=false){
+        mini=compact;syncPen();
+        mode->setAccessibleName(compact?UiText::ExpandStream():UiText::MinimizeStream());
+        mode->setToolTip(compact?UiText::Expand():UiText::SwitchToMiniPlayer());
+        if(compact)mode->setIcon(Ui::icon("expand"));
         else{
             QPixmap dash(18,18);dash.fill(Qt::transparent);QPainter p(&dash);p.setRenderHint(QPainter::Antialiasing);
             p.setPen(QPen(QColor("#ededed"),1.2,Qt::SolidLine,Qt::RoundCap));p.drawLine(QPointF(3.75,12.75),QPointF(14.25,12.75));p.end();mode->setIcon(QIcon(dash));
         }
-        const int inset=small?8:10;layout->setContentsMargins(inset,inset,inset,inset);
-        grip->setVisible(small);grip->raise();
-        for(QWidget* target : QList<QWidget*>{title,surface})target->setCursor(small?Qt::OpenHandCursor:Qt::ArrowCursor);
+        const int inset=compact?8:10;layout->setContentsMargins(inset,inset,inset,inset);
+        grip->setVisible(compact);grip->raise();
+        for(QWidget* target : QList<QWidget*>{title,surface})target->setCursor(compact?Qt::OpenHandCursor:Qt::ArrowCursor);
         if(surface->drawing)surface->setCursor(Qt::CrossCursor);
         position(withMembers);
         if(focus)setFocus(Qt::OtherFocusReason);
@@ -127,8 +129,21 @@ public:
             const int top=qBound(0,offset.y(),area.height()-h);
             setGeometry(area.right()-w+1-right,area.top()+top,w,h);
             grip->move(2,height()-grip->height()-2);
-        }else setGeometry(box.adjusted(narrow?16:box.width()<=1200?236:266,narrow?170:84,-16,-16));
+        }else if(camera){
+            setGeometry(box.adjusted(narrow?16:box.width()<=1200?236:266,narrow?170:84,-16,-16));
+        }else{
+            const QRect area=availableArea().intersected(box);
+            if(!area.isEmpty())setGeometry(area);
+        }
     }
+    MusicListenersStrip* viewerStrip(){
+        if(!viewers){
+            viewers=new MusicListenersStrip(this,true);
+            header->insertWidget(1,viewers);
+        }
+        return viewers;
+    }
+    MusicListenersStrip* viewers=nullptr;
     void setInkSession(QString session,bool allowed=true){
         if(session!=inkSession && surface->drawing)surface->cancelStroke();
         inkSession=session;guestAllowed=allowed;syncPen();

@@ -350,7 +350,7 @@ void DesktopWindow::positionNotice(){
     const int maxWidth=qMax(1,qMin(360,content->width()-16));
     const int w=qBound(1,status->fontMetrics().horizontalAdvance(status->text())+24,maxWidth);
     status->resize(w,qMax(40,status->heightForWidth(w)));
-    const bool footer=dock->isVisible() && dock->parentWidget()==roomPage;
+    const bool footer=dock->isVisible() && dock->parentWidget()==callPane;
     const int y=footer?dock->mapTo(content,QPoint()).y()-status->height()-6:0;
     status->move(qMax(0,content->width()-w),qMax(0,y));
 }
@@ -637,7 +637,7 @@ void DesktopWindow::chooseProfile(const QString& id,const QString& code,std::fun
         if(!storeLibrary(entries,id)){rejected();return;}
         showLogin();profile=next;nickname->setText(target["displayName"].toString());applyProfileLanguage();restoreCameraEffect();
         api.server=origin;api.token=session["session"].toString();saveLocal();rememberActiveServer();
-        pages->setCurrentIndex(1);bindMute();openView("profile");refresh();timer.start(3000);
+        pages->setCurrentIndex(1);setMemberPanel(false,false);bindMute();openView("profile");refresh();timer.start(3000);
     });
 }
 bool DesktopWindow::exportProfile(const QString& pass) {
@@ -681,7 +681,7 @@ void DesktopWindow::signIn(bool fromProfile,bool imported) {
         if(!entry.contains("name"))entry["name"]=url.host();
         if(index<servers.size())servers[index]=entry;else servers.append(entry);
         profile["servers"]=servers; pages->setCurrentIndex(1); note({}); saveLocal();rememberActiveServer();
-        bindMute();openView("room");setMemberPanel(QSettings(dataPath+"/desktop.ini",QSettings::IniFormat).value("membersExpanded",false).toBool(),false);
+        bindMute();openView("room");setMemberPanel(false,false);
         serverTitle->setText(url.host()); refresh(); timer.start(3000);
     });
 }
@@ -728,29 +728,48 @@ void DesktopWindow::selectChannel() {
         return;
     }
     if (id!=selected) {
+        if(requestedVoiceView!=id)requestedVoiceView.clear();
         if(!selected.isEmpty()) drafts[selected]=compose->draftText();
         selected=id; ++channelGeneration; loadingMessages=false; loadingOlder=false; moreHistory=false;
         compose->setDraft(drafts.value(id),draftFormats.value(id)); lastMessages={}; clearChatHistory(); video->clear();
         clearMessageActions();stageSignature.clear();
     }
-    kind=room.value("kind").toString();if(view=="room")title->setText(room.value("name").toString());
-    QString glyph=room.value("icon").toString();if(glyph.isEmpty())glyph=kind=="text"?"hash":"sound";
+    const auto actualKind=room.value("kind").toString();
+    const bool voiceChat=workspace["voiceChat"].toBool() && actualKind=="voice";
+    const bool callView=(!leavingVoice && (inCall||joining) && activeVoice==id && callOrigin==api.server.toString()) || requestedVoiceView==id;
+    kind=voiceChat&&!callView?QStringLiteral("text"):actualKind;
+    if(view=="room")title->setText(room.value("name").toString());
+    QString glyph=room.value("icon").toString();if(glyph.isEmpty())glyph=actualKind=="text"?"hash":"sound";
     titleIcon->setPixmap(Ui::icon(glyph).pixmap(21,21));
-    const bool chat=kind=="text";messages->setVisible(chat);composer->setVisible(chat);stage->setVisible(kind=="voice");
-    notifyButton->setVisible(chat&&view=="room");
+    const bool chat=conversationAvailable(), split=chat&&kind=="voice";
+    chatPane->setVisible(chat);callPane->setVisible(kind=="voice");stage->setVisible(kind=="voice");
+    chatHeader->setVisible(split);messages->setVisible(chat);composer->setVisible(chat);
+    notifyButton->setVisible(chat&&!split&&view=="room");
     QSettings prefs(dataPath+"/desktop.ini",QSettings::IniFormat);
     const bool enabled=prefs.value("notify/"+api.server.host()+"/"+selfId+"/"+selected,false).toBool();
     notifyButton->setIcon(Ui::icon(enabled?"sound":"sound-off"));notifyButton->setToolTip(enabled?UiText::MuteChannelNotifications():UiText::EnableChannelNotifications());
-    roomCount->setVisible(!chat&&view=="room");olderButton->setVisible(chat&&moreHistory);
+    chatNotifyButton->setIcon(notifyButton->icon());chatNotifyButton->setToolTip(notifyButton->toolTip());
+    roomCount->setVisible(kind=="voice"&&view=="room");olderButton->setVisible(chat&&moreHistory);
     auto policy=room.value("posting").toObject();
     bool write=policy.value("mode")!="roles"||self.value("role")=="owner";
     for(auto role:policy.value("roleIds").toArray())if(self.value("roleIds").toArray().contains(role)||self.value("role")==role)write=true;
     write=write&&self.value("chatMutedUntil").toDouble()<=QDateTime::currentMSecsSinceEpoch();
     compose->setEnabled(write);attachButton->setEnabled(write);emojiButton->setEnabled(write);
-    updateComposer();updateMentionIndicators();refreshStage();refreshDock();loadMessages();
+    layoutForWidth();updateComposer();updateMentionIndicators();refreshStage();refreshDock();loadMessages();
+}
+void DesktopWindow::openChannelChat(const QString& id){
+    requestedVoiceView.clear();
+    for(int i=0;i<channels->count();++i){
+        auto* row=channels->item(i);
+        if(row->data(Qt::UserRole).toJsonObject()["id"].toString()==id){channels->setCurrentRow(i);break;}
+    }
+    openView("room");
+}
+bool DesktopWindow::conversationAvailable() const{
+    return kind=="text" || (kind=="voice" && workspace["voiceChat"].toBool());
 }
 void DesktopWindow::loadMessages() {
-    if(kind!="text"||selected.isEmpty()||loadingMessages||loadingOlder||api.token.isEmpty())return;
+    if(!conversationAvailable()||selected.isEmpty()||loadingMessages||loadingOlder||api.token.isEmpty())return;
     loadingMessages=true;auto gen=channelGeneration;
     const QString base="/api/messages?paged=1&channel="+encoded(selected);
     auto page=std::make_shared<std::function<void(QString,bool)>>();
@@ -768,7 +787,7 @@ void DesktopWindow::loadMessages() {
             for(auto v:data["messages"].toArray())buffer->append(v);
             auto after=data["nextFrom"].toString();
             if(!after.isEmpty()&&!seen->contains(after)){seen->insert(after);(*next)(after,true);return;}
-            loadingMessages=false;moreHistory=*more;olderButton->setVisible(moreHistory&&kind=="text");
+            loadingMessages=false;moreHistory=*more;olderButton->setVisible(moreHistory&&conversationAvailable());
             if(*buffer!=lastMessages){lastMessages=*buffer;updateMessageRows();}
         });
     };
@@ -786,7 +805,7 @@ void DesktopWindow::loadOlder(){
 }
 void DesktopWindow::sendMessage() {
     QString raw=compose->draftText(),text=raw.trimmed(),room=selected;auto files=fileDrafts.value(room);
-    if(kind!="text"||!compose->isEnabled()||(text.isEmpty()&&files.isEmpty())||sending)return;
+    if(!conversationAvailable()||!compose->isEnabled()||(text.isEmpty()&&files.isEmpty())||sending)return;
     QJsonArray tags;int trim=raw.indexOf(text);
     for(auto v:mentionDrafts.value(room)){
         auto m=v.toObject();int a=m["start"].toInt(),b=m["end"].toInt();
@@ -923,7 +942,14 @@ void DesktopWindow::updateCallRoster(const QJsonArray& people){
     if(callOrigin==api.server.toString())renderWorkspace(workspace,WorkspaceRefresh::Channels);else refreshStage();
 }
 void DesktopWindow::join() {
-    if(closingWindow || kind!="voice")return;
+    if(closingWindow)return;
+    bool voiceRoom=false;
+    for(const auto& entry:rooms){const auto room=entry.toObject();if(room["id"]==selected && room["kind"]=="voice"){voiceRoom=true;break;}}
+    if(!voiceRoom)return;
+    if(kind!="voice"){
+        requestedVoiceView=selected;
+        selectChannel();
+    }
     if(inCall || joining){
         if(!leavingVoice && activeVoice==selected && callOrigin==api.server.toString())return;
         if(!leavingVoice)leaveCall();
@@ -987,6 +1013,13 @@ void DesktopWindow::join() {
                 else if(!musicTarget.isEmpty())media->setMusicStream(musicTarget);
                 refreshDock();refreshStage();
                 if(wasPending || !error.isEmpty())note(error);
+            });
+            connect(media.get(),&MediaSession::screenViewersChanged,this,[this](const QJsonObject& viewers){
+                if(!inCall || leavingVoice)return;
+                screenViewers=viewers;syncScreenViewers();
+            });
+            connect(media.get(),&VoiceEvents::statistics,this,[this]{
+                if(media && inCall && !leavingVoice && inkTransport)media->setVisibleScreens(visibleScreens());
             });
             connect(media.get(),&VoiceEvents::musicListenersChanged,this,[this](const QJsonObject& listeners){
                 if(!inCall || leavingVoice || callOrigin!=api.server.toString())return;
@@ -1062,9 +1095,11 @@ void DesktopWindow::setCall(bool active) {
     const bool endedHere=!active && !callIdentity.isEmpty();
     if(endedHere){
         retireVoiceIdentity();
+        screenViewers={};syncScreenViewers();
         callIdentity.clear();
     }
     if(!active){
+        if(requestedVoiceView==activeVoice)requestedVoiceView.clear();
         musicSupported=false;resetMusic();
         voiceControlTimer.stop();controlBusy=false;handledMove.clear();admittedRoom.clear();admittedName.clear();
         presenterInk.reset();ownInkSession.clear();inkTransport=false;inkMonitor.clear();inkProgram=0;
@@ -1078,7 +1113,7 @@ void DesktopWindow::setCall(bool active) {
         if(media)idleMediaTimer.start();
         ++voiceInviteGeneration;
         const auto next=std::exchange(pendingVoiceRoom,QString{}),origin=std::exchange(pendingVoiceOrigin,QString{});
-        if(!next.isEmpty())QTimer::singleShot(0,this,[this,next,origin]{if(selected==next && api.server.toString()==origin && kind=="voice" && !inCall && !joining)join();});
+        if(!next.isEmpty())QTimer::singleShot(0,this,[this,next,origin]{if(selected==next && api.server.toString()==origin && !inCall && !joining)join();});
         leavingVoice=false;rosterSeeded=false;callQuality.clear();updateNetworkIndicator();}
     inCall=active;joining=false;muted=false;localSpeaking=false;cameraMode=0;screenMode=0;sharingSound=false;screenAudioPending=false;if(!active){mutedStreams.clear();trackFrames.clear();liveRoster={};frameHosts.clear();}
     previewingOverlay=false;syncGameOverlay();
@@ -1088,6 +1123,7 @@ void DesktopWindow::setCall(bool active) {
     for(auto* b:{muteButton,cameraButton,screenButton}){b->setVisible(active);b->setEnabled(active);}
     muteButton->setText(UiText::MuteMicrophone()); cameraButton->setText(UiText::Camera());screenButton->setText(UiText::ScreenSharing());
     if(active){
+        requestedVoiceView.clear();
         voiceControlTimer.start();pollVoiceControl();
         note({});bindMute();
     }else{activeVoice.clear();callOrigin.clear();callLabel->clear();video->clear();video->hide();}
@@ -1133,15 +1169,18 @@ void DesktopWindow::toggleMute() {
 void DesktopWindow::chooseVideo(bool share) {
     if(!inCall)return;
     int mode=0;QString screen;QCapturableWindow window;
+    std::shared_ptr<const WindowShareSource> windowIdentity;
     if(share&&!screenMode){
         const auto identity=callIdentity;
+        const auto room=activeVoice;
         auto source=chooseShareSource(this);
-        if(!source || !inCall || leavingVoice || identity!=callIdentity)return;
-        screen=source->screen;window=source->window;mode=screen.isEmpty()?4:3;
+        if(!source || !inCall || leavingVoice || identity!=callIdentity || room!=activeVoice)return;
+        screen=source->screen;window=source->window;windowIdentity=source->identity;
+        mode=source->kind==ShareSource::Kind::Window?4:3;
         inkMonitor=screen;inkProgram=0;
         if(auto handle=QCapturableWindowPrivate::handle(window))inkProgram=WId(handle->id);
     }else if(!share&&!cameraMode)mode=2;
-    cameraButton->setEnabled(false);screenButton->setEnabled(false);media->changeVideo(share,mode,cameraDevice,screen,window);
+    cameraButton->setEnabled(false);screenButton->setEnabled(false);media->changeVideo(share,mode,cameraDevice,screen,window,std::move(windowIdentity));
 }
 void DesktopWindow::devices() {
     QDialog dialog(this);dialog.setWindowTitle(UiText::SettingsSoundAndVideo());dialog.setMinimumWidth(420);

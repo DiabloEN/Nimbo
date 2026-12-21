@@ -3,6 +3,30 @@
 #include "api.h"
 #include "ui.h"
 #include "channel_order.h"
+#include "wrap_layout.h"
+
+class ChannelVoiceSwitch final : public QCheckBox {
+public:
+    ChannelVoiceSwitch():QCheckBox(UiText::ChannelVoiceChat()){
+        auto labelFont=font();labelFont.setPixelSize(11);setFont(labelFont);
+        setCursor(Qt::PointingHandCursor);setFixedHeight(36);
+        setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
+        setAccessibleName(text());
+    }
+    QSize sizeHint() const override{return {37+fontMetrics().horizontalAdvance(text()),36};}
+    QSize minimumSizeHint() const override{return sizeHint();}
+protected:
+    bool hitButton(const QPoint& p) const override{return rect().contains(p);}
+    void paintEvent(QPaintEvent*) override{
+        QPainter painter(this);painter.setRenderHint(QPainter::Antialiasing);
+        painter.setOpacity(isEnabled()?1.:.5);painter.setPen(Qt::NoPen);
+        auto track=QColor(isChecked()?"#3977ab":"#444");
+        if(isEnabled()&&hasFocus())track=track.lighter(150);
+        painter.setBrush(track);painter.drawRoundedRect(QRectF(0,9,30,18),9,9);
+        painter.setBrush(QColor(isChecked()?"#fff":"#ddd"));painter.drawEllipse(QRectF(isChecked()?15:3,12,12,12));
+        painter.setPen(QColor("#ccc"));painter.drawText(QRect(37,0,width()-37,height()),Qt::AlignLeft|Qt::AlignVCenter,text());
+    }
+};
 
 class ChannelPopup final : public QFrame {
 public:
@@ -53,6 +77,15 @@ public:
     }
 private:
     enum class Mode {List,Rename,NewSection,Edit,NewChannel,Remove};
+    bool mixedChannels() const{return workspace["voiceChat"].toBool();}
+    QString sectionTitle(const QJsonObject& section) const{
+        const auto name=section["name"].toString();
+        if(!name.isEmpty())return name;
+        const auto order=workspace["sectionOrder"].toArray();
+        for(int i=0;i<order.size();++i)
+            if(order[i]==section["id"])return QString(UiText::UnnamedSection()).arg(i+1);
+        return QString(UiText::UnnamedSection()).arg(0);
+    }
     void showForm(Mode next,QString id={}){
         mode=next;target=id;render();
     }
@@ -61,7 +94,7 @@ private:
         setEnabled(false);error->hide();auto guard=QPointer<ChannelEditor>(this);
         api.request(method,path,data,[this,guard](auto,QString issue){
             if(!guard)return;
-            if(!issue.isEmpty()){render();failed(issue);return;}
+            if(!issue.isEmpty()){if(mode==Mode::List)render();failed(issue);return;}
             api.request("GET","/api/workspace",{},[this,guard](auto data,QString issue){
                 if(!guard)return;
                 if(!issue.isEmpty()){failed(issue);return;}
@@ -76,9 +109,10 @@ private:
         if(!icon.isEmpty()){b->setIcon(Ui::icon(icon));b->setIconSize({16,16});}
         row->addWidget(b);connect(b,&QPushButton::clicked,b,std::move(callback));return b;
     }
-    QLineEdit* input(QHBoxLayout* row,QString text,QString label){
+    QLineEdit* input(QLayout* row,QString text,QString label){
         auto* edit=new QLineEdit(text);edit->setMaxLength(60);edit->setAccessibleName(label);
-        edit->setPlaceholderText(label);edit->setMinimumWidth(40);edit->setFixedHeight(34);row->addWidget(edit,1);
+        edit->setPlaceholderText(label);edit->setMinimumWidth(40);edit->setFixedHeight(34);
+        if(auto* box=dynamic_cast<QBoxLayout*>(row))box->addWidget(edit,1);else row->addWidget(edit);
         auto* esc=new QShortcut(QKeySequence(Qt::Key_Escape),edit);
         connect(esc,&QShortcut::activated,this,[this]{showForm(Mode::List);});
         edit->setFocus();edit->selectAll();return edit;
@@ -114,20 +148,20 @@ private:
         bool creating=section.isEmpty();
         auto* name=input(row,section["name"].toString(),creating?UiText::NewSectionName():UiText::SectionName());
         QComboBox* kind=nullptr;
-        if(creating){
+        if(creating&&!mixedChannels()){
             kind=new QComboBox;kind->setAccessibleName(UiText::SectionType());kind->addItem(UiText::Voice(),"voice");kind->addItem(UiText::Text(),"text");row->addWidget(kind);
         }
         auto save=[this,section,creating,name,kind]{
-            if(name->text().trimmed().isEmpty()){name->setFocus();return;}
+            if(!mixedChannels()&&name->text().trimmed().isEmpty()){name->setFocus();return;}
             QJsonObject data{{"name",name->text().trimmed()}};
-            if(creating)data["kind"]=kind->currentData().toString();
+            if(kind)data["kind"]=kind->currentData().toString();
             mutate(creating?"POST":"PATCH",creating?"/api/sections":"/api/sections/"+section["id"].toString(),data);
         };
         action(row,creating?UiText::Create():"",creating?UiText::Create():UiText::SaveSectionName(),save,creating?"":"check");
         connect(name,&QLineEdit::returnPressed,name,save);
         action(row,"",creating?UiText::CancelCreatingSection():UiText::CancelRename(),[this]{showForm(Mode::List);},"close");
     }
-    void postingField(QHBoxLayout* row,const std::shared_ptr<QJsonObject>& policy){
+    void postingField(QLayout* row,const std::shared_ptr<QJsonObject>& policy){
         auto* trigger=action(row,"",UiText::WhoCanPost(),[]{},"chevronDown");
         trigger->setLayoutDirection(Qt::RightToLeft);trigger->setIconSize({12,12});
         trigger->setStyleSheet("QPushButton{background:#222;border-radius:10px;padding:0 8px;font-size:11px;color:#ededed} QPushButton:hover{background:#303030}");
@@ -176,10 +210,19 @@ private:
     }
     void channelForm(QHBoxLayout* row,QString group,QString type,const QJsonObject& ch){
         const bool creating=ch.isEmpty();const QString id=ch["id"].toString();
-        auto* picker=action(row,"",UiText::ChooseChannelIcon(),[]{},ch["icon"].toString(type=="text"?"hash":"sound"));
+        const bool mixed=mixedChannels();
+        if(creating&&mixed)type="text";
+        QLayout* form=row;
+        if(mixed){
+            auto* host=new QWidget;auto* fields=new WrapLayout(host);fields->setSpacing(5);
+            row->addWidget(host,1);form=fields;
+        }
+        auto initialIcon=ch["icon"].toString();
+        if(initialIcon.isEmpty())initialIcon=type=="text"?"hash":"sound";
+        auto* picker=action(form,"",UiText::ChooseChannelIcon(),[]{},initialIcon);
         picker->setFixedSize(creating?36:18,36);picker->setIconSize({18,18});
         picker->setStyleSheet("QPushButton{padding:0}");
-        picker->setProperty("iconId",ch["icon"].toString(type=="text"?"hash":"sound"));
+        picker->setProperty("iconId",initialIcon);
         const QList<QPair<QString,QString>> icons={{"hash",UiText::Text2()},{"sound",UiText::Voice2()},{"headphones",UiText::Headphones()},{"mic",UiText::Microphone()},
             {"chat",UiText::Chat()},{"music",UiText::Music()},{"game",UiText::Games()},{"coffee",UiText::Coffee()},{"home",UiText::Home()},{"users",UiText::Group()},
             {"star",UiText::Star()},{"heart",UiText::Heart()},{"book",UiText::Book()},{"code",UiText::Code()},{"cinema",UiText::Cinema()},{"radio",UiText::Broadcast()}};
@@ -190,33 +233,47 @@ private:
             const auto icon=icons[i];
             auto* tile=Ui::action(icon.first,icon.second,42);tile->setMaximumWidth(QWIDGETSIZE_MAX);tile->setMinimumWidth(0);tile->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);tile->setIconSize({22,22});tile->setCheckable(true);
             tile->setAutoExclusive(true);tile->setChecked(picker->property("iconId")==icon.first);
+            tile->setProperty("iconId",icon.first);
             grid->addWidget(tile,i/4,i%4);
             connect(tile,&QPushButton::clicked,picker,[picker,icon,gridHost]{picker->setIcon(Ui::icon(icon.first));picker->setProperty("iconId",icon.first);gridHost->hide();picker->setFocus();});
         }
         connect(picker,&QPushButton::clicked,gridHost,&ChannelPopup::toggle);
-        auto* name=input(row,ch["name"].toString(),creating?UiText::NewChannelName():UiText::ChannelName()+ch["name"].toString());
+        auto* name=input(form,ch["name"].toString(),creating?UiText::NewChannelName():UiText::ChannelName()+ch["name"].toString());
         QComboBox* dest=nullptr;
         if(!creating){
             dest=Ui::select(UiText::ChannelSection(),6);dest->setFixedSize(150,32);
             dest->setStyleSheet(dest->styleSheet()+"QComboBox{padding:0 5px 0 12px} QComboBox::drop-down{width:32px}");
-            for(auto s:workspace["sections"].toArray()){auto v=s.toObject();if(v["kind"]==type)dest->addItem(v["name"].toString(),v["id"].toString());}
-            dest->setCurrentIndex(dest->findData(group));row->addWidget(dest);
+            for(auto s:workspace["sections"].toArray()){
+                auto v=s.toObject();if(mixed||v["kind"]==type)dest->addItem(sectionTitle(v),v["id"].toString());
+            }
+            dest->setCurrentIndex(dest->findData(group));form->addWidget(dest);
+        }
+        ChannelVoiceSwitch* voice=nullptr;
+        if(mixed){
+            voice=new ChannelVoiceSwitch;voice->setChecked(type=="voice");form->addWidget(voice);
+            if(ch["icon"].toString().isEmpty())connect(voice,&QCheckBox::toggled,picker,[picker,gridHost](bool enabled){
+                if(picker->property("iconId").toString()!=(enabled?"hash":"sound"))return;
+                const QString icon=enabled?"sound":"hash";
+                picker->setProperty("iconId",icon);picker->setIcon(Ui::icon(icon));
+                for(auto* tile:gridHost->findChildren<QPushButton*>())if(tile->property("iconId")==icon){tile->setChecked(true);break;}
+            });
         }
         auto policy=std::make_shared<QJsonObject>(ch["posting"].toObject());
-        if(type=="text"){
+        if(mixed||type=="text"){
             if(policy->isEmpty())*policy={{"mode","everyone"},{"roleIds",QJsonArray{}}};
-            postingField(row,policy);
+            postingField(form,policy);
         }
-        auto save=[this,ch,id,creating,type,group,dest,name,picker,policy]{
+        auto save=[this,ch,id,creating,type,group,dest,name,picker,policy,voice]{
             if(name->text().trimmed().isEmpty()){failed(UiText::EnterAChannelName());name->setFocus();return;}
-            QJsonObject data{{"name",name->text()},{"kind",type},{"section",dest?dest->currentData().toString():group},
+            const QString kind=voice?(voice->isChecked()?"voice":"text"):type;
+            QJsonObject data{{"name",name->text()},{"kind",kind},{"section",dest?dest->currentData().toString():group},
                 {"description",ch["description"].toString()},{"icon",picker->property("iconId").toString()}};
-            if(type=="text")data["posting"]=*policy;
+            if(voice||kind=="text")data["posting"]=*policy;
             mutate(creating?"POST":"PATCH",creating?"/api/channels":"/api/channels/"+id,data);
         };
-        action(row,creating?UiText::Create():"✓",creating?UiText::Create():UiText::SaveChannel(),save);
+        action(form,creating?UiText::Create():"✓",creating?UiText::Create():UiText::SaveChannel(),save);
         connect(name,&QLineEdit::returnPressed,name,save);
-        action(row,"",UiText::CancelChannelChanges(),[this]{showForm(Mode::List);},"close");
+        action(form,"",UiText::CancelChannelChanges(),[this]{showForm(Mode::List);},"close");
     }
     void render(){
         Ui::clear(body);
@@ -225,7 +282,7 @@ private:
         for(auto v:workspace["sectionOrder"].toArray())order<<v.toString();
         for(const auto& group:order){
             auto section=Ui::byId(workspace["sections"].toArray(),group);
-            const auto title=section["name"].toString(),type=section["kind"].toString();
+            const auto title=sectionTitle(section),type=section["kind"].toString();
             QStringList ids;
             for(auto v:workspace["channels"].toArray()){
                 auto ch=v.toObject();
@@ -237,22 +294,26 @@ private:
             auto* header=orderRow(rows,group,{},title,order,childNames);
             if(mode==Mode::Rename&&target==group)sectionForm(header,section);
             else {auto* titleButton=action(header,title,UiText::EditSection()+title,[this,group]{showForm(Mode::Rename,group);});titleButton->setStyleSheet("color:#ededed;font-size:14px;font-weight:500");}
-            header->addStretch();header->addWidget(Ui::text(type=="voice"?UiText::Voice():UiText::Text(),"font-size:10px;color:#999"));
+            header->addStretch();if(!mixedChannels())header->addWidget(Ui::text(type=="voice"?UiText::Voice():UiText::Text(),"font-size:10px;color:#999"));
             if(ids.isEmpty()&&order.size()>1)action(header,"",UiText::DeleteEmptySection()+title,[this,group]{mutate("DELETE","/api/sections/"+group);},"close");
             action(header,UiText::Add(),UiText::AddChannel()+title,[this,group]{showForm(Mode::NewChannel,group);},"plus");
             for(const auto& id:ids){
-                auto ch=Ui::byId(workspace["channels"].toArray(),id);const QString name=ch["name"].toString();
+                auto ch=Ui::byId(workspace["channels"].toArray(),id);const QString name=ch["name"].toString(),channelType=ch["kind"].toString(type);
                 auto* row=orderRow(rows,id,group,name,ids);
-                if(mode==Mode::Edit&&target==id){channelForm(row,group,type,ch);continue;}
-                auto* mark=Ui::text("");mark->setPixmap(Ui::icon(ch["icon"].toString(type=="voice"?"sound":"hash")).pixmap(18,18));row->addWidget(mark);
+                if(mode==Mode::Edit&&target==id){channelForm(row,group,channelType,ch);continue;}
+                auto icon=ch["icon"].toString();if(icon.isEmpty())icon=channelType=="voice"?"sound":"hash";
+                auto* mark=Ui::text("");mark->setPixmap(Ui::icon(icon).pixmap(18,18));row->addWidget(mark);
                 auto* info=new QVBoxLayout;row->addLayout(info,1);info->addWidget(Ui::text(name,"font-size:14px;font-weight:500"));
-                if(ch["posting"].toObject()["mode"]=="roles")info->addWidget(Ui::text(UiText::PostByRole(),"font-size:10px;color:#999"));
+                if(ch["posting"].toObject()["mode"]=="roles")info->addWidget(Ui::text(ch["posting"].toObject()["roleIds"].toArray().isEmpty()?UiText::OwnerOnly():UiText::PostByRole(),"font-size:10px;color:#999"));
                 action(row,UiText::Edit(),UiText::Edit2()+name,[this,id]{showForm(Mode::Edit,id);});
                 action(row,"",UiText::Delete()+name,[this,id]{showForm(Mode::Remove,id);},"close");
             }
-            if(mode==Mode::NewChannel&&target==group){auto* row=new QHBoxLayout;rows->addLayout(row);channelForm(row,group,type,{});}
+            if(mode==Mode::NewChannel&&target==group){
+                auto* row=new QHBoxLayout;if(mixedChannels())row->setContentsMargins(22,0,0,0);
+                rows->addLayout(row);channelForm(row,group,type,{});
+            }
         }
-        auto* row=new QHBoxLayout;body->addLayout(row);row->addStretch();
+        auto* row=new QHBoxLayout;body->addLayout(row);if(mode!=Mode::NewSection||!mixedChannels())row->addStretch();
         if(mode==Mode::NewSection)sectionForm(row,{});
         else action(row,UiText::AddSection(),"",[this]{showForm(Mode::NewSection);},"plus");
         if(mode==Mode::Remove){

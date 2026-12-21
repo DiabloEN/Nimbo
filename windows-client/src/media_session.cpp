@@ -5,6 +5,8 @@
 #include "media_session.h"
 #include "background.h"
 #include "screen_audio_capture.h"
+#include "window_share_source.h"
+#include "microphone_recovery.h"
 #include "noise.h"
 #include <livekit/audio_processing_module.h>
 #include <QAudioSource>
@@ -44,10 +46,12 @@
 #include <map>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 namespace {
 constexpr int rate = 48000, samples = 480;
 constexpr auto musicListenerTopic="nimbo.music-listener.v1";
+constexpr auto screenViewerTopic="nimbo.screen.viewer.v1";
 std::mutex sdkMutex;
 int sdkUsers = 0;
 QAudioDevice chooseDevice(const QList<QAudioDevice>& devices, const QByteArray& id, const QAudioDevice& fallback) {
@@ -63,6 +67,10 @@ QAudioFormat chooseFormat(const QAudioDevice& device,bool input) {
     if (!format.isValid() || format.sampleRate() % 100 != 0 || format.channelCount() > 8)
         throw std::runtime_error("Unsupported audio device format");
     return format;
+}
+std::shared_ptr<const WindowShareSource> identifyWindow(const QCapturableWindow& window){
+    const auto* native=QCapturableWindowPrivate::handle(window);
+    return native && window.isValid()?WindowShareSource::identify(reinterpret_cast<HWND>(native->id)):nullptr;
 }
 }
 
@@ -146,8 +154,9 @@ public:
     }
     double receivedMusicRms() const { return receivedMusicRms_; }
     double mixedMusicRms() const { return mixedMusicRms_; }
-    void start(const MediaOptions& options, bool mayRetry = true) {
+    void start(const MediaOptions& options, bool mayRetry = true, std::shared_ptr<const WindowShareSource> windowIdentity = {}) {
         stop(false); options_ = options; gains_=options.participantVolumes; muted_ = false; tx_ = rx_ = videoRx_ = 0; rms_ = 0; ticks_ = 0;
+        windowIdentity_=windowIdentity;
         ++generation_;
         QString failure=UiText::InvalidMediaServerAddressOrInvitation();
         bool connectionAttempt=false;
@@ -186,6 +195,13 @@ public:
                     warnings.append(UiText::MicrophoneUnavailableChooseAMicrophoneInSound());
                 }
                 devices_=new QMediaDevices(this);
+                inputRetry_=new QTimer(devices_);
+                inputRetry_->setSingleShot(true);
+                connect(inputRetry_,&QTimer::timeout,this,[this]{refreshInput();});
+                connect(devices_,&QMediaDevices::audioInputsChanged,this,[this]{
+                    checkInput();
+                    if(inputRecovery_.pending()){inputDelay_=250;inputRetry_->start(0);}
+                });
                 outputRetry_=new QTimer(devices_);
                 outputRetry_->setSingleShot(true);
                 connect(outputRetry_,&QTimer::timeout,this,[this]{refreshOutput();});
@@ -195,7 +211,10 @@ public:
                 });
                 refreshOutput();
             }
-            if(options.videoMode)startVideo(options.videoMode>=3,options.videoMode);
+            if(options.videoMode==4){
+                try{startVideo(true,4);}
+                catch(const std::exception&){loseWindowShare("window capture failed to start");}
+            }else if(options.videoMode)startVideo(options.videoMode>=3,options.videoMode);
             tick_->start();
             emit owner_->connectedChanged(true);
             if(muted_)emit owner_->microphoneMuted(true);
@@ -210,8 +229,8 @@ public:
             stop(false);
             if(connectionAttempt && mayRetry){
                 const auto attempt=generation_.load();
-                QTimer::singleShot(250,this,[this,attempt,options]{
-                    if(generation_==attempt)start(options,false);
+                QTimer::singleShot(250,this,[this,attempt,options,windowIdentity]{
+                    if(generation_==attempt)start(options,false,windowIdentity);
                 });
             }else{
                 emit owner_->failed(failure);
@@ -220,6 +239,10 @@ public:
     }
     void moveRoom(const QString& url,const QString& token,bool annotations){
         if(!room_ || !tick_)return;
+        if(!options_.synthetic)checkInput();
+        if(inputRecovery_.pending()){mute(true);emit owner_->microphoneMuted(true);}
+        if(!room_)return;
+        clearScreenPresence();
         closeMusic();
         try{
             // Keep captures, DSP, encoders and their sources. Only the RTC publications belong to a room.
@@ -237,12 +260,21 @@ public:
             if(!room_->connect(url.toStdString(),token.toStdString(),config))throw std::runtime_error("move");
             auto local=room_->localParticipant().lock();
             if(!local)throw std::runtime_error("move");
+            if(!options_.synthetic){
+                // The SDK connection blocks the worker. Recheck the capture
+                // before publishing in case the device vanished during it.
+                checkInput();
+                if(!input_ && !muted_){
+                    cancelInputRecovery();muted_=true;
+                    emit owner_->microphoneMuted(true);
+                }
+            }
             audioTrack_=livekit::LocalAudioTrack::createLocalAudioTrack("microphone",source_);
             if(muted_)audioTrack_->mute();
             livekit::TrackPublishOptions mic;mic.source=livekit::TrackSource::SOURCE_MICROPHONE;
             local->publishTrack(audioTrack_,mic);
             if(cameraVideo_.mode)publishVideo(cameraVideo_,false);
-            if(shareVideo_.mode)publishVideo(shareVideo_,true);
+            if(shareVideo_.mode && ensureWindowShare())publishVideo(shareVideo_,true);
             if(loopback_){
                 screenAudioTrack_=local->publishAudioTrack("screen-audio",screenAudioSource_,livekit::TrackSource::SOURCE_SCREENSHARE_AUDIO);
                 if(!screenAudioTrack_)throw std::runtime_error("screen audio");
@@ -256,13 +288,14 @@ public:
         }
     }
     void stop(bool notify = true) {
+        clearScreenPresence();
         ++generation_;
         closeMusic();
         resetSpeaking();
         if (tick_) { tick_->stop(); delete tick_; tick_ = nullptr; }
         releaseVideo(false,false);releaseVideo(true,false);
-        if (input_) { disconnect(input_,nullptr,this,nullptr);disconnect(inputIo_,nullptr,this,nullptr);input_->stop(); delete input_; input_ = nullptr; }
-        delete devices_;devices_=nullptr;outputRetry_=nullptr;resetOutputWarning();outputDelay_=250;
+        cancelInputRecovery();closeInput();inputRecovery_.reset();testInputUnavailable_=false;
+        delete devices_;devices_=nullptr;inputRetry_=outputRetry_=nullptr;resetOutputWarning();outputDelay_=250;
         closeOutput();
         inputIo_ = outputIo_ = nullptr; pending_.clear();processor_.reset();denoiser_.reset();effect_.reset();
         if (room_) { room_->setDelegate(nullptr); readers_.clear(); room_->disconnect(); room_.reset(); }
@@ -275,11 +308,21 @@ public:
         }
     }
     void mute(bool value) {
+        if(value){
+            const bool recovering=inputRecovery_.pending();
+            cancelInputRecovery();
+            if(recovering)emit owner_->audioWarning({});
+        }
         if(!value && !options_.synthetic && !input_ && audioTrack_){
-            try{openAudioDevice(true,options_.inputId,false);}
+            try{openAudioDevice(true,inputRecovery_.endpoint().isEmpty()?options_.inputId:inputRecovery_.endpoint(),false);}
             catch(const std::exception&){
+                // An explicit unmute that cannot open its endpoint stays muted.
+                cancelInputRecovery();
+                muted_=true;
+                try{audioTrack_->mute();}catch(const std::exception&){stop();}
                 emit owner_->microphoneMuted(true);emit owner_->audioWarning(UiText::MicrophoneUnavailableChooseOneInSoundSettings());return;
             }
+            cancelInputRecovery();
         }
         muted_ = value;
         if(value)resetSpeaking();
@@ -385,21 +428,20 @@ public:
     void setScreenAudio(bool enabled){
         stopScreenAudio(true);
         if(!enabled || !room_ || (shareVideo_.mode!=3 && shareVideo_.mode!=4)){emit owner_->screenAudioChanged(false,{});return;}
+        if(!ensureWindowShare())return;
         try{
             const DWORD ownPid=options_.applicationPid?options_.applicationPid:GetCurrentProcessId();
             DWORD pid=ownPid;
             auto scope=PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
             if(shareVideo_.mode==4){
-                const auto* window=QCapturableWindowPrivate::handle(options_.window);
-                if(!window || !options_.window.isValid() ||
-                   !GetWindowThreadProcessId(reinterpret_cast<HWND>(window->id),&pid) || !pid)
-                    throw std::runtime_error("Window unavailable");
+                pid=windowIdentity_->processId();
                 if(pid==ownPid || pid==GetCurrentProcessId()){
                     emit owner_->screenAudioChanged(false,UiText::OwnWindowAudioUnavailable());return;
                 }
                 scope=PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE;
             }
             loopback_=std::make_unique<ScreenAudioCapture>(pid,scope);
+            if(!ensureWindowShare())return;
             auto peer=room_->localParticipant().lock();if(!peer)throw std::runtime_error("Room unavailable");
             screenAudioSource_=std::make_shared<livekit::AudioSource>(48000,2,0);
             screenAudioTrack_=peer->publishAudioTrack("screen-audio",screenAudioSource_,livekit::TrackSource::SOURCE_SCREENSHARE_AUDIO);
@@ -412,6 +454,11 @@ public:
     }
     void selectAudioDevice(bool input,const QByteArray& id){
         if(!room_)return;
+        if(input && !options_.synthetic){
+            checkInput();
+            if(inputRecovery_.pending()){mute(true);emit owner_->microphoneMuted(true);}
+            if(!room_)return;
+        }
         auto& applied=input?options_.inputId:options_.outputId;
         try{
             if(!options_.synthetic || !id.isEmpty())openAudioDevice(input,id,options_.synthetic);
@@ -427,7 +474,23 @@ public:
         }
     }
     void setTestOutputFailures(int attempts){testOutputFailures_=attempts;}
+    void setTestInputUnavailable(bool unavailable){
+        testInputUnavailable_=unavailable;
+        if(unavailable && input_)input_->stop();
+        else if(!unavailable)refreshInput();
+    }
+    bool testInputRecoveryPending() const{return inputRecovery_.pending();}
+    QByteArray testOpenInputId() const{return input_?inputRecovery_.endpoint():QByteArray{};}
     void setVideoHeight(int height){height_=height==360||height==720?height:1080;}
+    void setVisibleScreens(const QSet<QString>& peers){
+        if(!room_ || !options_.annotationData)return;
+        for(auto it=screenSids_.cbegin();it!=screenSids_.cend();++it){
+            const bool visible=peers.contains(it.key());
+            if(visible==reportedScreens_.contains(it.key()))continue;
+            reportScreen(it.key(),it.value(),visible);
+            if(visible)reportedScreens_.insert(it.key());else reportedScreens_.remove(it.key());
+        }
+    }
     void sendInk(const QString& host,QJsonObject command){
         if(!room_)return;
         auto local=room_->localParticipant().lock();if(!local)return;
@@ -435,14 +498,22 @@ public:
         if(host==self){receiveInk(self,true,command);return;}
         if(options_.annotationData && !host.isEmpty())publishInk(host,command);
     }
-    void changeVideo(bool share,int mode,QByteArray camera,QString screen,QCapturableWindow window){
+    void changeVideo(bool share,int mode,QByteArray camera,QString screen,QCapturableWindow window,
+                     std::shared_ptr<const WindowShareSource> windowIdentity={}){
         if(!room_)return;
         try{
             releaseVideo(share,true);
-            if(share){options_.screenName=screen;options_.window=window;}else options_.cameraId=camera;
+            if(share){
+                options_.screenName=mode==3?screen:QString{};
+                options_.window=mode==4?window:QCapturableWindow{};
+                windowIdentity_=mode==4?std::move(windowIdentity):nullptr;
+            }else options_.cameraId=camera;
             if(mode)startVideo(share,mode);
             emit owner_->videoModeChanged(share,mode,{});
-        }catch(const std::exception&){releaseVideo(share,true);emit owner_->videoModeChanged(share,0,UiText::VideoSourceUnavailable());}
+        }catch(const std::exception&){
+            if(share && mode==4)loseWindowShare("window capture failed to start");
+            else{releaseVideo(share,true);emit owner_->videoModeChanged(share,0,UiText::VideoSourceUnavailable());}
+        }
     }
 private:
     ScreenInk::Board board_;
@@ -478,15 +549,18 @@ private:
         if(!last.isNull())sendVideo(last,true);
     }
     void onUserPacketReceived(livekit::Room& room,const livekit::UserDataPacketEvent& event) override{
-        if(event.topic==musicListenerTopic){
+        if(event.topic==musicListenerTopic || event.topic==screenViewerTopic){
             if(!event.participant || event.kind!=livekit::DataPacketKind::Reliable || event.data.empty() || event.data.size()>256)return;
             if(pendingMusicListeners_.fetch_add(1)>=32){--pendingMusicListeners_;return;}
             const auto identity=QString::fromStdString(event.participant->identity());
             const auto name=QString::fromStdString(event.participant->name()).left(96);
             const QByteArray bytes(reinterpret_cast<const char*>(event.data.data()),qsizetype(event.data.size()));
-            QMetaObject::invokeMethod(this,[this,gen=generation_.load(),origin=&room,identity,name,bytes]{
+            QMetaObject::invokeMethod(this,[this,gen=generation_.load(),origin=&room,identity,name,bytes,screen=event.topic==screenViewerTopic]{
                 --pendingMusicListeners_;
-                if(gen==generation_ && room_.get()==origin)receiveMusicListener(identity,name,QJsonDocument::fromJson(bytes).object());
+                if(gen!=generation_ || room_.get()!=origin)return;
+                const auto data=QJsonDocument::fromJson(bytes).object();
+                if(screen)receiveScreenViewer(identity,name,data);
+                else receiveMusicListener(identity,name,data);
             },Qt::QueuedConnection);
             return;
         }
@@ -515,9 +589,27 @@ private:
         }
         screenAudioTrack_.reset();screenAudioSource_.reset();
     }
+    bool ensureWindowShare(){
+        if(shareVideo_.mode!=4)return true;
+        const auto* capture=shareVideo_.capture?shareVideo_.capture->windowCapture():nullptr;
+        if(capture && capture->isActive() && windowIdentity_ && windowIdentity_->valid()){
+            const auto selected=capture->window();
+            const auto* native=QCapturableWindowPrivate::handle(selected);
+            if(native && reinterpret_cast<HWND>(native->id)==windowIdentity_->window())return true;
+        }
+        loseWindowShare("selected window identity was lost");
+        return false;
+    }
+    void loseWindowShare(const char* reason){
+        qWarning("SHARE_SOURCE_LOST: %s",reason);
+        if(!loopback_)emit owner_->screenAudioChanged(false,{});
+        releaseVideo(true,true);
+        emit owner_->videoModeChanged(true,0,UiText::ShareSourceLost());
+    }
     void releaseVideo(bool share,bool stayInRoom){
         if(share && loopback_){stopScreenAudio(stayInRoom);emit owner_->screenAudioChanged(false,{});}
         auto& v=share?shareVideo_:cameraVideo_;
+        if(share)clearScreenViewers();
         if(share && !board_.session.isEmpty()){
             board_={};cleanScreen_={};emit owner_->localInkChanged({});
             emit owner_->inkSession({},{},false);
@@ -548,6 +640,7 @@ private:
         if(v.mode&&stayInRoom)owner_->postFrame({},share,{});
         v.lastWindowFrame={};
         v.mode=0;
+        if(share){windowIdentity_.reset();options_.window={};}
         encoderStats_={};
         if(!share)effect_.reset();
     }
@@ -557,22 +650,63 @@ private:
         if(!input && !synthetic){openOutput(device);return;}
         const auto format=chooseFormat(device,input);
         if(synthetic)return;
+        if(testInputUnavailable_)throw std::runtime_error("Test audio input unavailable");
         // Keep the active stream until the new endpoint is open.
         auto next=std::make_unique<QAudioSource>(device,format,this);
         next->setBufferSize(format.bytesForDuration(100000));
         auto* io=next->start();
         if(!io || next->error()!=QtAudio::NoError)throw std::runtime_error("Cannot open microphone");
-        if(input_){disconnect(input_,nullptr,this,nullptr);disconnect(inputIo_,nullptr,this,nullptr);input_->stop();delete input_;}
-        input_=next.release();inputIo_=io;inFormat_=format;pending_.clear();resetSpeaking();
+        closeInput();
+        input_=next.release();inputIo_=io;inputRecovery_.opened(device.id());inFormat_=format;
         connect(io,&QIODevice::readyRead,this,[this]{captureAudio();});
-        connect(input_,&QAudioSource::stateChanged,input_,[this,source=input_](QtAudio::State state){
-            if(source!=input_ || state!=QtAudio::StoppedState || source->error()==QtAudio::NoError)return;
-            inputIo_=nullptr;
-            input_->deleteLater();input_=nullptr;pending_.clear();
-            mute(true);
-            emit owner_->microphoneMuted(true);
-            emit owner_->audioWarning(UiText::MicrophoneDisconnectedConnectADeviceAndUnmute());
+        connect(input_,&QAudioSource::stateChanged,this,[this,source=QPointer<QAudioSource>(input_)](QtAudio::State state){
+            if(!source || source!=input_ || state!=QtAudio::StoppedState)return;
+            inputLost("QAudioSource stopped",int(source->error()));
         },Qt::QueuedConnection);
+    }
+    void closeInput(){
+        if(inputIo_)disconnect(inputIo_,nullptr,this,nullptr);
+        inputIo_=nullptr;pending_.clear();resetSpeaking();
+        if(!input_)return;
+        auto* source=std::exchange(input_,nullptr);
+        disconnect(source,nullptr,this,nullptr);
+        source->stop();delete source;
+    }
+    void cancelInputRecovery(){
+        inputRecovery_.cancel();inputDelay_=250;
+        if(inputRetry_)inputRetry_->stop();
+    }
+    void inputLost(const char* reason,int audioError=-1){
+        qWarning("MIC_INPUT_DISCONNECTED: %s (QtAudio error %d)",reason,audioError);
+        closeInput();
+        // Keep the publication's mute state under user and moderator control.
+        // No frames are supplied while the input is absent. In particular, a
+        // moderator can still mute this publication and cancel its recovery.
+        inputRecovery_.lost(!muted_ && bool(audioTrack_));
+        inputDelay_=250;
+        if(inputRecovery_.pending() && inputRetry_)inputRetry_->start(inputDelay_);
+        emit owner_->audioWarning(inputRecovery_.pending()?UiText::MicrophoneReconnectPending():UiText::MicrophoneDisconnectedConnectADeviceAndUnmute());
+    }
+    void checkInput(){
+        if(!input_)return;
+        if(input_->state()==QtAudio::StoppedState){inputLost("QAudioSource stopped",int(input_->error()));return;}
+        const auto inputs=QMediaDevices::audioInputs();
+        if(std::none_of(inputs.cbegin(),inputs.cend(),[this](const QAudioDevice& device){return device.id()==inputRecovery_.endpoint();}))
+            inputLost("selected endpoint is absent");
+    }
+    void refreshInput(){
+        if(!inputRecovery_.pending() || !room_ || muted_ || !audioTrack_){cancelInputRecovery();return;}
+        const bool recovered=inputRecovery_.retry([this](const QByteArray& endpoint){
+            try{openAudioDevice(true,endpoint,false);return true;}
+            catch(const std::exception&){return false;}
+        });
+        if(recovered){
+            cancelInputRecovery();
+            emit owner_->audioWarning(UiText::MicrophoneReconnected());
+            return;
+        }
+        inputRetry_->start(inputDelay_);
+        inputDelay_=qMin(inputDelay_*2,4000);
     }
     void openOutput(const QAudioDevice& device){
         const auto format=chooseFormat(device,false);
@@ -740,7 +874,14 @@ private:
         participant->publishTrack(stream.track,publish);
     }
     void startVideo(bool share,int mode){
-        auto& stream=share?shareVideo_:cameraVideo_;stream.mode=mode;
+        auto& stream=share?shareVideo_:cameraVideo_;
+        if(mode!=1 && (share?(mode!=3 && mode!=4):mode!=2))throw std::runtime_error("Invalid capture mode");
+        if(mode==4){
+            const auto* native=QCapturableWindowPrivate::handle(options_.window);
+            if(!native || !windowIdentity_ || reinterpret_cast<HWND>(native->id)!=windowIdentity_->window() ||
+               !windowIdentity_->valid())throw std::runtime_error("Window identity unavailable");
+        }
+        stream.mode=mode;
         if(!stream.track){
             const int w = mode==1 ? 640 : 1920, h = mode==1 ? 360 : 1080;
             if (options_.hardwareVideo) stream.source = std::make_shared<livekit::VideoSource>(w,h);
@@ -749,8 +890,11 @@ private:
         }else{
             stream.track->unmute();
         }
-        if (!options_.hardwareVideo) stream.encoder = std::make_unique<CaptureEncoder>(
-            std::static_pointer_cast<livekit::EncodedVideoSource>(stream.source),share);
+        if (!options_.hardwareVideo) {
+            std::function<bool()> permitted;
+            if(mode==4)permitted=[identity=windowIdentity_]{return identity->valid();};
+            stream.encoder=std::make_unique<CaptureEncoder>(std::static_pointer_cast<livekit::EncodedVideoSource>(stream.source),share,std::move(permitted));
+        }
         if(share){
             board_.session=QUuid::createUuid().toString(QUuid::WithoutBraces);
             emit owner_->inkSession({},board_.session,true);
@@ -780,7 +924,7 @@ private:
                     frame.swap(mailbox->latest);
                     mailbox->scheduled=false;
                 }
-                if(!stream.source)return;
+                if(!stream.source || (share && !ensureWindowShare()))return;
                 // Follow a 30 Hz timeline. Camera-driver jitter must not discard every other frame.
                 constexpr qint64 period=1000000000/30;
                 const auto now=stream.clock.isValid()?stream.clock.nsecsElapsed():0;
@@ -797,6 +941,7 @@ private:
         auto failed=[this,share,guard=QPointer<QMediaCaptureSession>(capture)](auto,const QString& reason){
             QTimer::singleShot(0,this,[this,share,guard,reason]{
                 if(!guard)return;
+                if(share && shareVideo_.mode==4){loseWindowShare("window capture backend reported an error");return;}
                 releaseVideo(share,true);
                 emit owner_->videoModeChanged(share,0,reason.isEmpty()?UiText::VideoSourceUnavailable():UiText::VideoSourceUnavailable2()+reason);
             });
@@ -805,6 +950,7 @@ private:
             if(stream.clock.isValid())return;
             QTimer::singleShot(0,this,[this,share,guard=QPointer<QMediaCaptureSession>(stream.capture.get())]{
                 if(!guard)return;
+                if(share && shareVideo_.mode==4){loseWindowShare("window capture did not produce a frame");return;}
                 releaseVideo(share,true);
                 emit owner_->videoModeChanged(share,0,UiText::CouldNotCaptureAFrameFromThe());
             });
@@ -824,27 +970,27 @@ private:
             if(!preferred.isNull())camera->setCameraFormat(preferred);
             capture->setCamera(camera);connect(camera,&QCamera::errorOccurred,capture,failed);camera->start();
         }else if(mode==4){
-            if(!options_.window.isValid())throw std::runtime_error("Window unavailable");
-            auto* window=new QWindowCapture(capture);window->setWindow(options_.window);capture->setWindowCapture(window);connect(window,&QWindowCapture::errorOccurred,capture,failed);window->start();
+            if(!windowIdentity_->valid() || !options_.window.isValid())throw std::runtime_error("Window unavailable");
+            auto* window=new QWindowCapture(capture);window->setWindow(options_.window);capture->setWindowCapture(window);connect(window,&QWindowCapture::errorOccurred,capture,failed);
+            connect(window,&QWindowCapture::activeChanged,capture,[this,guard=QPointer<QWindowCapture>(window)](bool active){
+                if(!active)QTimer::singleShot(0,this,[this,guard]{
+                    if(guard && !guard->isActive())loseWindowShare("window capture became inactive");
+                });
+            });
+            window->start();
+            if(!window->isActive() || !windowIdentity_->valid())throw std::runtime_error("Window capture unavailable");
             // A static window may have painted before Windows Graphics Capture subscribed.
-            auto requestPaint=[window]{
-                const auto* selected=QCapturableWindowPrivate::handle(window->window());
-                if(selected && window->window().isValid())
-                    RedrawWindow(reinterpret_cast<HWND>(selected->id),nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
+            auto requestPaint=[identity=windowIdentity_]{
+                if(identity->valid())RedrawWindow(identity->window(),nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
             };
             QTimer::singleShot(250,window,[requestPaint,&stream]{if(!stream.clock.isValid())requestPaint();});
-            QTimer::singleShot(4000,window,[window,&stream,requestPaint]{
-                if(!stream.clock.isValid() && window->isActive() && window->window().isValid()){
-                    window->stop();window->start();
-                    QTimer::singleShot(250,window,requestPaint);
-                }
-            });
             // Some windows only produce a frame when their contents change. A late
             // subscriber still needs an input frame when the encoder requests a keyframe.
             auto* refresh=new QTimer(window);
             refresh->setInterval(1000);
             connect(refresh,&QTimer::timeout,window,[this,window,&stream]{
-                if(window->isActive() && window->window().isValid() && !stream.lastWindowFrame.isNull() && stream.clock.elapsed()-stream.nextCaptureNs/1000000>=900)
+                if(!ensureWindowShare())return;
+                if(window->isActive() && !stream.lastWindowFrame.isNull() && stream.clock.elapsed()-stream.nextCaptureNs/1000000>=900)
                     sendVideo(stream.lastWindowFrame,true);
             });
             refresh->start();
@@ -856,7 +1002,7 @@ private:
         }
     }
     void sendVideo(const QImage& raw,bool share){
-        auto& stream=share?shareVideo_:cameraVideo_;if(!stream.source)return;
+        auto& stream=share?shareVideo_:cameraVideo_;if(!stream.source || (share && !ensureWindowShare()))return;
         try{
             QSize size=raw.size();if(size.height()>height_||size.width()>height_*16/9)size.scale(height_*16/9,height_,Qt::KeepAspectRatio);
             size.setWidth(qMax(2,size.width()&~1));size.setHeight(qMax(2,size.height()&~1));
@@ -869,6 +1015,7 @@ private:
                 }
             }
             if(!share&&stream.mode==2&&options_.blur){try{if(!effect_)effect_=std::make_unique<BackgroundBlur>();image=effect_->apply(image,options_.blurRadius);}catch(...){blur(false,options_.blurRadius);emit owner_->effectFailed();}}
+            if(share && !ensureWindowShare())return;
             if(stream.mode!=1)owner_->postFrame({},share,image);
             if (stream.encoder) {
                 stream.encoder->submit(image);
@@ -876,10 +1023,12 @@ private:
             }
             auto frame=livekit::VideoFrame::create(image.width(),image.height(),livekit::VideoBufferType::RGBA);
             for(int y=0;y<image.height();++y)std::memcpy(frame.data()+y*image.width()*4,image.constScanLine(y),image.width()*4);
+            if(share && !ensureWindowShare())return;
             stream.source->captureFrame(frame);
         }catch(const std::exception&){releaseVideo(share,true);emit owner_->videoModeChanged(share,0,UiText::CouldNotSendVideo());}
     }
     void tick() {
+        ensureWindowShare();
         if(musicCapture_){
             try{
                 if(WaitForSingleObject(musicProcess_,0)!=WAIT_TIMEOUT)
@@ -896,8 +1045,10 @@ private:
         if(loopback_){
             try{
                 loopback_->submitBlocks([this](std::vector<int16_t> pcm){
+                    if(shareVideo_.mode==4 && (!windowIdentity_ || !windowIdentity_->valid()))return;
                     screenAudioSource_->captureFrame(livekit::AudioFrame(std::move(pcm),48000,2,480),100);
                 });
+                ensureWindowShare();
             }catch(const std::exception&){stopScreenAudio(true);emit owner_->screenAudioChanged(false,UiText::SystemAudioUnavailable());}
         }
         if (options_.synthetic) {
@@ -915,6 +1066,7 @@ private:
         }
         if (++ticks_ % 50 == 0) {
             if((musicTrack_ || !musicReaders_.empty()) && options_.annotationData)refreshMusicListeners();
+            if(!reportedScreens_.isEmpty() || !screenViewers_.isEmpty())refreshScreenPresence();
             emit owner_->statistics(tx_, rx_, videoRx_, rms_);
             if (cameraVideo_.mode||shareVideo_.mode) {
                 try {
@@ -970,9 +1122,16 @@ private:
         if(!key)return;
         if(dynamic_cast<livekit::LocalParticipant*>(participant)){
             const auto generation=generation_.load();
-            QMetaObject::invokeMethod(this,[this,generation,source,enabled]{
+            QMetaObject::invokeMethod(this,[this,generation,source,enabled,sid=publication->sid()]{
                 if(generation!=generation_ || !room_)return;
                 if(source==livekit::TrackSource::SOURCE_MICROPHONE){
+                    if(!audioTrack_ || audioTrack_->sid()!=sid)return;
+                    if(!enabled){
+                        const bool recovering=inputRecovery_.pending();
+                        cancelInputRecovery();
+                        if(recovering)emit owner_->audioWarning({});
+                    }
+                    if(enabled && !options_.synthetic && !input_ && !inputRecovery_.pending())return;
                     muted_=!enabled;
                     if(muted_)resetSpeaking();
                     emit owner_->microphoneMuted(muted_);
@@ -1001,6 +1160,49 @@ private:
         setPublicationState(event.participant,event.publication,false);
     }
     using StreamKey = std::pair<std::string,std::string>; // participant identity, publication SID
+    void reportScreen(const QString& peer,const QString& sid,bool watching){
+        if(!room_ || !options_.annotationData || peer.isEmpty() || sid.isEmpty())return;
+        const auto data=QJsonDocument(QJsonObject{{"sid",sid},{"watching",watching}}).toJson(QJsonDocument::Compact);
+        try{
+            if(auto self=room_->localParticipant().lock())
+                self->publishData({data.begin(),data.end()},true,{peer.toStdString()},screenViewerTopic);
+        }catch(const std::exception&){/* Heartbeat retries, stale entries expire at the presenter. */}
+    }
+    void emitScreenViewers(){
+        QJsonObject viewers;
+        for(auto it=screenViewers_.cbegin();it!=screenViewers_.cend();++it)viewers.insert(it.key(),it->name);
+        emit owner_->screenViewersChanged(viewers);
+    }
+    void clearScreenViewers(){
+        if(screenViewers_.isEmpty())return;
+        screenViewers_.clear();emitScreenViewers();
+    }
+    void clearScreenPresence(){
+        setVisibleScreens({});
+        screenSids_.clear();reportedScreens_.clear();clearScreenViewers();
+    }
+    void receiveScreenViewer(const QString& identity,const QString& name,const QJsonObject& data){
+        if(!options_.annotationData || !shareVideo_.mode || !shareVideo_.track || identity.isEmpty() ||
+           !data["watching"].isBool() || data["sid"].toString().isEmpty() ||
+           data["sid"].toString()!=QString::fromStdString(shareVideo_.track->sid()))return;
+        if(!data["watching"].toBool()){
+            if(screenViewers_.remove(identity))emitScreenViewers();
+            return;
+        }
+        const auto peer=screenViewers_.constFind(identity);
+        if(peer==screenViewers_.cend() && screenViewers_.size()>=128)return;
+        const auto label=name.isEmpty()?QString(UiText::ScreenViewer()):name;
+        const bool changed=peer==screenViewers_.cend() || peer->name!=label;
+        auto& viewer=screenViewers_[identity];viewer.name=label;viewer.seen.start();
+        if(changed)emitScreenViewers();
+    }
+    void refreshScreenPresence(){
+        if(!reportedScreens_.isEmpty() && (!screenReport_.isValid() || screenReport_.elapsed()>=3000)){
+            for(const auto& peer:std::as_const(reportedScreens_))reportScreen(peer,screenSids_.value(peer),true);
+            screenReport_.start();
+        }
+        if(screenViewers_.removeIf([](const auto& it){return it.value().seen.elapsed()>10000;}))emitScreenViewers();
+    }
     void reportMusicListener(const StreamKey& key,bool listening){
         if(!room_ || !options_.annotationData)return;
         const auto data=QJsonDocument(QJsonObject{{"sid",QString::fromStdString(key.second)},{"listening",listening}}).toJson(QJsonDocument::Compact);
@@ -1227,6 +1429,11 @@ private:
             } else if (kind == livekit::TrackKind::KIND_VIDEO) {
                 livekit::VideoStream::Options opts; opts.capacity = 2;
                 const bool screen=source==livekit::TrackSource::SOURCE_SCREENSHARE;
+                if(screen){
+                    const auto sid=QString::fromStdString(streamKey.second);
+                    if(screenSids_.value(peer)!=sid)reportedScreens_.remove(peer);
+                    screenSids_.insert(peer,sid);
+                }
                 readTrack<livekit::VideoStream,livekit::VideoFrameEvent>(streamKey,track,opts, [this,peer,screen](const livekit::VideoFrame& frame) {
                     ++videoRx_;
                     try {
@@ -1250,6 +1457,8 @@ private:
             std::erase_if(readers_,[&](const auto& item){return item.first.first==identity;});
             const auto peer=QString::fromStdString(identity);
             if(musicListeners_.remove(peer))emitMusicListeners();
+            if(screenViewers_.remove(peer))emitScreenViewers();
+            screenSids_.remove(peer);reportedScreens_.remove(peer);
             std::lock_guard guard(mutex_);
             std::erase_if(incoming_,[&](const auto& item){return item.first.first==identity;});
             peers_.remove(peer);lastSpeech_.remove(peer);sdkSpeakers_.remove(peer);rosterDirty_=true;
@@ -1262,6 +1471,12 @@ private:
         QMetaObject::invokeMethod(this,[this,gen=generation_.load(),origin=&room,key,kind=e.publication->kind(),source=e.publication->source()]{
             if(gen!=generation_ || room_.get()!=origin)return;
             readers_.erase(key);
+            if(source==livekit::TrackSource::SOURCE_SCREENSHARE){
+                const auto peer=QString::fromStdString(key.first);
+                if(screenSids_.value(peer)!=QString::fromStdString(key.second))return;
+                const auto sid=screenSids_.take(peer);
+                if(reportedScreens_.remove(peer))reportScreen(peer,sid,false);
+            }
             std::lock_guard guard(mutex_);
             if(kind==livekit::TrackKind::KIND_AUDIO)incoming_.erase(key);
             if(kind==livekit::TrackKind::KIND_VIDEO)frames_[{QString::fromStdString(key.first),source==livekit::TrackSource::SOURCE_SCREENSHARE}]={};
@@ -1296,15 +1511,20 @@ private:
     std::unique_ptr<ScreenAudioCapture> loopback_;
     std::shared_ptr<livekit::AudioSource> screenAudioSource_;
     std::shared_ptr<livekit::LocalAudioTrack> screenAudioTrack_;
+    std::shared_ptr<const WindowShareSource> windowIdentity_;
     OutgoingVideo cameraVideo_,shareVideo_;int height_=1080;
     std::future<std::vector<livekit::RtcStats>> encoderStats_;
     QElapsedTimer outputProgress_,outputUnavailable_;
     QAudioSource* input_ = nullptr; QAudioSink* output_ = nullptr;
     QPointer<QIODevice> inputIo_,outputIo_;
     QMediaDevices* devices_=nullptr;
+    QTimer* inputRetry_=nullptr;
     QTimer* outputRetry_=nullptr;
+    MicrophoneRecovery inputRecovery_;
     QByteArray outputId_;
+    int inputDelay_=250;
     int outputDelay_=250;
+    bool testInputUnavailable_=false;
     int testOutputFailures_=0;
     bool outputWarningShown_=false;
     QSet<QString> sdkSpeakers_;
@@ -1323,6 +1543,10 @@ private:
     std::map<StreamKey,std::unique_ptr<RemoteReader>> musicReaders_;
     struct MusicListener {QString name;QElapsedTimer seen;};
     QHash<QString,MusicListener> musicListeners_;
+    QHash<QString,MusicListener> screenViewers_;
+    QHash<QString,QString> screenSids_;
+    QSet<QString> reportedScreens_;
+    QElapsedTimer screenReport_;
     QElapsedTimer musicListenerReport_;
     std::atomic_int pendingMusicListeners_{0};
     struct MusicPublication { QString name; std::shared_ptr<livekit::RemoteTrackPublication> publication; };
@@ -1371,6 +1595,19 @@ quint64 MediaSession::audibleTestBlocks() const {return audibleBlocks_.load();}
 void MediaSession::setTestOutputFailures(int attempts){
     QMetaObject::invokeMethod(worker_,[this,attempts]{worker_->setTestOutputFailures(attempts);},Qt::QueuedConnection);
 }
+void MediaSession::setTestInputUnavailable(bool unavailable){
+    QMetaObject::invokeMethod(worker_,[this,unavailable]{worker_->setTestInputUnavailable(unavailable);},Qt::QueuedConnection);
+}
+bool MediaSession::testInputRecoveryPending() const{
+    bool pending=false;
+    QMetaObject::invokeMethod(worker_,[this,&pending]{pending=worker_->testInputRecoveryPending();},Qt::BlockingQueuedConnection);
+    return pending;
+}
+QByteArray MediaSession::testOpenInputId() const{
+    QByteArray id;
+    QMetaObject::invokeMethod(worker_,[this,&id]{id=worker_->testOpenInputId();},Qt::BlockingQueuedConnection);
+    return id;
+}
 int MediaSession::activeEncoderQueues() const {
     int count=0;
     QMetaObject::invokeMethod(worker_,[this,&count]{count=worker_->activeEncoderQueues();},Qt::BlockingQueuedConnection);
@@ -1386,7 +1623,10 @@ MediaSession::~MediaSession() {
     thread_.quit(); thread_.wait();
     { std::lock_guard guard(sdkMutex); if (--sdkUsers == 0) livekit::shutdown(); }
 }
-void MediaSession::start(const MediaOptions& options) { QMetaObject::invokeMethod(worker_, [this, options] { worker_->start(options); }, Qt::QueuedConnection); }
+void MediaSession::start(const MediaOptions& options) {
+    const auto windowIdentity=options.videoMode==4?identifyWindow(options.window):nullptr;
+    QMetaObject::invokeMethod(worker_,[this,options,windowIdentity]{worker_->start(options,true,windowIdentity);},Qt::QueuedConnection);
+}
 void MediaSession::stop() { QMetaObject::invokeMethod(worker_, [this] { worker_->stop(); }, Qt::QueuedConnection); }
 void MediaSession::muteStreamPlayback(QString peer,bool mute){QMetaObject::invokeMethod(worker_,[this,peer,mute]{worker_->muteStream(peer,mute);},Qt::QueuedConnection);}
 void MediaSession::setVolume(QString id,int value){QMetaObject::invokeMethod(worker_,[this,id,value]{worker_->volume(id,value);},Qt::QueuedConnection);}
@@ -1423,6 +1663,13 @@ void MediaSession::sendInk(QString host,QJsonObject command){
     QMetaObject::invokeMethod(worker_,[this,host,command]{worker_->sendInk(host,command);},Qt::QueuedConnection);
 }
 void MediaSession::setVideoHeight(int height){QMetaObject::invokeMethod(worker_,[this,height]{worker_->setVideoHeight(height);},Qt::QueuedConnection);}
-void MediaSession::changeVideo(bool share,int mode, const QByteArray& camera, const QString& screen, const QCapturableWindow& window) {
-    QMetaObject::invokeMethod(worker_, [this,share,mode,camera,screen,window] { worker_->changeVideo(share,mode,camera,screen,window); }, Qt::QueuedConnection);
+void MediaSession::setVisibleScreens(QSet<QString> peers){
+    QMetaObject::invokeMethod(worker_,[this,peers=std::move(peers)]{worker_->setVisibleScreens(peers);},Qt::QueuedConnection);
+}
+void MediaSession::changeVideo(bool share,int mode, const QByteArray& camera, const QString& screen, const QCapturableWindow& window,
+                               std::shared_ptr<const WindowShareSource> windowIdentity) {
+    if(share && mode==4 && !windowIdentity)windowIdentity=identifyWindow(window);
+    QMetaObject::invokeMethod(worker_,[this,share,mode,camera,screen,window,windowIdentity]{
+        worker_->changeVideo(share,mode,camera,screen,window,windowIdentity);
+    },Qt::QueuedConnection);
 }

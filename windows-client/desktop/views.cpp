@@ -77,7 +77,7 @@ void DesktopWindow::openView(const QString& next){
     backButton->setVisible(!room);
     if(room || view=="profile"){title->setTextFormat(Qt::PlainText);title->setAccessibleName({});}
     title->setStyleSheet(room?"background:transparent;font-size:19px;font-weight:500":"background:transparent;font-size:22px;font-weight:500");
-    titleIcon->setVisible(room);roomCount->setVisible(room&&kind=="voice");notifyButton->setVisible(room&&kind=="text");
+    titleIcon->setVisible(room);roomCount->setVisible(room&&kind=="voice");notifyButton->setVisible(room&&conversationAvailable()&&kind!="voice");
     if(room){clear(detailLayout);if(workspaceLanguageDirty && !workspace.isEmpty()){workspaceLanguageDirty=false;renderWorkspace(workspace,WorkspaceRefresh::All);}else selectChannel();}else{refreshStage();updateMentionIndicators();renderView();}layoutForWidth();refreshDock();
 }
 
@@ -181,7 +181,9 @@ void DesktopWindow::renderView(){
                     auto device=key=="input"?QMediaDevices::defaultAudioInput():QMediaDevices::defaultAudioOutput();
                     if(!device.description().isEmpty())defaultName+=" ("+device.description()+")";
                 }
-                c->addItem(defaultName,QByteArray());for(const auto& d:list)c->addItem(d.description(),d.id());c->setCurrentIndex(qMax(0,c->findData(*target)));body->addWidget(c);
+                c->addItem(defaultName,QByteArray());for(const auto& d:list)c->addItem(d.description(),d.id());
+                if(key=="input" && !target->isEmpty() && c->findData(*target)<0)c->addItem(UiText::SelectedMicrophoneUnavailable(),*target);
+                c->setCurrentIndex(qMax(0,c->findData(*target)));body->addWidget(c);
                 connect(c,&QComboBox::currentIndexChanged,c,[this,c,target,key,label]{
                     if(inCall && key!="camera"){
                         c->setEnabled(false);media->selectAudioDevice(key=="input",c->currentData().toByteArray());
@@ -202,14 +204,8 @@ void DesktopWindow::renderView(){
                             const auto def=input?QMediaDevices::defaultAudioInput():QMediaDevices::defaultAudioOutput();
                             {QSignalBlocker block(combo);combo->clear();combo->addItem(def.isNull()?UiText::SystemDefault():UiText::SystemDefault2()+def.description()+")",QByteArray());
                              for(const auto& d:list)combo->addItem(d.description(),d.id());
+                             if(input && !saved.isEmpty() && combo->findData(saved)<0)combo->addItem(UiText::SelectedMicrophoneUnavailable(),saved);
                              combo->setCurrentIndex(qMax(0,combo->findData(saved)));}
-                            if(!saved.isEmpty() && combo->findData(saved)<0){
-                                // The default output is temporary until the chosen device returns.
-                                if(!input)continue;
-                                saved.clear();QSettings(dataPath+"/desktop.ini",QSettings::IniFormat).remove(key);
-                                if(inCall && media)media->selectAudioDevice(input,{});
-                                note(UiText::TheSelectedDeviceWasDisconnectedUsingThe());
-                            }
                         }
                         if(auto* w=section->findChild<QWidget*>("audioCheck"))static_cast<AudioCheck*>(w)->devices(inputDevice,outputDevice);
                         refresh->setText(UiText::RefreshDeviceList());refresh->setEnabled(true);
@@ -425,7 +421,12 @@ void DesktopWindow::updateMessageRows(){
         auto picture=messageAvatars.constFind(avatarKey);
         if(picture==messageAvatars.cend())picture=messageAvatars.insert(avatarKey,avatar(name,avatars.value(author),34));
         auto* pic=text("");pic->setObjectName("messageAvatar");pic->setProperty("sourceKey",avatars.value(author).cacheKey());pic->setPixmap(picture.value());h->addWidget(pic,0,Qt::AlignTop);
-        auto* b=new QVBoxLayout;b->setSpacing(4);b->setAlignment(Qt::AlignTop);h->addLayout(b,1);auto* meta=new QHBoxLayout;meta->setContentsMargins(0,0,0,0);meta->addStrut(28);meta->setSpacing(12);meta->addWidget(text(name,"font-size:13px;font-weight:500"));meta->addWidget(text(UiText::locale().toString(QDateTime::fromMSecsSinceEpoch(m.value("createdAt").toInteger()),"d MMM, HH:mm")+(m.contains("editedAt")?UiText::Edited():""),"font-size:10px;color:#737373"));meta->addStretch();b->addLayout(meta);
+        auto* b=new QVBoxLayout;b->setSpacing(4);b->setAlignment(Qt::AlignTop);h->addLayout(b,1);auto* meta=new QHBoxLayout;meta->setContentsMargins(0,0,0,0);meta->addStrut(28);meta->setSpacing(12);
+        const auto nickname=[this](const QString& name,const QString& author,const QString& style){
+            auto* label=text(name,Ui::nicknameStyle(Ui::byId(workspace["members"].toArray(),author),style));
+            label->setProperty("nicknameAuthor",author);label->setProperty("nicknameStyle",style);return label;
+        };
+        meta->addWidget(nickname(name,author,"font-size:13px;font-weight:500"));meta->addWidget(text(UiText::locale().toString(QDateTime::fromMSecsSinceEpoch(m.value("createdAt").toInteger()),"d MMM, HH:mm")+(m.contains("editedAt")?UiText::Edited():""),"font-size:10px;color:#737373"));meta->addStretch();b->addLayout(meta);
         if(!m["deleted"].toBool() && !m["replyTo"].toString().isEmpty()){
             auto* quote=new QWidget;
             quote->setAttribute(Qt::WA_StyledBackground);
@@ -434,7 +435,7 @@ void DesktopWindow::updateMessageRows(){
             auto* lines=new QVBoxLayout(quote);
             lines->setContentsMargins(12,5,10,5);lines->setSpacing(0);
             const QString snippet=reply["deleted"].toBool()?QString::fromUtf8(UiText::MessageDeleted()):reply["text"].toString();
-            lines->addWidget(text(reply["name"].toString(),"font-size:11px;font-weight:500;color:#aaa"));
+            lines->addWidget(nickname(reply["name"].toString(),reply["authorId"].toString(),"font-size:11px;font-weight:500;color:#aaa"));
             auto* preview=new ElidedQuote(snippet);
             lines->addWidget(preview);
             b->addWidget(quote);

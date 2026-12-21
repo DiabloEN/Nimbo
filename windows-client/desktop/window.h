@@ -21,7 +21,7 @@ class PresenterInk;
 class QSoundEffect;
 class StreamViewer; class MessageInput; class VoiceCard; class MusicListenersStrip; class QLabel; class QPushButton; class QLineEdit; class QListWidget; class QComboBox;
 class QStackedWidget; class QVBoxLayout; class QSlider;
-class QHBoxLayout; class QGridLayout; class QCompleter; class QStringListModel; class QPropertyAnimation; class QVariantAnimation;
+class QHBoxLayout; class QBoxLayout; class QGridLayout; class QCompleter; class QStringListModel; class QPropertyAnimation; class QVariantAnimation;
 class DesktopWindow final : public QMainWindow {
 public:
     explicit DesktopWindow(QString dataPath, bool generatedMedia = false, QJsonObject restartView = {}, bool legacyInstalledUpdate = false);
@@ -121,6 +121,10 @@ private:
     void toggleStreamSound(const QString& key);
     void refreshStreamSound();
     void syncViewer(bool newScreen=false);
+    void syncScreenViewers();
+    QSet<QString> visibleScreens() const;
+    QJsonObject screenViewers;
+    QPointer<MusicListenersStrip> screenViewersStrip;
     QSet<QString> mutedStreams;
     StreamViewer* viewer=nullptr;
     QString ownInkSession,inkMonitor;
@@ -167,6 +171,7 @@ private:
     bool changeMusic(MusicApplication source,QString listener);
     void resetMusic();
     void syncMusicListeners();
+    void syncAudience(bool screen);
     QPushButton* musicSourceButton=nullptr;
     QString musicTarget;
     QJsonObject musicListeners;
@@ -257,13 +262,19 @@ private:
     QString view = "room", callOrigin, avatarOwner, stageSignature, switchTarget;
     QStringList mentionLabels;
     QJsonArray mentionChoices;
-    bool expandedMembers = true, moreHistory = false, loadingOlder = false;
+    bool expandedMembers = false, moreHistory = false, loadingOlder = false;
+    QString requestedVoiceView;
     QPushButton *serverSwitch, *profileButton, *memberToggle, *settingsButton, *notifyButton, *backButton, *attachButton, *emojiButton, *olderButton, *emptyRoom;
     QLabel *serverDescription, *serverBadge, *titleIcon, *roomCount, *selfAvatar,*profileName;
     QWidget *memberPanel, *stage, *dock, *roomPage, *detailPage, *header, *stageCards;
+    QWidget *memberSpacer, *chatPane, *callPane, *chatHeader;
+    QLabel *memberCountLabel;
+    QPushButton *chatNotifyButton;
     MemberServerLink* memberServerLink;
     QStackedWidget *content;
     QVBoxLayout *detailLayout, *roomLayout;
+    QVBoxLayout *callLayout, *shellColumn;
+    QBoxLayout *roomColumns;
     QHBoxLayout *headerLayout;
     QVBoxLayout *cardLayout;
     QCompleter *mentions;
@@ -292,6 +303,8 @@ private:
     void chooseProfile(const QString& id,const QString& code,std::function<void()> rejected);
     void refresh();
     void selectChannel();
+    void openChannelChat(const QString& id);
+    bool conversationAvailable() const;
     void configureMediaSync();
     void loadMessages();
     void clearChatHistory();

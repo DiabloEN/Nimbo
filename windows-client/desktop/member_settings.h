@@ -64,7 +64,7 @@ private:
         auto* line=new QHBoxLayout;line->setSpacing(12);box->addLayout(line);
         auto* avatar=Ui::text("");avatar->setPixmap(Ui::avatar(name,owner.avatars.value(id),34));line->addWidget(avatar);
         auto* labels=new QVBoxLayout;labels->setSpacing(3);line->addLayout(labels,1);
-        auto* caption=Ui::text(name+(id==owner.selfId?UiText::You():""),"font-size:12px;font-weight:500");caption->setWordWrap(true);labels->addWidget(caption);
+        auto* caption=Ui::text(name+(id==owner.selfId?UiText::You():""),Ui::nicknameStyle(member,"font-size:12px;font-weight:500"));caption->setWordWrap(true);labels->addWidget(caption);
         const bool blocked=member["blocked"].toBool();
         const auto until=member["blockedUntil"].toInteger();
         auto role=owner.roleName(member);
@@ -116,7 +116,7 @@ private:
         auto* popup=new QFrame(this,Qt::Popup);popup->setAttribute(Qt::WA_DeleteOnClose);
         popup->setObjectName("rolePopup");popup->setAccessibleName(trigger->accessibleName());popup->setFixedWidth(240);
         auto* fields=new QVBoxLayout(popup);fields->setContentsMargins(12,12,12,12);fields->setSpacing(4);
-        fields->addWidget(Ui::text(member["name"].toString(),"font-size:12px;font-weight:500"));
+        fields->addWidget(Ui::text(member["name"].toString(),Ui::nicknameStyle(member,"font-size:12px;font-weight:500")));
         auto selected=member["roleIds"].toArray();
         if(!member["roleIds"].isArray() && member["role"]=="admin")selected.append("admin");
         popup->setProperty("selected",selected);

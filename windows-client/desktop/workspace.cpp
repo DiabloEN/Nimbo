@@ -10,6 +10,7 @@
 #include "profile.h"
 #include "ui.h"
 #include "voice_card.h"
+#include "call_gallery.h"
 #include "music_listeners.h"
 #include "voice_channel_list.h"
 #include "stream_viewer.h"
@@ -82,6 +83,11 @@ public:
         return QStyledItemDelegate::eventFilter(object,event);
     }
     void updateEditorGeometry(QWidget* widget,const QStyleOptionViewItem& option,const QModelIndex& index)const override{
+        if(widget->objectName()=="channelActions"){
+            const auto row=option.rect;
+            widget->setGeometry(row.right()-widget->width()-5,row.top()+(row.height()-30)/2,widget->width(),30);
+            return;
+        }
         if(widget->objectName()=="channelLeave"){
             const QRect row=option.rect;
             widget->setGeometry(row.right()-35,row.top()+(row.height()-30)/2,30,30);
@@ -173,11 +179,25 @@ public:
         if(!paintedVoice)icon.paint(painter,mark,Qt::AlignCenter,activeText?QIcon::Selected:QIcon::Normal);
 
         const int indicators=index.data(Qt::UserRole+1).toInt();
-        if(indicators&1){
-            painter->setBrush(QColor("#81bc96"));painter->setPen(QPen(QColor("#101010"),1));
-            painter->drawEllipse(QRectF(mark.right()-3,mark.bottom()-3,5,5));
+        const bool newNavigation=index.data(Qt::UserRole+8).toBool();
+        if(!voice && newNavigation){
+            const QRectF badge(mark.x()+10,mark.y()+9,13,13);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(QColor(selected?"#252525":hovered||focused?"#303030":"#101010"));
+            painter->drawRoundedRect(badge,4,4);
+            painter->save();painter->translate(badge.x()+1,badge.y()+1);painter->scale(11./12.,11./12.);
+            painter->setPen(QPen(QColor("#ccc"),1.35,Qt::SolidLine,Qt::RoundCap));
+            const QLineF strokes[]={{{5,1.5},{3.5,10.5}},{{8.5,1.5},{7,10.5}},{{1.8,4.5},{10.8,4.5}},{{1.2,7.5},{10.2,7.5}}};
+            painter->drawLines(strokes,4);painter->restore();
         }
-        if(indicators&2){
+        if(indicators&1){
+            painter->setBrush(QColor(voice?"#78c8ff":"#81bc96"));
+            painter->setPen(voice?QPen(Qt::NoPen):QPen(QColor("#101010"),1));
+            const QRectF unread=!newNavigation?QRectF(mark.right()-3,mark.bottom()-3,5,5):
+                voice?QRectF(option.rect.left()+22,option.rect.top()+28,7,7):QRectF(mark.x()+14,mark.y()-1,5,5);
+            painter->drawEllipse(unread);
+        }
+        if((indicators&2) && !voice){
             painter->setBrush(QColor("#f05261"));painter->setPen(Qt::NoPen);
             painter->drawEllipse(QRectF(content.right()-6,content.center().y()-3,6,6));
         }
@@ -185,14 +205,16 @@ public:
         if(room["kind"]=="voice"){
             area.setRight(option.rect.right()-6-(index.data(Qt::UserRole+3).toBool()?36:0));
             const auto since=index.data(Qt::UserRole+6).toLongLong();
+            const bool canRead=index.data(Qt::UserRole+7).toBool();
+            const bool showRead=canRead && static_cast<VoiceChannelList*>(parent())->showReadAction(room["id"].toString(),indicators);
             if(since>0){
                 const auto seconds=qMax<qint64>(0,(QDateTime::currentMSecsSinceEpoch()-since)/1000);
                 const auto elapsed=(seconds>=3600?QString::number(seconds/3600)+":":QString())+
                     QString("%1:%2").arg(seconds/60%60,2,10,QChar('0')).arg(seconds%60,2,10,QChar('0'));
                 auto font=option.font;font.setPixelSize(10);painter->setFont(font);painter->setPen(QColor("#a0a0a0"));
-                painter->drawText(area,Qt::AlignRight|Qt::AlignVCenter,elapsed);
-                area.adjust(0,0,-painter->fontMetrics().horizontalAdvance(elapsed)-6,0);
-            }
+                if(!showRead)painter->drawText(area,Qt::AlignRight|Qt::AlignVCenter,elapsed);
+                area.adjust(0,0,-qMax(canRead?30:0,painter->fontMetrics().horizontalAdvance(elapsed)+6),0);
+            }else if(canRead)area.adjust(0,0,-30,0);
         }
         painter->setFont(option.font);painter->setPen(QColor(activeText?"#eeeeee":"#a0a0a0"));
         painter->drawText(area,Qt::AlignLeft|Qt::AlignVCenter,option.fontMetrics.elidedText(index.data().toString(),Qt::ElideRight,area.width()));
@@ -221,25 +243,28 @@ void DesktopWindow::buildWorkspace() {
       "QScrollBar::add-line:vertical,QScrollBar::sub-line:vertical{height:0}"));
     auto* shell=new QHBoxLayout(page);shell->setContentsMargins(8,8,8,8);shell->setSpacing(8);
     auto* sidebar=new QWidget;sidebar->setObjectName("sidebar");sidebar->setFixedWidth(242);shell->addWidget(sidebar);
-    auto* nav=new QVBoxLayout(sidebar);nav->setContentsMargins(18,15,18,14);nav->setSpacing(0);
+    auto* nav=new QVBoxLayout(sidebar);nav->setContentsMargins(18,14,18,14);nav->setSpacing(0);
     auto* brandRow=new QHBoxLayout;brandRow->setContentsMargins(12,0,8,0);
     auto* brand=text("nimbo.","font-size:20px;font-weight:700");
-    brand->setMinimumHeight(27);brandRow->addWidget(brand);brandRow->addStretch();serverSwitch=action("servers",UiText::ChooseServer(),26);serverSwitch->setObjectName("serverSwitcher");serverSwitch->setIconSize({19,19});static_cast<IconButton*>(serverSwitch)->setHoverIcons(tintedIcon("servers",QColor("#888")),tintedIcon("servers",QColor("#ddd")));
-    brandRow->addWidget(serverSwitch);nav->addLayout(brandRow);nav->addSpacing(12);
-    auto* serverBox=new QPushButton;serverBox->setProperty("profileLink",true);serverBox->setFixedHeight(54);
+    brand->setFixedHeight(26);auto brandFont=brand->font();brandFont.setLetterSpacing(QFont::AbsoluteSpacing,-1);brand->setFont(brandFont);brandRow->addWidget(brand);brandRow->addStretch();serverSwitch=action("servers",UiText::ChooseServer(),26);serverSwitch->setObjectName("serverSwitcher");serverSwitch->setIconSize({19,19});static_cast<IconButton*>(serverSwitch)->setHoverIcons(tintedIcon("servers",QColor("#888")),tintedIcon("servers",QColor("#ddd")));
+    brandRow->addWidget(serverSwitch);nav->addLayout(brandRow);nav->addSpacing(14);
+    auto* serverBox=new QPushButton;serverBox->setProperty("profileLink",true);serverBox->setFixedHeight(50);
     auto* summary=new QHBoxLayout(serverBox);summary->setContentsMargins(12,6,12,6);summary->setSpacing(10);
     serverBadge=text("");serverBadge->setFixedSize(34,34);summary->addWidget(serverBadge);
-    auto* meta=new QVBoxLayout;meta->setSpacing(2);serverTitle=text("","font-size:12px;font-weight:500");
+    auto* meta=new QVBoxLayout;meta->setSpacing(3);serverTitle=text("","font-size:12px;font-weight:500");
     auto* headingRow=new QHBoxLayout;
     headingRow->setSpacing(5);
     serverTitle->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
     headingRow->addWidget(serverTitle,1);
     latencyBadge=text("","font-size:9px;color:#d7b76c");headingRow->addWidget(latencyBadge);
-    networkDot=new QLabel;networkDot->setFixedSize(6,6);headingRow->addWidget(networkDot);
+    networkDot=new QLabel(serverBox);networkDot->setFixedSize(13,13);networkDot->move(32,32);networkDot->setAttribute(Qt::WA_TransparentForMouseEvents);networkDot->raise();
     meta->addLayout(headingRow);
     serverDescription=text("","font-size:10px;color:#888");meta->addWidget(serverDescription);
-    networkWarning=text("","font-size:10px;color:#dfb76a");meta->addWidget(networkWarning);
+    networkWarning=text("","font-size:10px;color:#dfb76a");networkWarning->setFixedHeight(18);meta->addWidget(networkWarning);
     summary->addLayout(meta,1);
+    memberToggle=action("users",UiText::MembersPanel(),32);memberToggle->setObjectName("memberToggle");memberToggle->setCheckable(true);
+    memberToggle->setStyleSheet("QPushButton{background:transparent;border:0;border-radius:9px;padding:0} QPushButton:checked{background:#282828} QPushButton:hover{background:#333} QPushButton:focus{background:#3b4140}");
+    summary->addWidget(memberToggle,0,Qt::AlignTop);summary->setContentsMargins(8,8,5,8);
     updateNetworkIndicator();
     nav->addWidget(serverBox);nav->addSpacing(22);
     auto* voiceList=new VoiceChannelList;
@@ -265,7 +290,8 @@ void DesktopWindow::buildWorkspace() {
     settingsUpdateDot->hide();
     updates->availabilityChanged=[this]{refreshUpdateBadge();};
     footer->addWidget(profileButton,1);footer->addWidget(settingsButton);nav->addLayout(footer);
-    auto* column=new QVBoxLayout;column->setContentsMargins(0,0,0,0);column->setSpacing(6);shell->addLayout(column,1);
+    memberSpacer=new QWidget(page);memberSpacer->setFixedWidth(0);memberSpacer->hide();shell->addWidget(memberSpacer);
+    auto* column=new QVBoxLayout;shellColumn=column;column->setContentsMargins(0,0,0,0);column->setSpacing(6);shell->addLayout(column,1);
     header=new QWidget;header->setFixedHeight(62);
     headerLayout=new QHBoxLayout(header);headerLayout->setContentsMargins(32,0,0,0);headerLayout->setSpacing(10);
     titleIcon=text("");titleIcon->setFixedSize(22,22);headerLayout->addWidget(titleIcon);title=text("","font-size:19px;font-weight:500");headerLayout->addWidget(title);
@@ -275,7 +301,13 @@ void DesktopWindow::buildWorkspace() {
     notifyButton=action("sound-off",UiText::ChannelNotifications(),26);headerLayout->addWidget(notifyButton);headerLayout->addStretch();
     backButton=new QPushButton(UiText::BackToRoom());backButton->setIcon(icon("back"));backButton->setContentsMargins(0,0,32,0);backButton->setStyleSheet("QPushButton{background:transparent;border:0;font-size:12px;padding:8px} QPushButton:hover,QPushButton:focus{background:#202020}");headerLayout->addWidget(backButton);backButton->hide();
     column->addWidget(header);content=new QStackedWidget;column->addWidget(content,1);
-    roomPage=new QWidget;roomLayout=new QVBoxLayout(roomPage);roomLayout->setContentsMargins(0,0,0,0);roomLayout->setSpacing(6);content->addWidget(roomPage);
+    roomPage=new QWidget;roomColumns=new QHBoxLayout(roomPage);roomColumns->setContentsMargins(0,0,0,0);roomColumns->setSpacing(8);content->addWidget(roomPage);
+    callPane=new QWidget(roomPage);callLayout=new QVBoxLayout(callPane);callLayout->setContentsMargins(0,0,0,0);callLayout->setSpacing(6);roomColumns->addWidget(callPane,1);
+    chatPane=new QWidget(roomPage);chatPane->setObjectName("roomChatPane");roomLayout=new QVBoxLayout(chatPane);roomLayout->setContentsMargins(0,0,0,0);roomLayout->setSpacing(6);roomColumns->addWidget(chatPane,1);
+    chatHeader=new QWidget(chatPane);chatHeader->setObjectName("roomChatHeader");chatHeader->setStyleSheet("QWidget#roomChatHeader{background:transparent}");auto* chatHeading=new QHBoxLayout(chatHeader);chatHeading->setContentsMargins(6,0,0,0);chatHeading->setSpacing(9);
+    auto* chatIcon=text("");chatIcon->setPixmap(icon("chat").pixmap(16,16));chatIcon->setFixedSize(16,16);chatHeading->addWidget(chatIcon);
+    chatHeading->addWidget(text(UiText::RoomChat(),"font-size:14px;font-weight:600"));chatHeader->setFixedHeight(54);
+    chatNotifyButton=action("sound-off",UiText::ChannelNotifications(),28);chatNotifyButton->setIconSize({14,14});chatHeading->addWidget(chatNotifyButton);chatHeading->addStretch();roomLayout->addWidget(chatHeader);chatHeader->hide();
     olderButton=new QPushButton(UiText::ShowEarlierMessages());roomLayout->addWidget(olderButton,0,Qt::AlignHCenter);olderButton->hide();
     messages=new QListWidget;messages->setObjectName("messages");messages->setWordWrap(true);messages->setSelectionMode(QAbstractItemView::NoSelection);
     messages->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
@@ -286,9 +318,9 @@ void DesktopWindow::buildWorkspace() {
     auto* stageInner=new QWidget;auto* stageLayout=new QVBoxLayout(stageInner);stageLayout->setContentsMargins(32,2,0,16);stageLayout->setSpacing(0);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);scroll->viewport()->setObjectName("callViewport");stageLayout->setSizeConstraint(QLayout::SetNoConstraint);
     emptyRoom=new QPushButton(UiText::JoinTheConversation());emptyRoom->setFixedHeight(240);emptyRoom->setObjectName("joinRoomArea");
     emptyRoom->setStyleSheet("QPushButton{background:transparent;border:1px dashed #3b3b3b;border-radius:18px;font-size:16px;font-weight:400;color:#aaa} QPushButton:hover,QPushButton:focus{border-color:#777;background:#101010}");
-    stageLayout->addWidget(emptyRoom);stageCards=new QWidget;cardLayout=new QVBoxLayout(stageCards);cardLayout->setContentsMargins(0,0,0,0);cardLayout->setAlignment(Qt::AlignTop);cardLayout->setSpacing(20);cardLayout->setSizeConstraint(QLayout::SetNoConstraint);
-    stageLayout->addWidget(stageCards);video=text("");video->setMaximumHeight(460);video->setAlignment(Qt::AlignCenter);stageLayout->addWidget(video);video->hide();
-    stageLayout->addStretch();scroll->setWidget(stageInner);roomLayout->addWidget(stage,1);
+    stageLayout->addWidget(emptyRoom);stageCards=new QWidget;cardLayout=new QVBoxLayout(stageCards);cardLayout->setContentsMargins(0,0,0,0);cardLayout->setAlignment(Qt::AlignCenter);cardLayout->setSpacing(0);cardLayout->setSizeConstraint(QLayout::SetNoConstraint);
+    stageLayout->addWidget(stageCards,1);video=text("");video->setMaximumHeight(460);video->setAlignment(Qt::AlignCenter);stageLayout->addWidget(video);video->hide();
+    scroll->setWidget(stageInner);callLayout->addWidget(stage,1);
     dock=new QWidget;dock->setObjectName("dock");auto* controls=new QHBoxLayout(dock);controls->setContentsMargins(12,6,12,6);controls->setSpacing(7);
     callReturn=new QPushButton;callReturn->setCursor(Qt::PointingHandCursor);callReturn->setFixedHeight(42);
     callReturn->setStyleSheet("QPushButton{background:transparent;border:0;padding:0;border-radius:8px} QPushButton:hover,QPushButton:focus{background:#242424}");
@@ -318,7 +350,7 @@ void DesktopWindow::buildWorkspace() {
     sendQuality=Ui::select(UiText::CameraAndScreenSharingQuality());sendQuality->setStyleSheet("QComboBox{background:#242424;color:#ededed;border:0;border-radius:12px;padding:0 10px;font-size:12px} QComboBox::drop-down{width:0;border:0}");sendQuality->addItem(UiText::Auto(),1080);for(int h:{360,720,1080})sendQuality->addItem(QString::number(h)+"p",h);controls->addWidget(sendQuality);sendQuality->hide();
     quickEffects=action("sparkles",UiText::CameraEffects(),40);controls->addWidget(quickEffects);quickEffects->hide();
     connect(quickEffects,&QPushButton::clicked,this,&DesktopWindow::showCameraEffects);
-    connect(sendQuality,&QComboBox::currentIndexChanged,this,[this]{if(media)media->setVideoHeight(sendQuality->currentData().toInt());});controls->addStretch();controls->addWidget(joinButton);roomLayout->addWidget(dock);
+    connect(sendQuality,&QComboBox::currentIndexChanged,this,[this]{if(media)media->setVideoHeight(sendQuality->currentData().toInt());});controls->addStretch();controls->addWidget(joinButton);callLayout->addWidget(dock);
     buildMessageBanners();
     chatFileError=text("","font-size:12px;color:#aaa");roomLayout->addWidget(chatFileError);chatFileError->hide();
     draftPanel=new QWidget;auto* draftFiles=new WrapLayout(draftPanel);draftFiles->setSpacing(6);
@@ -348,7 +380,10 @@ void DesktopWindow::buildWorkspace() {
     memberPanel->setAttribute(Qt::WA_StyledBackground);
     auto* side=new QVBoxLayout(memberPanel);side->setContentsMargins(0,0,0,0);side->setSpacing(0);
     side->setSizeConstraint(QLayout::SetNoConstraint);
-    memberToggle=new RosterToggle;memberToggle->setObjectName("memberToggle");side->addWidget(memberToggle);
+    auto* rosterHeader=new QWidget(memberPanel);rosterHeader->setStyleSheet("background:transparent");rosterHeader->setFixedHeight(60);
+    auto* rosterHeading=new QHBoxLayout(rosterHeader);rosterHeading->setContentsMargins(14,0,14,0);
+    rosterHeading->addWidget(text(UiText::Members(),"font-size:12px;font-weight:500;color:#a0a0a0"));rosterHeading->addStretch();
+    memberCountLabel=text("0","font-size:12px;color:#a0a0a0");rosterHeading->addWidget(memberCountLabel);side->addWidget(rosterHeader);side->addSpacing(24);
     members=new QListWidget;members->setObjectName("members");members->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     side->addWidget(members,1);
     memberServerLink=new MemberServerLink;side->addWidget(memberServerLink);
@@ -372,12 +407,14 @@ void DesktopWindow::buildWorkspace() {
     connect(channels,&QListWidget::itemSelectionChanged,this,[this]{
         auto selectedItems=channels->selectedItems();if(selectedItems.size()==1&&channels->currentItem()!=selectedItems.front())channels->setCurrentItem(selectedItems.front());
     });
-    connect(channels,&QListWidget::itemActivated,this,[this](QListWidgetItem* item){if(!item->data(Qt::UserRole).toJsonObject().isEmpty())openView("room");});
-    connect(channels,&QListWidget::currentRowChanged,this,&DesktopWindow::selectChannel);
-    connect(channels,&QListWidget::itemClicked,this,[this](QListWidgetItem* item){
-        if(item->data(Qt::UserRole).toJsonObject().isEmpty())return;
+    const auto activate=[this](QListWidgetItem* item){
+        const auto room=item->data(Qt::UserRole).toJsonObject();if(room.isEmpty())return;
+        requestedVoiceView=room["kind"]=="voice"?room["id"].toString():QString{};
         openView("room");if(kind=="voice")join();
-    });
+    };
+    connect(channels,&QListWidget::itemActivated,this,activate);
+    connect(channels,&QListWidget::currentRowChanged,this,&DesktopWindow::selectChannel);
+    connect(channels,&QListWidget::itemClicked,this,activate);
     connect(attachButton,&QPushButton::clicked,this,[this]{
         auto files=QFileDialog::getOpenFileNames(this,UiText::AttachFiles());if(files.isEmpty())return;
         attachFiles(files);
@@ -411,11 +448,13 @@ void DesktopWindow::buildWorkspace() {
         auto mention=mentionChoices.at(i).toObject();auto tag="@"+mention["label"].toString();
         auto cursor=compose->textCursor();cursor.setPosition(start);cursor.setPosition(pos,QTextCursor::KeepAnchor);compose->setTextCursor(cursor);compose->insertPlainText(tag+" ");mention["start"]=start;mention["end"]=start+tag.size();mentionDrafts[selected].append(mention);
     });
-    connect(notifyButton,&QPushButton::clicked,this,[this]{
+    const auto toggleNotification=[this]{
         QSettings prefs(dataPath+"/desktop.ini",QSettings::IniFormat);
         auto k="notify/"+api.server.host()+"/"+selfId+"/"+selected;
         prefs.setValue(k,!prefs.value(k,false).toBool());selectChannel();
-    });
+    };
+    connect(notifyButton,&QPushButton::clicked,this,toggleNotification);
+    connect(chatNotifyButton,&QPushButton::clicked,this,toggleNotification);
     members->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(members,&QListWidget::customContextMenuRequested,this,[this](QPoint p){if(auto* item=members->itemAt(p))memberMenu(item->data(Qt::UserRole).toString(),members->viewport()->mapToGlobal(p));});
 }
@@ -475,7 +514,11 @@ void DesktopWindow::updateNetworkIndicator(){
         color=workspaceLatency>2000?"#e78080":"#dfb76a";
         message=QString::number(workspaceLatency)+UiText::Ms();
     }else if(workspace.isEmpty()){color="#dfb76a";message=UiText::CheckingConnection();}
-    networkDot->setStyleSheet("background:"+color+";border-radius:3px");
+    QPixmap dot(26,26);dot.setDevicePixelRatio(2);dot.fill(Qt::transparent);
+    QPainter painter(&dot);painter.setRenderHint(QPainter::Antialiasing);painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor("#101010"));painter.drawEllipse(QRectF(0,0,13,13));
+    painter.setBrush(QColor(color));painter.drawEllipse(QRectF(2,2,9,9));painter.end();
+    networkDot->setPixmap(dot);
     networkDot->setAccessibleName(message);networkDot->setToolTip(message);
     latencyBadge->setText(QString::number(workspaceLatency)+UiText::Ms());
     latencyBadge->setVisible(workspaceLatency>700 && !workspaceFailed);
@@ -494,11 +537,19 @@ void DesktopWindow::translateSidebar(){
         const auto person=item->data(Qt::UserRole+2).toJsonObject();
         if(!person.isEmpty() && person["identity"].toString().section('.',0,0)==selfId)
             item->setText(person["name"].toString()+UiText::You());
-        if(auto* leave=qobject_cast<QPushButton*>(widget);leave && leave->objectName()=="channelLeave"){
+        auto* leave=qobject_cast<QPushButton*>(widget);
+        if(widget && widget->objectName()=="channelActions"){
+            auto* actions=static_cast<ChannelActions*>(widget);
+            leave=actions->leaveButton;
+            actions->readButton->setAccessibleName(UiText::OpenRoomChat()+QStringLiteral(" · ")+item->text());
+            actions->readButton->setToolTip(UiText::OpenRoomChat());
+        }
+        if(leave && leave->objectName()=="channelLeave"){
             const QString tip=UiText::LeaveRoom()+item->text();
             leave->setAccessibleName(tip);leave->setToolTip(tip);
         }
         if(item->data(Qt::UserRole+6).toLongLong()>0)item->setToolTip(UiText::RoomActivityTime());
+        else if(item->data(Qt::UserRole).toJsonObject()["kind"]=="text")item->setToolTip(UiText::TextChannel());
     }
     if(!workspace.isEmpty() && workspace["description"].toString().isEmpty())serverDescription->setText(UiText::APlaceForFriends());
 }
@@ -520,6 +571,16 @@ void DesktopWindow::renderWorkspace(const QJsonObject& incoming,WorkspaceRefresh
     }
     serverSwitch->setVisible(profile["servers"].toArray().size()>1);
     const auto previous=workspace;workspace=data;updateNetworkIndicator();
+    const auto colors=[](const QJsonArray& roster){
+        QHash<QString,QString> result;
+        for(const auto entry:roster){
+            const auto person=entry.toObject();
+            const auto color=Ui::roleColor(person["nicknameColor"]);
+            if(!color.isEmpty())result.insert(person["id"].toString(),color);
+        }
+        return result;
+    };
+    const bool colorsChanged=previous["members"]!=data["members"] && colors(previous["members"].toArray())!=colors(data["members"].toArray());
     if(previous["members"]!=data["members"] || previous["roles"]!=data["roles"] || previous["selfId"]!=data["selfId"])
         stageSignature.clear();
     selfId=data["selfId"].toString();auto roster=data["members"].toArray();self=byId(roster,selfId);
@@ -532,6 +593,13 @@ void DesktopWindow::renderWorkspace(const QJsonObject& incoming,WorkspaceRefresh
     if(!profile.value("avatar").toString().isEmpty()&&!avatars.contains(selfId))avatars[selfId]=imageData(profile.value("avatar").toString());
     if(refresh==WorkspaceRefresh::All || previous.isEmpty() || previous["selfId"]!=selfId || profileName->text()!=self["name"].toString() || previous["members"]!=data["members"]){
         profileName->setText(self["name"].toString());selfAvatar->setPixmap(avatar(self["name"].toString(),avatars.value(selfId),34));
+    }
+    if(colorsChanged){
+        for(auto* label:messages->findChildren<QLabel*>()){
+            const auto author=label->property("nicknameAuthor").toString();
+            if(author.isEmpty())continue;
+            Ui::setNicknameColor(label,byId(roster,author),label->property("nicknameStyle").toString());
+        }
     }
     if(view=="roles" && previous["members"]!=data["members"])updateSettingsTitle(UiText::MembersAndRoles());
     if(view=="roles" && detailLayout->count() && previous["invitations"]!=data["invitations"])
@@ -550,41 +618,43 @@ void DesktopWindow::renderWorkspace(const QJsonObject& incoming,WorkspaceRefresh
         }
     }
     auto presence=data["presence"].toObject();
-    if(refresh!=WorkspaceRefresh::Changed||previous["channels"]!=data["channels"]||previous["sections"]!=data["sections"]||previous["sectionOrder"]!=data["sectionOrder"]||
-       previous["channelSections"]!=data["channelSections"]||previous["presence"]!=data["presence"]){
+    if(refresh!=WorkspaceRefresh::Changed||colorsChanged||previous["channels"]!=data["channels"]||previous["sections"]!=data["sections"]||previous["sectionOrder"]!=data["sectionOrder"]||
+       previous["channelSections"]!=data["channelSections"]||previous["presence"]!=data["presence"]||previous["voiceChat"]!=data["voiceChat"]){
         rooms=data["channels"].toArray();QSignalBlocker block(channels);channels->clear();int next=-1,first=-1;bool hasActivity=false;
         auto groups=data["sections"].toArray(),order=data["sectionOrder"].toArray();
         if(order.isEmpty())order={"text","voice"};
         for(auto groupId:order){
             QString id=groupId.toString();auto group=byId(groups,id);QString type=group["kind"].toString(id);
-            const int gap=channels->count()==0?0:22;
-            auto* heading=new QListWidgetItem(channels);
             const QString title=group["name"].toString(type=="text"?UiText::TextChannels():UiText::VoiceChannels());
-            heading->setData(Qt::AccessibleTextRole,title);
-            if(!group["name"].isString())heading->setData(Qt::UserRole+4,type);
-            heading->setFlags(Qt::NoItemFlags);
-            heading->setSizeHint({0,gap+19});
-            auto* labelRow=new QWidget;
-            auto* labels=new QHBoxLayout(labelRow);
-            labels->setContentsMargins(0,gap,0,5);labels->setSpacing(5);
-            auto* mark=text("");
-            mark->setFixedSize(12,12);mark->setPixmap(tintedIcon(type=="text"?"section-hash":"sound",QColor("#737373")).pixmap(12,12));
-            labels->addWidget(mark);
-            auto* caption=text(title,"color:#737373;font-size:10px");caption->setObjectName("sectionCaption");
-            caption->setAlignment(Qt::AlignLeft|Qt::AlignTop);
-            labels->addWidget(caption);labels->addStretch();
-            labelRow->setStyleSheet("background:transparent");channels->setItemWidget(heading,labelRow);
+            if(!title.isEmpty()){
+                const int gap=channels->count()==0?0:22;
+                auto* heading=new QListWidgetItem(channels);
+                heading->setData(Qt::AccessibleTextRole,title);
+                if(!group["name"].isString())heading->setData(Qt::UserRole+4,type);
+                heading->setFlags(Qt::NoItemFlags);
+                heading->setSizeHint({0,gap+19});
+                auto* labelRow=new QWidget;
+                auto* labels=new QHBoxLayout(labelRow);
+                labels->setContentsMargins(0,gap,12,5);labels->setSpacing(0);
+                auto* caption=text(title,"color:#737373;font-size:10px");caption->setObjectName("sectionCaption");
+                caption->setAlignment(Qt::AlignLeft|Qt::AlignVCenter);
+                labels->addWidget(caption);labels->addStretch();
+                labelRow->setStyleSheet("background:transparent");channels->setItemWidget(heading,labelRow);
+            }
             bool firstInSection=true;
             for(auto value:rooms){
                 auto room=value.toObject();auto rid=room["id"].toString();
                 if(data["channelSections"].toObject().value(rid).toString(room["section"].toString(room["kind"].toString()))!=id)continue;
-                QString ico=room["icon"].toString();if(ico.isEmpty())ico=type=="text"?"hash":"sound";
-                if(!firstInSection){auto* gapItem=new QListWidgetItem(channels);gapItem->setFlags(Qt::NoItemFlags);gapItem->setSizeHint({0,6});}
+                const bool voice=room["kind"]=="voice";
+                QString ico=room["icon"].toString();if(ico.isEmpty())ico=voice?"sound":"hash";
+                if(!firstInSection || (title.isEmpty()&&channels->count()>0)){auto* gapItem=new QListWidgetItem(channels);gapItem->setFlags(Qt::NoItemFlags);gapItem->setSizeHint({0,6});}
                 firstInSection=false;
                 auto channelIcon=tintedIcon(ico,QColor("#a0a0a0"));
                 channelIcon.addPixmap(tintedIcon(ico,QColor("#eeeeee")).pixmap(18,18),QIcon::Selected);
                 auto* item=new QListWidgetItem(channelIcon,room["name"].toString(),channels);
                 item->setSizeHint({0,45});item->setData(Qt::UserRole,room);if(first<0)first=channels->row(item);
+                item->setData(Qt::UserRole+8,data["voiceChat"].toBool());
+                if(!voice)item->setToolTip(UiText::TextChannel());
                 if(rid==selected)next=channels->row(item);
                 const auto activity=presence[rid].toObject();
                 const auto people=roomPeople(rid);
@@ -595,13 +665,28 @@ void DesktopWindow::renderWorkspace(const QJsonObject& incoming,WorkspaceRefresh
                     item->setToolTip(UiText::RoomActivityTime());
                     hasActivity=true;
                 }
+                IconButton* leave=nullptr;
                 if(canLeave){
-                    auto* leave=action("exit",UiText::LeaveRoom()+room["name"].toString(),30);
+                    leave=action("exit",UiText::LeaveRoom()+room["name"].toString(),30);
                     leave->setObjectName("channelLeave");leave->setHoverIcons(tintedIcon("exit",QColor("#a0a0a0")),tintedIcon("exit",QColor("#f4b5b5")));leave->setStyleSheet("QPushButton{background:transparent;border:0;border-radius:8px;padding:0} QPushButton:hover{background:#39282a}");
                     item->setData(Qt::UserRole+3,true);
-                    channels->setItemWidget(item,leave);
                     connect(leave,&QPushButton::clicked,leave,[this]{leaveCall();});
                 }
+                if(voice && data["voiceChat"].toBool()){
+                    auto* read=action("chat",UiText::OpenRoomChat()+QStringLiteral(" · ")+room["name"].toString(),26);
+                    read->setObjectName("channelRead");read->setToolTip(UiText::OpenRoomChat());
+                    read->setFixedSize(26,28);read->setIconSize({16,16});
+                    read->setStyleSheet("QPushButton{background:transparent;border:0;border-radius:9px;padding:0} QPushButton:hover,QPushButton:focus{background:#333}");
+                    auto* actions=new ChannelActions(read,leave);
+                    actions->setProperty("roomId",rid);
+                    actions->setNotification=[read](bool notified){
+                        read->setHoverIcons(tintedIcon("chat",QColor(notified?"#72c3ff":"#a0a0a0")),tintedIcon("chat",QColor("#fff")));
+                    };
+                    actions->setNotification(false);
+                    item->setData(Qt::UserRole+7,true);
+                    channels->setItemWidget(item,actions);
+                    connect(read,&QPushButton::clicked,read,[this,rid]{openChannelChat(rid);});
+                }else if(leave)channels->setItemWidget(item,leave);
                 for(auto p:people){
                     auto person=p.toObject();auto name=person["name"].toString();auto mid=person["identity"].toString().section('.',0,0);
                     const auto photo=avatars.value(mid);
@@ -615,6 +700,7 @@ void DesktopWindow::renderWorkspace(const QJsonObject& incoming,WorkspaceRefresh
         }
         static_cast<VoiceChannelList*>(channels)->setActivityVisible(hasActivity);
         channels->setCurrentRow(next<0?first:next);selectChannel();
+        static_cast<VoiceChannelList*>(channels)->refreshActions();
     }
     const bool rebuildMembers=refresh==WorkspaceRefresh::All||previous["selfId"]!=selfId||previous["members"]!=data["members"]||previous["roles"]!=data["roles"];
     if(rebuildMembers && !awaitingMemberRoster){
@@ -629,15 +715,15 @@ void DesktopWindow::renderWorkspace(const QJsonObject& incoming,WorkspaceRefresh
             auto* row=new QWidget;row->setAttribute(Qt::WA_TransparentForMouseEvents);row->setStyleSheet("background:transparent");
             auto* h=new QHBoxLayout(row);h->setContentsMargins(16,0,16,0);h->setSpacing(10);
             auto* image=new MemberAvatar;image->setPixmap(avatar(name,avatars.value(id),34));h->addWidget(image);
-            auto* labels=new QVBoxLayout;labels->setSpacing(2);labels->setAlignment(Qt::AlignVCenter);labels->addWidget(text(name+(id==selfId?UiText::You():""),"font-size:12px;font-weight:500"));
+            auto* labels=new QVBoxLayout;labels->setSpacing(2);labels->setAlignment(Qt::AlignVCenter);labels->addWidget(text(name+(id==selfId?UiText::You():""),Ui::nicknameStyle(person,"font-size:12px;font-weight:500")));
             labels->addWidget(text(roleName(person),"font-size:10px;color:#737373"));h->addLayout(labels,1);members->setItemWidget(item,row);
         }
         static_cast<QStringListModel*>(mentions->model())->setStringList(mentionLabels);
     }
     if(!awaitingMemberRoster && (rebuildMembers || previous["onlineMembers"]!=data["onlineMembers"]))
         updateMemberPresence(data["onlineMembers"].toArray());
-    auto* toggle=static_cast<RosterToggle*>(memberToggle);toggle->count=roster.size();
-    toggle->setAccessibleName(QString(UiText::Members1()).arg(roster.size()));toggle->update();
+    const auto memberCaption=QString(UiText::Members1()).arg(roster.size());
+    memberCountLabel->setText(QString::number(roster.size()));memberToggle->setAccessibleName(memberCaption);
     updateChatSound(previous.isEmpty() || previous["selfId"]!=data["selfId"]);
     updateMentionIndicators();refreshStage();updateAvatars();
 }
@@ -668,11 +754,11 @@ void DesktopWindow::updateAvatars(){
     avatarVersions.removeIf([&](QHash<QString,QString>::iterator it){return !present.contains(it.key());});
     avatars.removeIf([&](QHash<QString,QPixmap>::iterator it){return !present.contains(it.key());});
     syncMusicListeners();
+    syncScreenViewers();
     if(gameOverlay && callOrigin==api.server.toString())gameOverlay->syncPortraits(&avatars,callStateApi);
 }
 void DesktopWindow::setMemberPanel(bool expanded,bool animate){
     expandedMembers=expanded;memberToggle->setChecked(expanded);
-    QSettings(dataPath+"/desktop.ini",QSettings::IniFormat).setValue("membersExpanded",expanded);
     if(!expanded && (members->hasFocus() || memberServerLink->isAncestorOf(QApplication::focusWidget())))memberToggle->setFocus();
     members->setEnabled(expanded);
     memberServerLink->setEnabled(expanded);
@@ -685,25 +771,28 @@ void DesktopWindow::setMemberPanel(bool expanded,bool animate){
     }
 }
 void DesktopWindow::layoutMemberPanel(){
-    if(viewer && viewer->isVisible())viewer->position(view=="room" && expandedMembers);
-    auto smooth=[](qreal x){x=qBound(0.,x,1.);return x*x*(3.-2.*x);};
     const bool room=view=="room";
     const int stageInset=width()>800?32:12;
-    const auto columnFraction=smooth(2*rosterProgress);
-    emptyRoom->parentWidget()->layout()->setContentsMargins(stageInset,2,qRound(stageInset*columnFraction),16);
-    const int column=room?qRound(218*columnFraction):0;
+    const int panelWidth=qBound(190,qRound(width()*.16),244)-8;
+    const int column=qRound(panelWidth*rosterProgress);
     auto* page=memberPanel->parentWidget();
-    page->layout()->setContentsMargins(8,8,8+column,8);
+    memberSpacer->setFixedWidth(column);
+    memberSpacer->setVisible(width()>800 && column>0);
     const int inset=width()>=1700?52:width()<=1200?17:32;
-    headerLayout->setContentsMargins(room?stageInset:inset,0,room?222-column:inset,0);
-    memberPanel->setVisible(room);
-    if(!room)return;
-    const int height=62+qRound(qMax(0,page->height()-16-62)*smooth(2*rosterProgress-1));
-    memberPanel->setGeometry(page->width()-218,8,210,height);memberPanel->raise();
-    members->setVisible(height>62);
-    memberServerLink->setServer(api.server);
-    memberServerLink->setVisible(height>=114);
-    auto* toggle=static_cast<RosterToggle*>(memberToggle);toggle->progress=rosterProgress;toggle->update();
+    const bool split=kind=="voice"&&conversationAvailable();
+    headerLayout->setContentsMargins(room?(split?8:stageInset):inset,0,room?0:inset,0);
+    emptyRoom->parentWidget()->layout()->setContentsMargins(split?0:stageInset,2,0,split?0:16);
+    memberPanel->setVisible(column>0);
+    if(column>0){
+        memberPanel->setGeometry(258,8,column,qMax(0,page->height()-16));memberPanel->raise();
+        members->setVisible(expandedMembers);
+        memberServerLink->setServer(api.server);
+        memberServerLink->setVisible(expandedMembers);
+    }
+    if(viewer && viewer->isVisible()){
+        page->layout()->activate();shellColumn->activate();roomColumns->activate();callLayout->activate();
+        viewer->position(room && expandedMembers);
+    }
 }
 QJsonObject DesktopWindow::localPerson() const {
     return {{"identity",callIdentity},{"name",self["name"]},{"micKnown",true},{"mic",!muted},
@@ -828,12 +917,17 @@ bool DesktopWindow::changeMusic(MusicApplication source,QString listener){
         });
     return true;
 }
-void DesktopWindow::syncMusicListeners(){
-    if(!musicListenersStrip)return;
+void DesktopWindow::syncMusicListeners(){syncAudience(false);}
+void DesktopWindow::syncScreenViewers(){syncAudience(true);}
+void DesktopWindow::syncAudience(bool screen){
+    const bool ownViewer=screen && viewer && viewer->track==callIdentity+"/screen";
+    auto* strip=screen?screenViewersStrip.data():musicListenersStrip.data();
+    if(!strip && !ownViewer)return;
+    const auto& audience=screen?screenViewers:musicListeners;
     const auto members=workspace["members"].toArray();
     QList<MusicListenersStrip::Listener> listeners;
     QSet<QString> seen;
-    for(auto it=musicListeners.constBegin();it!=musicListeners.constEnd();++it){
+    for(auto it=audience.constBegin();it!=audience.constEnd();++it){
         const auto id=it.key().section('.',0,0);
         if(id.isEmpty() || seen.contains(id))continue;
         seen.insert(id);
@@ -844,7 +938,32 @@ void DesktopWindow::syncMusicListeners(){
         const auto order=QString::localeAwareCompare(a.name,b.name);
         return order?order<0:a.id<b.id;
     });
-    musicListenersStrip->setListeners(std::move(listeners));
+    if(!screen){strip->setListeners(std::move(listeners));return;}
+    auto update=[&](MusicListenersStrip* target,int available){
+        const int width=qMin(available,listeners.size()>3?126:49+18*(int(listeners.size())-1));
+        target->setFixedSize(qMax(1,width),28);
+        target->setListeners(listeners);
+        target->setVisible(!listeners.isEmpty() && available>=49);
+    };
+    if(strip)update(strip,strip->parentWidget()->width()-98);
+    if(ownViewer && (!listeners.isEmpty() || viewer->viewers))update(viewer->viewerStrip(),viewer->width()-140);
+}
+QSet<QString> DesktopWindow::visibleScreens() const{
+    QSet<QString> result;
+    if(!isVisible() || isMinimized() || !inCall || leavingVoice)return result;
+    if(viewer && viewer->isVisible()){
+        if(viewer->track.endsWith("/screen") && viewer->track!=callIdentity+"/screen")
+            result.insert(viewer->track.chopped(7));
+        if(!viewer->mini)return result;
+    }
+    if(!stage->isVisible() || selected!=activeVoice || callOrigin!=api.server.toString())return result;
+    for(auto it=frameHosts.cbegin();it!=frameHosts.cend();++it){
+        if(!it.key().endsWith("/screen") || it.key()==callIdentity+"/screen" || !it.value() ||
+           !trackFrames.contains(it.key()) || !it.value()->isVisible())continue;
+        if(it.value()->visibleRegion().intersects(it.value()->videoRect()))
+            result.insert(it.key().chopped(7));
+    }
+    return result;
 }
 void DesktopWindow::resetMusic(){
     ++musicRevision;
@@ -854,7 +973,7 @@ void DesktopWindow::resetMusic(){
 }
 void DesktopWindow::refreshStage(){
     if(kind!="voice"||view!="room"){
-        if(cardLayout->count()){musicListenersStrip.clear();clear(cardLayout);frameHosts.clear();stageSignature.clear();}
+        if(cardLayout->count()){musicListenersStrip.clear();screenViewersStrip.clear();clear(cardLayout);frameHosts.clear();stageSignature.clear();}
         return;
     }
     const bool local=inCall&&!leavingVoice&&callOrigin==api.server.toString()&&selected==activeVoice;
@@ -865,7 +984,15 @@ void DesktopWindow::refreshStage(){
     emptyRoom->setVisible(!local&&people.isEmpty());emptyRoom->setEnabled(!connecting);
     const bool showProgress=connecting && joinProgress.isValid() && joinProgress.elapsed()>=500;
     emptyRoom->setText(showProgress?UiText::ConnectingToTheConversation():UiText::JoinTheConversation());
-    auto* viewport=static_cast<QScrollArea*>(stage)->viewport();const auto margins=emptyRoom->parentWidget()->layout()->contentsMargins();int avail=qMax(1,viewport->width()-margins.left()-margins.right());bool narrow=width()<=700;auto signature=QString::number(avail)+":"+QString::fromUtf8(QJsonDocument(people).toJson(QJsonDocument::Compact))+selected+QString::number(local)+QString::number(connecting)+QString::number(muted);
+    auto* viewport=static_cast<QScrollArea*>(stage)->viewport();
+    const auto margins=emptyRoom->parentWidget()->layout()->contentsMargins();
+    const QSize available(qMax(1,viewport->width()-margins.left()-margins.right()),qMax(1,viewport->height()-margins.top()-margins.bottom()));
+    auto signature=QString::number(available.width())+":"+QString::number(available.height())+":"+QString::fromUtf8(QJsonDocument(people).toJson(QJsonDocument::Compact))+selected+QString::number(local)+QString::number(connecting)+QString::number(muted);
+    int screenCount=0;
+    if(local)for(const auto& value:people){
+        const auto identity=value.toObject()["identity"].toString();
+        if(trackFrames.contains(identity+"/screen")){++screenCount;signature+="|screen:"+identity;}
+    }
     QSet<QString> musicSenders;
     if(local && musicSupported){
         const auto reported=workspace["presence"].toObject().value(activeVoice).toObject()["people"].toArray();
@@ -880,18 +1007,58 @@ void DesktopWindow::refreshStage(){
         if(musicSending)signature+="|musicSending";
     }
     if(signature==stageSignature)return;stageSignature=signature;
-    musicListenersStrip.clear();clear(cardLayout);frameHosts.clear();QHBoxLayout* row=nullptr;int used=0;int gap=narrow?14:20;cardLayout->setSpacing(gap);
-    auto place=[&](QWidget* group,int w){if(!row||narrow||used+w+gap>avail){row=new QHBoxLayout;row->setContentsMargins(0,0,0,0);row->setSpacing(gap);row->setAlignment(Qt::AlignLeft|Qt::AlignTop);cardLayout->addLayout(row);used=0;}row->addWidget(group,0,Qt::AlignTop);used+=w+(used?gap:0);};
+    musicListenersStrip.clear();screenViewersStrip.clear();clear(cardLayout);frameHosts.clear();
+    if(people.isEmpty())return;
+    const auto areas=CallGallery::split(available,screenCount);
+    const auto peopleFit=CallGallery::fit(areas.people,people.size()+int(!local));
+    auto screenFit=CallGallery::fit(areas.screens,screenCount,true);
+    if(screenCount>1 && screenFit.rows*screenFit.tile.height()+(screenFit.rows-1)*screenFit.gap>areas.screens.height()){
+        const int scrollbar=stage->style()->pixelMetric(QStyle::PM_ScrollBarExtent);
+        screenFit=CallGallery::fit(QSize(qMax(1,areas.screens.width()-scrollbar),areas.screens.height()),screenCount,true);
+    }
+    auto* board=new QWidget(stageCards);
+    board->setObjectName("callGallery");board->setFixedSize(available);
+    auto* lanes=new QBoxLayout(areas.stacked?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight,board);
+    lanes->setContentsMargins(0,0,0,0);lanes->setSpacing(areas.gap);
+    struct Lane {
+        QVBoxLayout* layout=nullptr;
+        QHBoxLayout* row=nullptr;
+        CallGallery::Fit fit;
+        int count=0;
+        void append(QWidget* tile){
+            if(!(count++%fit.columns)){
+                row=new QHBoxLayout;row->setContentsMargins(0,0,0,0);row->setSpacing(fit.gap);
+                row->setAlignment(Qt::AlignHCenter);layout->addLayout(row);
+            }
+            row->addWidget(tile,0,Qt::AlignVCenter);
+        }
+    };
+    const auto makeLane=[&](QSize size,CallGallery::Fit fit,bool screens){
+        auto* content=new QWidget;content->setObjectName(screens?"callScreenGallery":"callPersonGallery");
+        auto* layout=new QVBoxLayout(content);layout->setContentsMargins(0,0,0,0);layout->setSpacing(fit.gap);layout->setAlignment(Qt::AlignCenter);
+        if(screens && fit.rows*fit.tile.height()+(fit.rows-1)*fit.gap>size.height()){
+            auto* scroller=new QScrollArea(board);scroller->setWidgetResizable(true);scroller->setFrameShape(QFrame::NoFrame);
+            scroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);scroller->setFixedSize(size);
+            content->setMinimumHeight(fit.rows*fit.tile.height()+(fit.rows-1)*fit.gap);scroller->setWidget(content);lanes->addWidget(scroller);
+        }else{
+            content->setFixedSize(size);lanes->addWidget(content);
+        }
+        return Lane{layout,nullptr,fit,0};
+    };
+    Lane screenLane;
+    if(screenCount)screenLane=makeLane(areas.screens,screenFit,true);
+    auto peopleLane=makeLane(areas.people,peopleFit,false);
+    cardLayout->addWidget(board,0,Qt::AlignCenter);
     for(auto v:people){
         const auto person=v.toObject();
         const auto identity=person["identity"].toString();
         const auto id=identity.section('.',0,0);
         const auto name=person["name"].toString();
+        const auto member=byId(workspace["members"].toArray(),id);
         const bool mine=local && identity==callIdentity;
         const bool speak=person["speaking"].toBool() && person["mic"].toBool();
         QString camera=identity+"/camera",screen=identity+"/screen";bool cam=local&&trackFrames.contains(camera),share=local&&trackFrames.contains(screen);
-        int groupW=share?qMin(792,avail):qMin(cam?(narrow?avail:380):230,avail);int cardW=share?qMax(1,(groupW-20)/2):groupW;
-        auto* tile=new VoiceCard(cardW,name,id==selfId,speak,person["micKnown"].toBool()&&!person["mic"].toBool(),avatars.value(id),cam,false,share,narrow);
+        auto* tile=new VoiceCard(peopleFit.tile,name,id==selfId,speak,person["micKnown"].toBool()&&!person["mic"].toBool(),avatars.value(id),cam);
         tile->setProperty("connectionIdentity",identity);
         if(cam)tile->setFrame(trackFrames.value(camera));frameHosts[camera]=tile;
         if(cam && !mine){
@@ -909,7 +1076,6 @@ void DesktopWindow::refreshStage(){
             tile->addOverlay(act);
             connect(act,&QPushButton::clicked,tile,[this,mine,id,act]{if(mine)leaveCall();else memberMenu(id,act->mapToGlobal(QPoint(0,32)));});}
         tile->setContextMenuPolicy(Qt::CustomContextMenu);connect(tile,&QWidget::customContextMenuRequested,tile,[this,tile,id](QPoint p){memberMenu(id,tile->mapToGlobal(p));});
-        const auto member=byId(workspace["members"].toArray(),id);
         const bool canModerate=local && allowed("kick_members") && !member.isEmpty() && id!=selfId && member["role"]!="owner"
             && (self["role"]=="owner" || !member["permissions"].toArray().contains("manage_roles"));
         if(canModerate && person["mic"].toBool())addMediaAction(tile,id,"mute_mic",UiText::MuteMicrophone2()+name,"mic-off");
@@ -923,20 +1089,23 @@ void DesktopWindow::refreshStage(){
             auto* music=new QWidget;
             music->setObjectName("participantMusic");
             auto* layout=new QHBoxLayout(music);layout->setContentsMargins(0,0,0,0);layout->setSpacing(8);
+            if(tile->width()<135)layout->setSpacing(3);
             const bool listening=identity==musicTarget;
             auto* listen=new QPushButton(listening?UiText::MusicStopListening():UiText::MusicListen());
             listen->setAccessibleName(listen->text());listen->setToolTip(listen->text());
             listen->setIcon(icon("music"));listen->setFixedHeight(32);
             listen->setStyleSheet("QPushButton{border:0;border-radius:9px;padding:0 10px;background:#282828;color:#eee}"
                                   "QPushButton:hover,QPushButton:focus{background:#393939} QPushButton:disabled{color:#999}");
+            if(tile->width()<135){listen->setText({});listen->setFixedWidth(qMin(32,tile->width()));}
             listen->setEnabled(!musicPending);
             layout->addWidget(listen,0,listening?Qt::Alignment{}:Qt::AlignLeft);
             connect(listen,&QPushButton::clicked,this,[this,identity]{changeMusic(musicApplication,musicTarget==identity?QString():identity);});
             if(listening && musicListening && musicReceivedOffer){
-                listen->setText({});listen->setFixedWidth(32);
+                listen->setText({});listen->setFixedWidth(qMin(32,tile->width()));
                 auto* gain=new QSlider(Qt::Horizontal);
                 gain->setRange(0,100);gain->setValue(musicVolume);
                 gain->setAccessibleName(UiText::MusicVolume());gain->setToolTip(QString::number(musicVolume)+"%");
+                gain->setMinimumWidth(0);gain->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
                 gain->setStyleSheet("QSlider{background:transparent;border:0;padding:0} QSlider::groove:horizontal{height:4px;background:#444;border-radius:2px}"
                     "QSlider::sub-page:horizontal{background:#66aaf0;border-radius:2px}"
                     "QSlider::handle:horizontal{width:12px;margin:-4px 0;background:#66aaf0;border:0;border-radius:6px}"
@@ -944,6 +1113,7 @@ void DesktopWindow::refreshStage(){
                 layout->addWidget(gain,1);
                 auto* level=text(QString::number(musicVolume)+"%","font-size:11px;color:#ccc");
                 level->setMinimumWidth(32);level->setAlignment(Qt::AlignRight|Qt::AlignVCenter);layout->addWidget(level);
+                level->setHidden(tile->width()<110);
                 connect(gain,&QSlider::valueChanged,music,[this,level,gain](int value){
                     musicVolume=value;level->setText(QString::number(value)+"%");gain->setToolTip(level->text());
                     if(media)media->setMusicVolume(value);
@@ -951,25 +1121,32 @@ void DesktopWindow::refreshStage(){
             }
             tile->addMusicControls(music);
         }
-        if(share){auto* group=new QWidget;group->setFixedWidth(groupW);group->setObjectName("shareGroup");group->setStyleSheet("QWidget#shareGroup{background:#15191b;border-radius:22px}");auto* duo=new QHBoxLayout(group);duo->setContentsMargins(6,6,6,6);duo->setSpacing(8);duo->addWidget(tile,0,Qt::AlignTop);
-            auto* shareCard=new VoiceCard(cardW,name,false,false,false,{},true,true,true);
+        peopleLane.append(tile);
+        if(share){
+            auto* shareCard=new VoiceCard(screenFit.tile,name,false,false,false,{},true,true);
             shareCard->setFrame(trackFrames[screen]);frameHosts[screen]=shareCard;
+            if(mine){
+                auto* strip=new MusicListenersStrip(shareCard,true);
+                screenViewersStrip=strip;
+                strip->setAttribute(Qt::WA_StyledBackground);
+                strip->setStyleSheet("QWidget#screenViewersStrip{background:rgba(20,20,20,210);border-radius:10px}");
+                strip->move(10,12);syncScreenViewers();
+            }
             auto* expand=action("expand",UiText::ExpandScreen()+name,32);shareCard->addExpand(expand);
             auto* sound=action("sound-off",UiText::StreamAudio(),32);
             sound->setObjectName("streamCardSound");shareCard->addOverlay(sound,true);
-            sound->move(expand->x()-sound->width()-5,expand->y());
             connect(sound,&QPushButton::clicked,shareCard,[this,screen]{toggleStreamSound(screen);});
             if(canModerate)addMediaAction(shareCard,id,"mute_screen",UiText::StopScreenSharing()+name,"screen-off");
             connect(expand,&QPushButton::clicked,shareCard,[this,screen,name]{viewTrack(screen,name);});
-            duo->addWidget(shareCard,0,Qt::AlignTop);place(group,groupW);}
-        else place(tile,cardW);
+            screenLane.append(shareCard);
+        }
     }
     refreshStreamSound();
-    if(!local&&!people.isEmpty()){auto* enter=new QPushButton(showProgress?UiText::ConnectingToTheConversation():UiText::Join());enter->setEnabled(!connecting);enter->setIcon(icon("plus"));enter->setFixedSize(qMin(230,avail),190);place(enter,enter->width());connect(enter,&QPushButton::clicked,this,&DesktopWindow::join);}
+    if(!local&&!people.isEmpty()){auto* enter=new QPushButton(showProgress?UiText::ConnectingToTheConversation():UiText::Join());enter->setEnabled(!connecting);enter->setIcon(icon("plus"));enter->setFixedSize(peopleFit.tile);peopleLane.append(enter);connect(enter,&QPushButton::clicked,this,&DesktopWindow::join);}
 }
 bool DesktopWindow::eventFilter(QObject* o,QEvent* event){
     if(o==content && event->type()==QEvent::Resize && !status->isHidden())positionNotice();
-    if((event->type()==QEvent::DragEnter || event->type()==QEvent::DragMove || event->type()==QEvent::Drop) && kind=="text" && view=="room"){
+    if((event->type()==QEvent::DragEnter || event->type()==QEvent::DragMove || event->type()==QEvent::Drop) && conversationAvailable() && view=="room"){
         auto* target=qobject_cast<QWidget*>(o);
         auto* drop=static_cast<QDropEvent*>(event);
         if(target && (target==roomPage||roomPage->isAncestorOf(target)) && drop->mimeData()->hasUrls()){
@@ -992,6 +1169,7 @@ bool DesktopWindow::eventFilter(QObject* o,QEvent* event){
 }
 void DesktopWindow::frameArrived(QString id,bool screen,const QImage& frame){
     if(!inCall)return;if(id.isEmpty())id=callIdentity;QString key=id+(screen?"/screen":"/camera");
+    if(screen && id==callIdentity && frame.isNull()){screenViewers={};syncScreenViewers();}
     bool had=trackFrames.contains(key);if(frame.isNull())trackFrames.remove(key);else trackFrames[key]=frame;
     if(viewer && viewer->track==key){
         if(frame.isNull())viewer->clear();else viewer->setFrame(frame);
@@ -1053,7 +1231,7 @@ void DesktopWindow::viewTrack(QString key,QString name,bool mini){
     if(!trackFrames.contains(key))return;
     if(!viewer){
         viewer=new StreamViewer(this,[this]{toggleStreamSound(viewer->track);},[this]{
-            QWidget* area=messages->isVisible()?messages->viewport():content->currentWidget();
+            QWidget* area=stage->isVisible()?stage:messages->isVisible()?messages->viewport():content->currentWidget();
             return QRect(area->mapTo(this,QPoint()),area->size());
         });
         viewer->onCameraDismiss=[this](const QString& track){
@@ -1062,6 +1240,7 @@ void DesktopWindow::viewTrack(QString key,QString name,bool mini){
         };
     }
     viewer->open(key,name,trackFrames[key],mini,key==callIdentity+"/screen",!mini);
+    syncScreenViewers();
     viewer->position(view=="room" && expandedMembers);
     if(viewer->showingCamera())return;
     viewer->restoreInkColor(profile.value("screenInkColor").toString());
@@ -1131,7 +1310,26 @@ void DesktopWindow::layoutForWidth(){
     const bool medium=width()<=1200;
     int inset=width()>=1700?52:medium?17:32;
     layoutMemberPanel();
-    const int chatInset=width()<=800?12:32;
+    const bool split=kind=="voice"&&conversationAvailable();
+    const bool headerInCall=split&&view=="room";
+    if(headerInCall && header->parentWidget()!=callPane){callLayout->insertWidget(0,header);header->show();}
+    if(!headerInCall && header->parentWidget()==callPane){shellColumn->insertWidget(0,header);header->show();}
+    const bool vertical=split && width()<=800;
+    roomColumns->setDirection(vertical?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight);
+    chatPane->setMinimumWidth(split&&!vertical?304:0);
+    chatPane->setMaximumWidth(split&&!vertical?qBound(304,qRound(width()*.24),410)-8:QWIDGETSIZE_MAX);
+    if(chatPane->property("splitChat").toBool()!=split){
+        chatPane->setProperty("splitChat",split);
+        chatPane->setStyleSheet(split?"QWidget#roomChatPane{background:#101010;border-radius:14px}":QString{});
+        roomLayout->setContentsMargins(split?10:0,0,split?10:0,split?10:0);
+        composer->setStyleSheet(split?"QWidget#composePanel{background:#212121;border-radius:14px}":QString{});
+        composer->layout()->setContentsMargins(split?8:12,split?8:10,split?8:12,split?8:10);
+        composer->layout()->setSpacing(split?4:8);
+        composer->setFixedHeight(split?52:56);
+        roomLayout->setSpacing(split?0:6);
+    }
+    roomColumns->setStretch(0,split?3:1);roomColumns->setStretch(1,split?2:1);
+    const int chatInset=split?2:width()<=800?12:32;
     if(messages->property("contentInset").toInt()!=chatInset){
         messages->setProperty("contentInset",chatInset);
         messages->setStyleSheet(QString("QListWidget#messages{padding:0 4px 0 %1px} "
@@ -1172,7 +1370,7 @@ void DesktopWindow::refreshDock(){
     const bool foreign=inCall && callOrigin!=api.server.toString();
     const bool compact=kind=="text" || foreign;
     if(inCall&&compact&&dock->parentWidget()!=header){headerLayout->insertWidget(headerLayout->indexOf(backButton),dock);}
-    if((!compact||!inCall)&&dock->parentWidget()!=roomPage){roomLayout->insertWidget(roomLayout->indexOf(replyBanner),dock);}
+    if((!compact||!inCall)&&dock->parentWidget()!=callPane){callLayout->addWidget(dock);}
     dock->setVisible(!leavingVoice&&(inCall||joining)&&view=="room");
     joinButton->setVisible(inCall||joining);joinButton->setEnabled(!leavingVoice);
     for(auto* b:{muteButton,cameraButton,screenButton})b->setVisible(inCall);
@@ -1182,7 +1380,8 @@ void DesktopWindow::refreshDock(){
     refreshStreamSound();
     sendQuality->setFixedSize(compact?54:72,42);
     auto* layout=static_cast<QHBoxLayout*>(dock->layout());
-    layout->setContentsMargins(compact?10:24,compact?10:14,compact?10:24,compact?10:14);layout->setSpacing(compact?8:10);
+    const bool split=kind=="voice"&&conversationAvailable();
+    layout->setContentsMargins(compact?10:split?12:24,compact||split?10:14,compact?10:split?12:24,compact||split?10:14);layout->setSpacing(compact?8:10);
     // Only the full-width footer pushes the leave button to the far side.
     layout->itemAt(layout->count()-2)->spacerItem()->changeSize(0,0,compact?QSizePolicy::Fixed:QSizePolicy::Expanding,QSizePolicy::Minimum);
     dock->setSizePolicy(compact?QSizePolicy::Fixed:QSizePolicy::Expanding,QSizePolicy::Fixed);
@@ -1412,6 +1611,7 @@ void DesktopWindow::usePreparedServer(const QUrl& target,QJsonObject entry,bool 
     if(joining && callIdentity.isEmpty()){pendingVoiceRoom.clear();setCall(false);}
 
     api.reset();imageRequests.clear();api.server=target;api.token=session;workspaceLatency=0;workspaceFailed=false;rememberActiveServer();
+    setMemberPanel(false,false);
     auto servers=profile.value("servers").toArray();auto saved=entry;if(!saved["customName"].toBool())saved["name"]=data["name"];
     int index=0;while(index<servers.size()&&DesktopProfile::origin(servers[index].toObject()["url"].toString())!=target)++index;
     if(index==servers.size())servers.append(saved);else servers[index]=saved;if(servers!=profile["servers"].toArray()){profile["servers"]=servers;saveLocal();}
@@ -1428,7 +1628,6 @@ void DesktopWindow::usePreparedServer(const QUrl& target,QJsonObject entry,bool 
     if(fromHome){
         pages->setCurrentIndex(1);
         if(restoring){password->clear();clearAuthRestore();}
-        setMemberPanel(QSettings(dataPath+"/desktop.ini",QSettings::IniFormat).value("membersExpanded",false).toBool(),false);
         bindMute();timer.start(3000);
     }
     workspaceReceived=ready.received;

@@ -3,10 +3,13 @@
 #include "screen_ink.h"
 #include <QThread>
 #include <QMap>
+#include <QSet>
 #include <mutex>
 #include <atomic>
+#include <memory>
 
 class MediaWorker;
+class WindowShareSource;
 class MediaSession final : public VoiceEvents {
     Q_OBJECT
 public:
@@ -22,6 +25,7 @@ public:
     void setBlur(bool on,int radius);
     void setProcessing(bool noise,bool echo,bool agc,QString engine);
     void setVideoHeight(int height);
+    void setVisibleScreens(QSet<QString> peers);
     void setScreenAudio(bool enabled);
     void setMusic(const QString& url,const QString& token,const QCapturableWindow& window,bool listen,int volume);
     void setMusicProcess(const QString& url,const QString& token,quint32 pid,const QString& executable,bool listen,int volume);
@@ -33,11 +37,13 @@ public:
     void sendInk(QString host,QJsonObject command);
 signals:
     void voiceControlHint();
+    void screenViewersChanged(const QJsonObject& viewers);
     void roomMoved();
     void inkSession(QString host,QString session,bool allowed);
     void localInkChanged(ScreenInk::Strokes strokes);
 public:
-    void changeVideo(bool share, int mode, const QByteArray& cameraId, const QString& screenName, const QCapturableWindow& window);
+    void changeVideo(bool share, int mode, const QByteArray& cameraId, const QString& screenName, const QCapturableWindow& window,
+                     std::shared_ptr<const WindowShareSource> windowIdentity={});
 private:
     friend class MediaWorker;
     friend class NativeDesktopTests;
@@ -46,6 +52,9 @@ private:
     int activeScreenAudioResources() const;
     quint64 audibleTestBlocks() const;
     void setTestOutputFailures(int attempts);
+    void setTestInputUnavailable(bool unavailable);
+    bool testInputRecoveryPending() const;
+    QByteArray testOpenInputId() const;
     std::atomic<quint64> audibleBlocks_{0};
     void postFrame(const QString& member,bool screen,const QImage& frame);
     std::mutex previewMutex_;

@@ -235,21 +235,14 @@ watch([call.effects.enabled, call.effects.strength], ([enabled, strength]) => {
   }
 });
 const membersExpanded = ref(false);
-try {
-  membersExpanded.value = localStorage.getItem('nimbo-members-expanded') === 'true';
-} catch {
-  /* optional preference */
-}
+watch([activeServer, authenticated], () => {
+  membersExpanded.value = false;
+});
 function toggleMembers() {
   if (window.matchMedia('(max-width:800px)').matches && !navigationOpen.value) {
     navigationOpen.value = true;
     membersExpanded.value = true;
   } else membersExpanded.value = !membersExpanded.value;
-  try {
-    localStorage.setItem('nimbo-members-expanded', String(membersExpanded.value));
-  } catch {
-    /* optional preference */
-  }
 }
 const profileAvatar = ref(personal.value.avatar);
 const volumePerson = ref<{ identity: string; name: string; x: number; y: number } | null>(null);

@@ -227,7 +227,9 @@ private:
     QWidget *deleteBanner;
     QLabel *replyName,*replyPreview;
     QPushButton *confirmDelete,*cancelDelete;
-    void memberMenu(QString id, QPoint position);
+    void memberMenu(QString id, QPoint position, bool allowSelf=false);
+    void closeParticipantMenu();
+    QPointer<QWidget> participantCard;
     void updateMessageRows();void attachmentActions(QVBoxLayout*,const QJsonObject&,const QJsonArray& gallery={});
     void viewAttachments(QJsonArray files,int index);
     QCache<QString,QPixmap> thumbnails{24*1024};
@@ -335,6 +337,8 @@ private:
     unsigned channelGeneration = 0, messageRevision=0;
     bool refreshing = false, loadingMessages = false, sending = false, inCall = false, joining = false, muted = false, keyBound = false;
     int cameraMode=0,screenMode=0;
+    int sendQualityHeight=0;
+    void refreshSendQuality();
     bool sharingSound=false, screenAudioPending=false;
     QPushButton* screenSoundButton;
     QComboBox *sendQuality,*loginProfiles;

@@ -248,7 +248,7 @@ public:
             // Keep captures, DSP, encoders and their sources. Only the RTC publications belong to a room.
             ++generation_;
             room_->setDelegate(nullptr); readers_.clear();room_->disconnect();room_.reset();
-            encoderStats_={};
+            resetEncoderStats();
             for(auto* video:{&cameraVideo_,&shareVideo_}){
                 video->track.reset();
                 if(!video->mode)video->source.reset();
@@ -300,7 +300,7 @@ public:
         inputIo_ = outputIo_ = nullptr; pending_.clear();processor_.reset();denoiser_.reset();effect_.reset();
         if (room_) { room_->setDelegate(nullptr); readers_.clear(); room_->disconnect(); room_.reset(); }
         audioTrack_.reset();source_.reset();
-        encoderStats_ = {};
+        resetEncoderStats();
         { std::lock_guard guard(mutex_); incoming_.clear(); frames_.clear(); peers_.clear(); gains_.clear();mutedStreams_.clear();lastSpeech_.clear();sdkSpeakers_.clear();rosterDirty_=true; }
         if (notify) {
             emit owner_->connectedChanged(false);
@@ -641,7 +641,7 @@ private:
         v.lastWindowFrame={};
         v.mode=0;
         if(share){windowIdentity_.reset();options_.window={};}
-        encoderStats_={};
+        resetEncoderStats();
         if(!share)effect_.reset();
     }
     void openAudioDevice(bool input,const QByteArray& id,bool synthetic){
@@ -1027,6 +1027,12 @@ private:
             stream.source->captureFrame(frame);
         }catch(const std::exception&){releaseVideo(share,true);emit owner_->videoModeChanged(share,0,UiText::CouldNotSendVideo());}
     }
+    void resetEncoderStats(){
+        encoderStats_={};
+        // A reused (muted) publication can still report the old size and frame count.
+        lastVideoFramesSent_=0;
+        videoStatsBaseline_=false;
+    }
     void tick() {
         ensureWindowShare();
         if(musicCapture_){
@@ -1075,10 +1081,20 @@ private:
                             if (const auto* outbound = std::get_if<livekit::RtcOutboundRtpStats>(&item.stats)) {
                                 if (!outbound->outbound.encoder_implementation.empty())
                                     emit owner_->encoderReported(QString::fromStdString(outbound->outbound.encoder_implementation), outbound->outbound.power_efficient_encoder);
+                                const auto& sent=outbound->outbound;
+                                if(outbound->stream.kind=="video" && sent.frame_height>0){
+                                    if(videoStatsBaseline_ && sent.frames_sent>lastVideoFramesSent_)
+                                        emit owner_->sentVideoHeightChanged(encoderStatsShare_,int(sent.frame_height));
+                                    lastVideoFramesSent_=sent.frames_sent;
+                                    videoStatsBaseline_=true;
+                                }
                             }
                         }
                     }
-                    if (!encoderStats_.valid()) encoderStats_ = (cameraVideo_.mode?cameraVideo_.track:shareVideo_.track)->getStats();
+                    if (!encoderStats_.valid()) {
+                        encoderStatsShare_=!cameraVideo_.mode;
+                        encoderStats_=(encoderStatsShare_?shareVideo_.track:cameraVideo_.track)->getStats();
+                    }
                 } catch (const std::exception&) { /* Stats must not interrupt a call. */ }
             }
         }
@@ -1514,6 +1530,8 @@ private:
     std::shared_ptr<const WindowShareSource> windowIdentity_;
     OutgoingVideo cameraVideo_,shareVideo_;int height_=1080;
     std::future<std::vector<livekit::RtcStats>> encoderStats_;
+    bool encoderStatsShare_=false,videoStatsBaseline_=false;
+    std::uint32_t lastVideoFramesSent_=0;
     QElapsedTimer outputProgress_,outputUnavailable_;
     QAudioSource* input_ = nullptr; QAudioSink* output_ = nullptr;
     QPointer<QIODevice> inputIo_,outputIo_;

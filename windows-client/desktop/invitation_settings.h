@@ -117,7 +117,7 @@ private:
         empty->setVisible(active.isEmpty());scroll->setVisible(!active.isEmpty());
         for(const auto& item:active){
             const auto id=item["id"].toString(),code=item["code"].toString();
-            const auto payload=ServerLinks::invitation(api.server,code);
+            const auto payload=ServerLinks::invitation(api.server,code,item["shortLink"].toBool());
             auto* card=new QWidget;card->setObjectName("inviteCard");card->setAttribute(Qt::WA_StyledBackground);
             auto* box=new QVBoxLayout(card);box->setContentsMargins(16,14,16,14);box->setSpacing(4);
             auto* meta=new QHBoxLayout;meta->setSpacing(12);box->addLayout(meta);

@@ -21,7 +21,7 @@ public:
     void stopMemberPresence();
     std::function<void()> memberPresenceLost;
     QJsonObject cachedPreview(const QString& path);
-    void rememberPreview(const QString& path,const QJsonObject& result);
+    void requestPreview(const QString& path,QObject* owner,Callback callback);
     void bytes(QString path, int limit, std::function<void(QByteArray,QString)> callback);
     void upload(QString path, QStringList files, QJsonObject fields, Callback callback,std::function<void(int)> progress={});
     void cancelUpload(const QString& id);
@@ -52,6 +52,12 @@ private:
     bool presenceUnsupported=false;
     void startMemberPresence();
     QCache<QString,QTemporaryFile> previews{4096}; // KiB of session-local temporary files
+    struct PreviewWaiter{QPointer<QObject> owner;Callback callback;};
+    QHash<QString,QList<PreviewWaiter>> previewWaiters;
+    QStringList previewQueue;
+    int previewsRunning=0;
+    void rememberPreview(const QString& path,const QJsonObject& result);
+    void pumpPreviews();
     void waitForMediaChanges();
     void reconcileMedia(const QString& revision);
     QString mediaRoot,mediaDir,mediaCursor;

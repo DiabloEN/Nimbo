@@ -36,6 +36,7 @@ public:
     double mixedMusicRms() const;
     void sendInk(QString host,QJsonObject command);
 signals:
+    void sentVideoHeightChanged(bool share,int height);
     void voiceControlHint();
     void screenViewersChanged(const QJsonObject& viewers);
     void roomMoved();

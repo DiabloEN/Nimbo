@@ -5,6 +5,30 @@
 #include <QUrl>
 
 namespace MessageText {
+inline constexpr auto linkColor="#888888";
+inline constexpr auto activeLinkColor="#dddddd";
+struct Link {
+    QString source;
+    QUrl url;
+    qsizetype start;
+};
+inline QList<Link> findLinks(const QString& text) {
+    static const QRegularExpression pattern(
+        QStringLiteral(R"link((?<![\p{L}\p{N}_/@])(?:https?://|www\.)[^\s<>"\x00-\x1f]+)link"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    QList<Link> links;
+    auto matches=pattern.globalMatch(text);
+    while(matches.hasNext()){
+        const auto match=matches.next();QString value=match.captured();
+        while(!value.isEmpty()&&QStringLiteral(".,!?;:…").contains(value.back()))value.chop(1);
+        for(const auto pair:{QStringLiteral("()"),QStringLiteral("[]"),QStringLiteral("{}")})
+            while(value.endsWith(pair.back())&&value.count(pair.back())>value.count(pair.front()))value.chop(1);
+        QUrl url(value.startsWith("www.",Qt::CaseInsensitive)?"https://"+value:value,QUrl::StrictMode);
+        if(url.isValid()&&!url.host().isEmpty()&&url.userInfo().isEmpty()&&(url.scheme()=="https"||url.scheme()=="http"))
+            links.append({value,url,match.capturedStart()});
+    }
+    return links;
+}
 inline QString styled(const QString& text,const QString& mask) {
     QString html;
     for(int start=0;start<text.size();){
@@ -20,26 +44,17 @@ inline QString styled(const QString& text,const QString& mask) {
     }
     return html;
 }
+inline QString linkHtml(const QUrl& url,const QString& caption,const QString& format={}) {
+    return QStringLiteral("<a style='color:%1;text-decoration:underline' href=\"%2\">%3</a>")
+        .arg(linkColor,QString::fromLatin1(url.toEncoded()).toHtmlEscaped(),styled(caption,format));
+}
 inline QString links(const QString& text,const QString& format={}) {
-    static const QRegularExpression pattern(
-        QStringLiteral(R"link((?<![\p{L}\p{N}_/@])(?:https?://|www\.)[^\s<>"\x00-\x1f]+)link"),
-        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
     QString html;
     qsizetype offset = 0;
-    auto matches = pattern.globalMatch(text);
-    while (matches.hasNext()) {
-        const auto match = matches.next();
-        QString value = match.captured();
-        while (!value.isEmpty() && QStringLiteral(".,!?;:…").contains(value.back())) value.chop(1);
-        for (const auto pair : {QStringLiteral("()"), QStringLiteral("[]"), QStringLiteral("{}")})
-            while (value.endsWith(pair.back()) && value.count(pair.back()) > value.count(pair.front())) value.chop(1);
-        const QUrl url(value.startsWith("www.") ? "https://" + value : value);
-        if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() ||
-            (url.scheme() != "https" && url.scheme() != "http")) continue;
-        html += styled(text.mid(offset, match.capturedStart()-offset),format.mid(offset));
-        html += QStringLiteral("<a style='color:#8fc4f5' href=\"%1\">%2</a>")
-                    .arg(QString::fromLatin1(url.toEncoded()).toHtmlEscaped(), styled(value,format.mid(match.capturedStart())));
-        offset = match.capturedStart() + value.size();
+    for(const auto& link:findLinks(text)){
+        html += styled(text.mid(offset,link.start-offset),format.mid(offset));
+        html += linkHtml(link.url,link.source,format.mid(link.start));
+        offset=link.start+link.source.size();
     }
     return html + styled(text.mid(offset),format.mid(offset));
 }

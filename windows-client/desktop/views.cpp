@@ -3,6 +3,7 @@
 #include "ui.h"
 #include "message_text.h"
 #include "message_row.h"
+#include "message_body.h"
 #include "message_input.h"
 #include "storage_settings.h"
 #include "desktop_updates.h"
@@ -12,6 +13,7 @@
 #include "workspace_identity.h"
 #include "invitation_settings.h"
 #include "wrap_layout.h"
+#include "participant_roles.h"
 #include "avatar_editor.h"
 #include "audio_check.h"
 #include <QMediaDevices>
@@ -21,6 +23,38 @@
 
 using namespace Ui;
 namespace {
+class RoleColumns final : public QWidget {
+public:
+    QVBoxLayout* definitions;
+    QVBoxLayout* people;
+    RoleColumns(){
+        setObjectName("roleColumns");
+        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Minimum);
+        row=new QBoxLayout(QBoxLayout::TopToBottom,this);
+        row->setContentsMargins(0,0,0,0);row->setSpacing(36);
+        auto column=[this](QString name){
+            auto* group=new QWidget;group->setObjectName(name);group->setMaximumWidth(680);
+            group->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Minimum);
+            row->addWidget(group,0,Qt::AlignTop);
+            auto* box=new QVBoxLayout(group);
+            box->setContentsMargins(0,0,0,0);box->setSpacing(10);
+            return box;
+        };
+        definitions=column("roleDefinitions");
+        people=column("roleMembers");
+    }
+protected:
+    void resizeEvent(QResizeEvent* e) override{
+        QWidget::resizeEvent(e);
+        const bool wide=width()>=1200;
+        row->setDirection(wide?QBoxLayout::LeftToRight:QBoxLayout::TopToBottom);
+        row->setStretch(0,wide?1:0);row->setStretch(1,wide?1:0);
+        row->setSpacing(wide?40:36);
+    }
+private:
+    QBoxLayout* row;
+};
+
 class ElidedQuote final : public QLabel {
 public:
     explicit ElidedQuote(QString value):value(std::move(value)){
@@ -71,6 +105,7 @@ void DesktopWindow::updateSettingsTitle(QString sectionName){
     title->setTextFormat(Qt::RichText);title->setText(markup+"</tr></table>");
 }
 void DesktopWindow::openView(const QString& next){
+    closeParticipantMenu();
     if(previewingOverlay && next!="overlay"){previewingOverlay=false;syncGameOverlay();}
     if(next=="profile"&&view!=next){draftProfileName=self.value("name").toString(nickname->text());draftProfileAvatar=profile.value("avatar").toString();}
     view=next;bool room=view=="room";content->setCurrentWidget(room?roomPage:detailPage);
@@ -244,34 +279,88 @@ void DesktopWindow::renderView(){
             if(allowed("manage_channels"))renderAdmin(body,"channels");
             if(self["role"]=="owner"){body->addSpacing(14);renderAdmin(body,"files");}
         }else if(view=="roles"){
-            const auto blockTitle=[body](const QString& caption){
-                body->addWidget(text(caption,"font-size:14px;font-weight:500"));body->addSpacing(6);
+            auto* split=new RoleColumns;body->addWidget(split);
+            const auto blockTitle=[](QVBoxLayout* box,const QString& caption){
+                box->addWidget(text(caption,"font-size:14px;font-weight:500"));box->addSpacing(6);
             };
-            blockTitle(UiText::ManageRoles());renderAdmin(body,"roles");
+            auto* roles=split->definitions;
+            blockTitle(roles,UiText::ManageRoles());renderAdmin(roles,"roles");
             if(allowed("manage_server")){
-                body->addSpacing(26);blockTitle(UiText::Invitations());
-                body->addWidget(new InvitationSettings(api,workspace["invitations"].toArray(),[this]{refresh();}));
+                roles->addSpacing(26);blockTitle(roles,UiText::Invitations());
+                roles->addWidget(new InvitationSettings(api,workspace["invitations"].toArray(),[this]{refresh();}));
             }
-            body->addSpacing(26);
-            blockTitle(UiText::ManageMembers());renderAdmin(body,"members");
+            blockTitle(split->people,UiText::ManageMembers());renderAdmin(split->people,"members");
         }
     }
     body->addStretch();layoutForWidth();fade(page);
     if(oldScroll>0)QTimer::singleShot(0,scroll,[scroll,oldScroll]{scroll->verticalScrollBar()->setValue(oldScroll);});
 }
 
-void DesktopWindow::memberMenu(QString id,QPoint pos){
-    if(id==selfId || id.isEmpty())return;
-    auto m=byId(workspace.value("members").toArray(),id);if(m.isEmpty())return;
-    class MenuPanel final : public QFrame {
-    public:
-        explicit MenuPanel(QWidget* parent):QFrame(parent,Qt::Popup){}
-        void paintEvent(QPaintEvent*) override{
-            QPainter painter(this);painter.setRenderHint(QPainter::Antialiasing);
-            painter.setPen(Qt::NoPen);painter.setBrush(QColor("#252525"));painter.drawRoundedRect(rect(),14,14);
+namespace {
+class MemberCardPanel final : public QFrame {
+public:
+    explicit MemberCardPanel(QWidget* parent):QFrame(parent){}
+    void openAt(QPoint global){
+        anchor=parentWidget()->mapFromGlobal(global);
+        previousFocus=QApplication::focusWidget();
+        fit();
+        show();raise();setFocus(Qt::OtherFocusReason);
+        qApp->installEventFilter(this);
+    }
+    void fit(){
+        adjustSize();
+        const auto bounds=parentWidget()->rect();
+        move(qBound(0,anchor.x(),qMax(0,bounds.width()-width()-8)),
+             qBound(0,anchor.y(),qMax(0,bounds.height()-height()-8)));
+        if(isVisible())raise();
+    }
+protected:
+    void paintEvent(QPaintEvent*) override{
+        QPainter painter(this);painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);painter.setBrush(QColor("#252525"));painter.drawRoundedRect(rect(),14,14);
+    }
+    void hideEvent(QHideEvent* event) override{
+        qApp->removeEventFilter(this);QFrame::hideEvent(event);
+    }
+    bool eventFilter(QObject* object,QEvent* event) override{
+        if(!isVisible())return false;
+        if(object==parentWidget() && event->type()==QEvent::Resize){fit();return false;}
+        auto* target=qobject_cast<QWidget*>(object);
+        if(!target || target->window()!=window())return false;
+        if(event->type()==QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key()==Qt::Key_Escape){
+            close();
+            if(previousFocus&&previousFocus->isVisible()&&previousFocus->isEnabled())previousFocus->setFocus(Qt::OtherFocusReason);
+            return true;
         }
-    };
-    auto* panel=new MenuPanel(this);panel->setObjectName("participantMenu");panel->setAttribute(Qt::WA_TranslucentBackground);
+        if(event->type()==QEvent::MouseButtonPress && target!=this && !isAncestorOf(target) &&
+           !rect().contains(mapFromGlobal(static_cast<QMouseEvent*>(event)->globalPosition().toPoint()))){
+            close();
+        }
+        return false;
+    }
+    bool event(QEvent* event) override{
+        const auto handled=QFrame::event(event);
+        if(event->type()==QEvent::LayoutRequest && isVisible())fit();
+        return handled;
+    }
+private:
+    QPoint anchor;
+    QPointer<QWidget> previousFocus;
+};
+}
+
+void DesktopWindow::closeParticipantMenu(){
+    if(participantCard)participantCard->close();
+    participantCard.clear();
+}
+
+void DesktopWindow::memberMenu(QString id,QPoint pos,bool allowSelf){
+    const bool own=id==selfId;
+    if((own&&!allowSelf) || id.isEmpty())return;
+    auto m=byId(workspace.value("members").toArray(),id);if(m.isEmpty())return;
+    closeParticipantMenu();
+    auto* panel=new MemberCardPanel(this);participantCard=panel;
+    panel->setObjectName("participantMenu");panel->setProperty("memberId",id);
     panel->setAttribute(Qt::WA_DeleteOnClose);panel->setFixedWidth(252);panel->setFocusPolicy(Qt::StrongFocus);
     panel->setAccessibleName(UiText::Member()+m["name"].toString());
     panel->setStyleSheet("QPushButton{background:transparent;border:0;border-radius:8px;min-height:36px;padding:0 8px;text-align:left;font-size:12px}"
@@ -280,14 +369,49 @@ void DesktopWindow::memberMenu(QString id,QPoint pos){
                          "QSlider::sub-page:horizontal{background:#66aaf0;border-radius:2px}"
                          "QSlider::handle:horizontal{margin:-6px 0;width:12px;background:#66aaf0;border-radius:8px;border:2px solid #252525}");
     auto* layout=new QVBoxLayout(panel);layout->setContentsMargins(12,12,12,12);layout->setSpacing(0);
-    layout->addWidget(text(m["name"].toString(),"font-size:12px;font-weight:500;padding:4px 8px 12px"));
-    const bool editable=m["role"]!="owner" && (self["role"]=="owner" || m["blocked"].toBool() || !m["permissions"].toArray().contains("manage_roles"));
+    auto* identity=new QHBoxLayout;identity->setContentsMargins(0,0,0,10);identity->setSpacing(8);
+    auto* portrait=new QLabel;portrait->setFixedSize(42,42);
+    portrait->setPixmap(avatar(m["name"].toString(),avatars.value(id),42));identity->addWidget(portrait);
+    auto* caption=new QVBoxLayout;caption->setSpacing(2);caption->setAlignment(Qt::AlignVCenter);
+    identity->addLayout(caption,1);layout->addLayout(identity);
+    const auto name=m["name"].toString();
+    auto* nick=text({},"font-size:14px;font-weight:500;background:transparent");
+    nick->setTextFormat(Qt::PlainText);nick->setToolTip(name);
+    nick->setText(nick->fontMetrics().elidedText(name,Qt::ElideRight,176));caption->addWidget(nick);
+    auto* online=text(UiText::MemberOnline(),"color:#83d1a5;font-size:11px;background:transparent");
+    online->setObjectName("participantOnline");caption->addWidget(online);
+    online->setVisible(workspace["onlineMembers"].toArray().contains(id));
+    ParticipantRoles::Save assign;
+    if(!own&&self["role"]=="owner"&&m["role"]!="owner"&&allowed("manage_roles")){
+        assign=[this,panel,id,origin=api.server](QJsonArray ids){
+            if(origin!=api.server){panel->close();return;}
+            auto* tags=panel->findChild<QScrollArea*>("participantRoles");
+            if(!tags||!tags->isEnabled())return;
+            tags->setEnabled(false);
+            api.request("PUT","/api/members/"+enc(id)+"/roles",{{"roleIds",ids}},
+                [this,guard=QPointer<QFrame>(panel),tags,ids,origin](QJsonObject,QString issue){
+                    if(api.server!=origin)return;
+                    if(guard){
+                        tags->setEnabled(true);
+                        if(issue.isEmpty()){
+                            static_cast<ParticipantRoles*>(tags)->showRoles(ids);
+                            static_cast<MemberCardPanel*>(guard.data())->fit();
+                        }
+                    }
+                    if(issue.isEmpty())refresh();else note(issue);
+                });
+        };
+    }
+    auto* tags=new ParticipantRoles(m,workspace["roles"].toArray(),assign);
+    layout->addWidget(tags);
+    const bool editable=!own && m["role"]!="owner" && (self["role"]=="owner" || m["blocked"].toBool() || !m["permissions"].toArray().contains("manage_roles"));
     bool voice=false;
     for(auto room:workspace["presence"].toObject())
         for(auto p:room.toObject()["people"].toArray())if(p.toObject()["identity"].toString().section('.',0,0)==id)voice=true;
     if(inCall && callOrigin==api.server.toString())
         for(auto p:liveRoster)if(p.toObject()["identity"].toString().section('.',0,0)==id)voice=true;
-    if(voice && (!inCall || callOrigin==api.server.toString())){
+    if((voice&&!own)||(editable&&allowed("manage_chat")))layout->addSpacing(14);
+    if(voice&&!own && (!inCall || callOrigin==api.server.toString())){
         const QString key="volume/"+api.server.toString()+"/"+id;
         auto* label=text("","font-size:11px;padding:8px");layout->addWidget(label);
         auto* slider=new QSlider(Qt::Horizontal);slider->setFixedHeight(24);slider->setCursor(Qt::PointingHandCursor);slider->setAccessibleName(UiText::VoiceVolume());slider->setRange(0,40);slider->setPageStep(2);
@@ -322,7 +446,7 @@ void DesktopWindow::memberMenu(QString id,QPoint pos){
                     if(!ptr)return;
                     error->setText(issue);error->show();
                     for(auto* b:ptr->findChildren<QPushButton*>())b->setEnabled(true);
-                    ptr->adjustSize();
+                    static_cast<MemberCardPanel*>(ptr.data())->fit();
                 });
         });
     };
@@ -336,7 +460,7 @@ void DesktopWindow::memberMenu(QString id,QPoint pos){
             action(options,UiText::Value15Minutes(),"mute",900);action(options,UiText::Value1Hour(),"mute",3600);
             action(options,UiText::Value24Hours(),"mute",86400);action(options,UiText::Value1Week(),"mute",604800);
             layout->addWidget(durations);durations->hide();
-            connect(select,&QPushButton::toggled,panel,[panel,durations](bool on){durations->setVisible(on);panel->adjustSize();});
+            connect(select,&QPushButton::toggled,panel,[panel,durations](bool on){durations->setVisible(on);panel->fit();});
         }
     }
     if(voice&&editable&&allowed("kick_members")){
@@ -345,14 +469,8 @@ void DesktopWindow::memberMenu(QString id,QPoint pos){
         action(layout,UiText::StopScreenSharing2(),"mute_screen");
         action(layout,UiText::DisconnectFromVoice(),"kick");
     }
-    if(!voice&&!chat)layout->addWidget(text(UiText::NoActionsAvailable(),"font-size:12px;color:#a0a0a0;padding:8px"));
     layout->addWidget(error);
-    auto* escape=new QShortcut(QKeySequence(Qt::Key_Escape),panel);connect(escape,&QShortcut::activated,panel,&QWidget::close);
-    panel->adjustSize();
-    QRect bounds(mapToGlobal(QPoint()),size());
-    panel->move(qBound(bounds.left()+8,pos.x(),bounds.right()-panel->width()-7),
-                qMax(bounds.top()+8,qMin(pos.y(),bounds.bottom()-panel->height()-7)));
-    panel->show();panel->setFocus(Qt::PopupFocusReason);
+    panel->openAt(pos);
 }
 
 void DesktopWindow::updateMessageRows(){
@@ -389,23 +507,22 @@ void DesktopWindow::updateMessageRows(){
         const QJsonObject context{{"language",profile["language"]},{"reply",reply},{"blocked",self["blocked"]},{"roles",self["roleIds"]},{"role",self["role"]},
             {"self",selfId},{"write",compose->isEnabled()},{"restricted",restricted},{"manage",allowed("manage_chat")}};
         const bool editingRow=!id.isEmpty() && editOriginal["id"]==id;
-        const int bottomPadding=index==lastMessages.size()?24:14;
-        int selection=-1,length=0;bool restoreFocus=false;
+        int selection=-1,length=0;bool restoreFocus=false,selectedAll=false;
         if(auto* row=messages->itemWidget(item)){
             if(item->data(Qt::UserRole).toJsonObject()==m && item->data(Qt::UserRole+1).toJsonObject()==context
                && !editingRow && !row->findChild<QWidget*>("editMessageText")){
-                row->layout()->setContentsMargins(6,10,6,bottomPadding);
                 auto* pic=row->findChild<QLabel*>("messageAvatar");
                 if(pic && pic->property("sourceKey").toLongLong()!=avatars.value(author).cacheKey()){
-                    pic->setPixmap(avatar(name,avatars.value(author),34));
+                    pic->setPixmap(avatar(name,avatars.value(author),MessageRow::avatarSize));
                     pic->setProperty("sourceKey",avatars.value(author).cacheKey());
                 }
                 continue;
             }
-            if(auto* label=row->findChild<QLabel*>("messageBody");label && label->hasSelectedText() && item->data(Qt::UserRole).toJsonObject()["text"]==m["text"]){
-                selection=label->selectionStart();length=label->selectedText().size();restoreFocus=label->hasFocus();
+            if(auto* label=row->findChild<QTextBrowser*>("messageBody");label && label->textCursor().hasSelection() && item->data(Qt::UserRole).toJsonObject()["text"]==m["text"]){
+                const auto cursor=label->textCursor();selection=cursor.anchor();length=cursor.position()-cursor.anchor();restoreFocus=label->hasFocus();
+                selectedAll=cursor.selectionStart()==0&&cursor.selectionEnd()==label->document()->characterCount()-1;
             }
-            if(auto* widget=row->findChild<QWidget*>("linkPreview")){
+            for(auto* widget:row->findChildren<QWidget*>("linkPreview")){
                 auto* card=static_cast<LinkCard*>(widget);
                 previews.insert(card->property("messageLink").toString(),card);
                 card->detach(messages);
@@ -415,18 +532,17 @@ void DesktopWindow::updateMessageRows(){
         }
         item->setText(m.value("text").toString());item->setForeground(Qt::transparent);item->setData(Qt::UserRole,m);
         item->setData(Qt::UserRole+1,context);
-        auto* row=new MessageRow;row->setAccessibleName(UiText::MessageFrom()+name);auto* h=new QHBoxLayout(row);
-        h->setContentsMargins(6,10,6,bottomPadding);h->setSpacing(12);
+        auto* row=new MessageRow;row->setAccessibleName(UiText::MessageFrom()+name);
         const auto avatarKey=author+QChar::Null+name;
         auto picture=messageAvatars.constFind(avatarKey);
-        if(picture==messageAvatars.cend())picture=messageAvatars.insert(avatarKey,avatar(name,avatars.value(author),34));
-        auto* pic=text("");pic->setObjectName("messageAvatar");pic->setProperty("sourceKey",avatars.value(author).cacheKey());pic->setPixmap(picture.value());h->addWidget(pic,0,Qt::AlignTop);
-        auto* b=new QVBoxLayout;b->setSpacing(4);b->setAlignment(Qt::AlignTop);h->addLayout(b,1);auto* meta=new QHBoxLayout;meta->setContentsMargins(0,0,0,0);meta->addStrut(28);meta->setSpacing(12);
+        if(picture==messageAvatars.cend())picture=messageAvatars.insert(avatarKey,avatar(name,avatars.value(author),MessageRow::avatarSize));
+        auto* pic=row->portrait;pic->setProperty("sourceKey",avatars.value(author).cacheKey());pic->setPixmap(picture.value());
+        auto* b=row->body;auto* meta=row->heading;
         const auto nickname=[this](const QString& name,const QString& author,const QString& style){
             auto* label=text(name,Ui::nicknameStyle(Ui::byId(workspace["members"].toArray(),author),style));
             label->setProperty("nicknameAuthor",author);label->setProperty("nicknameStyle",style);return label;
         };
-        meta->addWidget(nickname(name,author,"font-size:13px;font-weight:500"));meta->addWidget(text(UiText::locale().toString(QDateTime::fromMSecsSinceEpoch(m.value("createdAt").toInteger()),"d MMM, HH:mm")+(m.contains("editedAt")?UiText::Edited():""),"font-size:10px;color:#737373"));meta->addStretch();b->addLayout(meta);
+        meta->addWidget(nickname(name,author,"font-size:13px;font-weight:500"));meta->addWidget(text(UiText::locale().toString(QDateTime::fromMSecsSinceEpoch(m.value("createdAt").toInteger()),"d MMM, HH:mm")+(m.contains("editedAt")?UiText::Edited():""),"font-size:10px;color:#737373"));meta->addStretch();
         if(!m["deleted"].toBool() && !m["replyTo"].toString().isEmpty()){
             auto* quote=new QWidget;
             quote->setAttribute(Qt::WA_StyledBackground);
@@ -444,21 +560,27 @@ void DesktopWindow::updateMessageRows(){
         const QString body=deleted?QString::fromUtf8(UiText::MessageDeleted()):m["text"].toString();
         if(!deleted && editOriginal["id"]==id)renderMessageEdit(b);
         else if(!body.isEmpty()){
-            auto* message=text(body,"color:#c8c8c8;font-size:13px");
-            message->setObjectName("messageBody");message->setAccessibleName(body);
-            message->setContentsMargins(0,0,10,0);message->setWordWrap(true);
-            message->setTextInteractionFlags(Qt::TextBrowserInteraction);
-            message->setTextFormat(Qt::RichText);
-            message->setText(MessageText::body(body,deleted?QJsonArray():m["mentions"].toArray(),self,m["format"].toString()));
-            if(selection>=0)message->setSelection(selection,length);
-            connect(message,&QLabel::linkActivated,message,[](const QString& href){
-                const QUrl url(href);
+            QList<QPair<QString,QUrl>> previewLinks;
+            if(!deleted)for(const auto& link:LinkCard::allLinks(body)){
+                if(LinkCard::kind(link,api.server)==LinkCard::Kind::None)continue;
+                previewLinks.append(link);if(previewLinks.size()==4)break;
+            }
+            auto* message=new MessageBody(body);row->messageBody=message;
+            message->setHtml(MessageText::body(body,deleted?QJsonArray():m["mentions"].toArray(),self,m["format"].toString()));
+            if(previewLinks.size()==1&&previewLinks.first().first==body&&m["mentions"].toArray().isEmpty())
+                message->setStandaloneLink(body,previewLinks.first().second,m["format"].toString());
+            if(selection>=0){
+                auto cursor=message->textCursor();const int end=message->document()->characterCount()-1;
+                cursor.setPosition(selectedAll?(length<0?end:0):qBound(0,selection,end));
+                cursor.setPosition(selectedAll?(length<0?0:end):qBound(0,selection+length,end),QTextCursor::KeepAnchor);
+                message->setTextCursor(cursor);
+            }
+            connect(message,&QTextBrowser::anchorClicked,message,[](const QUrl& url){
                 if((url.scheme()=="http"||url.scheme()=="https") && !url.host().isEmpty() && url.userInfo().isEmpty())
                     QDesktopServices::openUrl(url);
             });
             b->addWidget(message);
-            const auto link=LinkCard::firstLink(body);
-            if(!deleted && !link.first.isEmpty()){
+            for(const auto& link:previewLinks){
                 const QString key=id+QChar::Null+link.first;
                 auto* card=previews.take(key);
                 if(!card)card=new LinkCard(api,selected,id,link,[this]{relayoutChat();});
@@ -538,7 +660,7 @@ void DesktopWindow::updateMessageRows(){
         row->setContextMenuPolicy(Qt::CustomContextMenu);
         connect(row,&QWidget::customContextMenuRequested,row,[this,row,author](QPoint p){memberMenu(author,row->mapToGlobal(p));});
         messages->setItemWidget(item,row);
-        if(restoreFocus)if(auto* bodyLabel=row->findChild<QLabel*>("messageBody"))bodyLabel->setFocus();
+        if(restoreFocus)if(auto* bodyLabel=row->findChild<QTextBrowser*>("messageBody"))bodyLabel->setFocus();
         if(editing && editOriginal["id"]==id){
             if(auto* editor=row->findChild<QPlainTextEdit*>("editMessageText")){
                 auto caret=editor->textCursor();caret.setPosition(qMin(anchor,int(editDraft.size())));

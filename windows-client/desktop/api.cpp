@@ -12,6 +12,7 @@
 #include <QDirIterator>
 #include <QTimer>
 #include <QSet>
+#include <QRegularExpression>
 
 QJsonObject ServerApi::cachedPreview(const QString& path){
     auto* file=previews.object(path);
@@ -22,20 +23,60 @@ QJsonObject ServerApi::cachedPreview(const QString& path){
     if(!file->open())return {};
     const auto result=QJsonDocument::fromJson(file->readAll()).object();
     file->close();
+    if(result["fallback"].toBool()&&QFileInfo(*file).lastModified().secsTo(QDateTime::currentDateTime())>120){
+        previews.remove(path);return {};
+    }
     return result;
 }
 void ServerApi::rememberPreview(const QString& path,const QJsonObject& result){
     const auto bytes=QJsonDocument(result).toJson(QJsonDocument::Compact);
-    if(bytes.size()>300000 || result["title"].toString().isEmpty())return;
+    if(bytes.size()>300000)return;
     auto file=std::make_unique<QTemporaryFile>();
     if(!file->open() || file->write(bytes)!=bytes.size() || !file->flush())return;
     file->close();
     previews.insert(path,file.release(),qMax(1,int((bytes.size()+1023)/1024)));
 }
+void ServerApi::requestPreview(const QString& path,QObject* owner,Callback callback){
+    const auto cached=cachedPreview(path);
+    if(!cached.isEmpty()){callback(cached,{});return;}
+    auto& waiters=previewWaiters[path];
+    const bool waiting=!waiters.isEmpty();
+    waiters.append({owner,std::move(callback)});
+    if(!waiting)previewQueue.append(path);
+    pumpPreviews();
+}
+void ServerApi::pumpPreviews(){
+    while(previewsRunning<4&&!previewQueue.isEmpty()){
+        const auto path=previewQueue.takeFirst();
+        auto& waiters=previewWaiters[path];
+        waiters.removeIf([](const PreviewWaiter& waiter){return waiter.owner.isNull();});
+        if(waiters.isEmpty()){previewWaiters.remove(path);continue;}
+        ++previewsRunning;
+        request("GET",path,{},[this,path](QJsonObject result,QString error){
+            --previewsRunning;
+            QJsonObject card;
+            if(error.isEmpty()){
+                for(const auto& field:{"title","description","siteName","price"})
+                    if(const auto text=result[field].toString().left(200);!text.isEmpty())card[field]=text;
+                static const QRegularExpression diagnostic(QStringLiteral("\\A[A-Z0-9_]{1,64}\\z"));
+                for(const auto& field:{"reason","imageReason"})
+                    if(const auto code=result[field].toString();diagnostic.match(code).hasMatch())card[field]=code;
+                const auto image=result["image"].toString();
+                if(image.size()<260000&&(image.startsWith("data:image/jpeg;base64,")||image.startsWith("data:image/png;base64,")))card["image"]=image;
+                else if(!image.isEmpty())card["imageReason"]="WIN_PREVIEW_IMAGE_REJECTED";
+            }else card["imageReason"]="WIN_PREVIEW_REQUEST_FAILED";
+            if(result["fallback"].toBool()||card["title"].toString().isEmpty())card["fallback"]=true;
+            rememberPreview(path,card);
+            const auto waiters=previewWaiters.take(path);
+            for(const auto& waiter:waiters)if(waiter.owner)waiter.callback(card,error);
+            pumpPreviews();
+        });
+    }
+}
 
 void ServerApi::reset() {
     stopMemberPresence();presenceUnsupported=false;
-    uploads.clear();++generation;++cacheEpoch;checkingDisk=false;deferredDownloads.clear();mediaDir.clear();mediaCursor.clear();cacheReady=false;pendingMedia.clear();renewalWaiters.clear();previews.clear();
+    uploads.clear();++generation;++cacheEpoch;checkingDisk=false;deferredDownloads.clear();mediaDir.clear();mediaCursor.clear();cacheReady=false;pendingMedia.clear();renewalWaiters.clear();previews.clear();previewWaiters.clear();previewQueue.clear();previewsRunning=0;
     server = QUrl(); token.clear();
     for (auto* reply : network.findChildren<QNetworkReply*>()) if (reply->isRunning()) reply->abort();
 }

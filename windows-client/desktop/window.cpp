@@ -115,6 +115,7 @@ DesktopWindow::DesktopWindow(QString directory,bool generated,QJsonObject restar
         if((old&&old->window()==this)||(current&&current->window()==this))bindMute();
     });
     connect(pages,&QStackedWidget::currentChanged,this,[this]{
+        closeParticipantMenu();
         if(localLayout && pages->currentWidget()!=localHome)Ui::clear(localLayout);
     });
     idleMediaTimer.setSingleShot(true);
@@ -236,7 +237,7 @@ void DesktopWindow::applyProfileLanguage() {
     memberServerLink->refreshLanguage();
     if(auto origin=loginLinkTarget->property("origin").toUrl();!origin.isEmpty())
         loginLinkTarget->setText(QString(UiText::ServerLinkTarget()).arg(origin.toString()));
-    sendQuality->setItemText(0,UiText::Auto());
+    refreshSendQuality();
     refreshUpdateBadge();
     translateSidebar();
     workspaceLanguageDirty=true;
@@ -728,6 +729,7 @@ void DesktopWindow::selectChannel() {
         return;
     }
     if (id!=selected) {
+        closeParticipantMenu();
         if(requestedVoiceView!=id)requestedVoiceView.clear();
         if(!selected.isEmpty()) drafts[selected]=compose->draftText();
         selected=id; ++channelGeneration; loadingMessages=false; loadingOlder=false; moreHistory=false;
@@ -979,6 +981,7 @@ void DesktopWindow::join() {
             connect(media.get(),&MediaSession::roomMoved,this,[this]{
                 if(!inCall || leavingVoice || admittedRoom.isEmpty())return;
                 resetMusic();
+                sendQualityHeight=0;
                 const bool follow=api.server.toString()==callOrigin && selected==activeVoice && kind=="voice";
                 activeVoice=std::exchange(admittedRoom,QString{});
                 voiceRoomName=std::exchange(admittedName,QString{});
@@ -999,8 +1002,13 @@ void DesktopWindow::join() {
             connect(media.get(),&VoiceEvents::videoModeChanged,this,[this](bool share,int mode,QString error){
                 if(!mode)QTimer::singleShot(250,this,releaseUnusedHeapPages);
                 if(error.isEmpty() && bool(share?screenMode:cameraMode)!=bool(mode))playCallCue(mode?"video-on":"video-off");
+                sendQualityHeight=0;
                 (share?screenMode:cameraMode)=mode;cameraButton->setEnabled(inCall);screenButton->setEnabled(inCall);
                 cameraButton->setText(cameraMode==2?UiText::TurnOffCamera():UiText::Camera());screenButton->setText(screenMode>=3?UiText::StopSharing():UiText::ScreenSharing());refreshDock();updateLocalPerson();note(error);
+            });
+            connect(media.get(),&MediaSession::sentVideoHeightChanged,this,[this](bool share,int height){
+                if(!inCall || leavingVoice || !(screenMode || cameraMode) || share!=(cameraMode==0) || sendQualityHeight==height)return;
+                sendQualityHeight=height;refreshSendQuality();
             });
             connect(media.get(),&VoiceEvents::screenAudioChanged,this,[this](bool on,QString error){screenAudioPending=false;sharingSound=on;refreshDock();if(!error.isEmpty())note(error);});
             connect(media.get(),&VoiceEvents::musicChanged,this,[this](bool sending,bool listening,QString error){
@@ -1115,7 +1123,7 @@ void DesktopWindow::setCall(bool active) {
         const auto next=std::exchange(pendingVoiceRoom,QString{}),origin=std::exchange(pendingVoiceOrigin,QString{});
         if(!next.isEmpty())QTimer::singleShot(0,this,[this,next,origin]{if(selected==next && api.server.toString()==origin && !inCall && !joining)join();});
         leavingVoice=false;rosterSeeded=false;callQuality.clear();updateNetworkIndicator();}
-    inCall=active;joining=false;muted=false;localSpeaking=false;cameraMode=0;screenMode=0;sharingSound=false;screenAudioPending=false;if(!active){mutedStreams.clear();trackFrames.clear();liveRoster={};frameHosts.clear();}
+    inCall=active;joining=false;muted=false;localSpeaking=false;cameraMode=0;screenMode=0;sendQualityHeight=0;sharingSound=false;screenAudioPending=false;if(!active){mutedStreams.clear();trackFrames.clear();liveRoster={};frameHosts.clear();}
     previewingOverlay=false;syncGameOverlay();
     if(!active)overlayLocalName.clear();
     removeKeys();

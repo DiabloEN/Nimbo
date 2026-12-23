@@ -8,6 +8,7 @@
 #include "ui.h"
 #include "profile.h"
 #include "message_text.h"
+#include "message_row.h"
 #include "message_input.h"
 #include "desktop_updates.h"
 #include "server_updates_panel.h"
@@ -15,6 +16,8 @@
 #include <QTcpServer>
 #include <QtGui/qscreen_platform.h>
 #include <QTcpSocket>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include "invitation_settings.h"
 #include "background.h"
 #include "noise.h"
@@ -40,6 +43,7 @@
 #include "sound_check_phrase.h"
 #include <psapi.h>
 #include "presenter_ink.h"
+#include "role_editor.h"
 
 class NativeDesktopTests final : public QObject {
     Q_OBJECT
@@ -404,6 +408,9 @@ private:
             const auto count=win.workspace["sectionOrder"].toArray().size()+1;
             click("Создать");
             const auto emptyTitle=QString("Без названия %1").arg(count);
+            QTRY_VERIFY_WITH_TIMEOUT(button("Изменить секцию "+emptyTitle),5000);
+            QVERIFY(button("Изменить секцию "+emptyTitle)->text().isEmpty());
+            QVERIFY(button("Изменить секцию "+emptyTitle)->width()>=36);
             click("Изменить секцию "+emptyTitle);
             QVERIFY(field("Название секции"));QVERIFY(field("Название секции")->text().isEmpty());
             field("Название секции")->setText("Пробная секция");click("Сохранить название секции");
@@ -434,20 +441,22 @@ private:
         click("Отменить изменения канала");click("Изменить Пробный канал");
         picker=button("Выбрать иконку канала");QVERIFY(picker);QCOMPARE(picker->property("iconId"),originalIcon);
         click("Выбрать иконку канала");click("Кофе");
-        auto* posting=button("Кто может писать");QVERIFY(posting);QCOMPARE(posting->text(),QString("Пишут все"));
-        click("Кто может писать");
+        const bool acl=win.workspace["channelVisibility"].toBool();
+        const auto access=QString(acl?UiText::WhoCanView():UiText::WhoCanPost());
+        auto* posting=button(access);QVERIFY(posting);QCOMPARE(posting->text(),QString(acl?"Видят все":"Пишут все"));
+        click(access);
         auto visibleCheck=[&](QString role){
-            for(auto* box:win.findChildren<QCheckBox*>())if(box->isVisibleTo(&win)&&box->property("roleId").isValid()&&box->property("roleId").toString()==role)return box;
+            for(auto* box:win.findChildren<QCheckBox*>())if(box->isVisibleTo(&win)&&!box->property("visibility").toBool()&&box->property("roleId").isValid()&&box->property("roleId").toString()==role)return box;
             return static_cast<QCheckBox*>(nullptr);
         };
         auto* everyone=visibleCheck({});QVERIFY(everyone);QVERIFY(everyone->isChecked());
-        everyone->click();QCOMPARE(posting->text(),QString("Только владелец"));
-        auto* admin=visibleCheck("admin");QVERIFY(admin);admin->click();QCOMPARE(posting->text(),QString("Пишут роли · 1"));
+        everyone->click();QCOMPARE(posting->text(),QString(acl?"Видят все":"Только владелец"));
+        auto* admin=visibleCheck("admin");QVERIFY(admin);admin->click();QCOMPARE(posting->text(),QString(acl?"Видят все":"Пишут роли · 1"));
         QTest::keyClick(admin,Qt::Key_Escape);QVERIFY(!admin->isVisibleTo(&win));
         QVERIFY(field("Название канала Пробный канал"));field("Название канала Пробный канал")->setText("Новое имя");click("Сохранить канал");
         click("Изменить Новое имя");picker=button("Выбрать иконку канала");QVERIFY(picker);
         QCOMPARE(picker->property("iconId").toString(),QString("coffee"));
-        QCOMPARE(button("Кто может писать")->text(),QString("Пишут роли · 1"));click("Кто может писать");
+        QCOMPARE(button(access)->text(),QString(acl?"Видят все":"Пишут роли · 1"));click(access);
         admin=visibleCheck("admin");QVERIFY(admin);QVERIFY(admin->isChecked());
         everyone=visibleCheck({});QVERIFY(everyone);everyone->click();QVERIFY(!admin->isChecked());click("Отменить изменения канала");
         if(mixed){
@@ -459,11 +468,12 @@ private:
             QVERIFY(!group.isEmpty());
             click("Добавить канал: Пробная секция");QVERIFY(voiceSwitch());QVERIFY(!voiceSwitch()->isChecked());voiceSwitch()->click();
             field("Название нового канала")->setText("Пробный голос");
-            click("Кто может писать");everyone=visibleCheck({});QVERIFY(everyone);everyone->click();QTest::keyClick(everyone,Qt::Key_Escape);
+            click(access);everyone=visibleCheck({});QVERIFY(everyone);everyone->click();QTest::keyClick(everyone,Qt::Key_Escape);
             click("Создать");click("Изменить Пробный голос");
             QVERIFY(voiceSwitch());QVERIFY(voiceSwitch()->isChecked());
             QCOMPARE(channel("Пробный голос")["kind"].toString(),QString("voice"));
-            QCOMPARE(button("Кто может писать")->text(),QString("Только владелец"));
+            QCOMPARE(button(access)->text(),QString(acl?"Видят все":"Только владелец"));
+            QCOMPARE(channel("Пробный голос")["posting"].toObject()["mode"].toString(),QString("roles"));
             QString textSection;
             for(auto value:win.workspace["sections"].toArray())if(value.toObject()["kind"]=="text"&&value.toObject()["id"].toString()!=group)textSection=value.toObject()["id"].toString();
             QVERIFY(!textSection.isEmpty());
@@ -556,7 +566,7 @@ private:
         QVERIFY(labels.contains("Для команды"));QVERIFY(labels.contains("Многоразовое"));QVERIFY(labels.contains("Только что создано"));
         QVERIFY(labels.join(" ").contains("Создано "));QVERIFY(labels.join(" ").contains("До "));
         auto* link=firstCard->findChild<QLineEdit*>("inviteLink");QVERIFY(link && link->isReadOnly());
-        QCOMPARE(link->text(),ServerLinks::invitation(win.api.server,item["code"].toString()));
+        QCOMPARE(link->text(),ServerLinks::invitation(win.api.server,item["code"].toString(),item["shortLink"].toBool()));
         QPushButton* revoke=nullptr;
         for(auto* b:section->findChildren<QPushButton*>())if(b->accessibleName()=="Отозвать приглашение "+*added.begin())revoke=b;
         QVERIFY(revoke);revoke->click();QTRY_COMPARE(ids(),before);
@@ -684,11 +694,11 @@ public:
         win.pages->setCurrentIndex(1);win.messages->show();
         win.lastMessages=QJsonArray{QJsonObject{{"id","sample"},{"name","Автор"},{"text","Проверка переписки"}}};
         win.updateMessageRows();QApplication::processEvents();
-        auto* body=win.messages->findChild<QLabel*>("messageBody");
+        auto* body=win.messages->findChild<QTextBrowser*>("messageBody");
         if(!body)return false;
         for(const auto& sample:{QStringLiteral("latin"),QStringLiteral("cyrillic"),QStringLiteral("chat")}){
-            auto* widget=sample=="chat"?body:win.profileName;
-            if(sample!="chat")widget->setText(sample=="latin"?"he he":"Тестер");
+            QWidget* widget=sample=="chat"?static_cast<QWidget*>(body):static_cast<QWidget*>(win.profileName);
+            if(sample!="chat")win.profileName->setText(sample=="latin"?"he he":"Тестер");
             const auto original=widget->font();
             auto resolved=QRawFont::fromFont(original);
             QRawFont bundled(QCoreApplication::applicationDirPath()+QString("/assets/Roboto-%1.ttf").arg(sample=="chat"?400:500),original.pixelSize());
@@ -792,6 +802,17 @@ private slots:
         const QString host="https://chat.example:8443",code="AbCdEf0123456789_-abcd";
         const auto url=QUrl(host);
         QCOMPARE(ServerLinks::invitation(url,code),host+"/#/invite/"+code);
+        const QString shortCode="Ab7kQ2mX9pR4-_T6",shortLink=host+"/"+shortCode;
+        QCOMPARE(ServerLinks::invitation(url,shortCode,true),shortLink);
+        QCOMPARE(ServerLinks::invitation(url,shortCode),host+"/#/invite/"+shortCode);
+        QCOMPARE(ServerLinks::invitation(url,code,true),host+"/#/invite/"+code);
+        for(const auto& raw:{shortLink,QStringLiteral("Вход: ")+shortLink,host+"/#/invite/"+shortCode}){
+            const auto link=ServerLinks::read(raw);QVERIFY(link);QCOMPARE(link->origin,url);QCOMPARE(link->code,shortCode);
+        }
+        for(const auto& raw:{shortLink+"?ref=x",shortLink+"#x",shortLink+"/",host+"/other/"+shortCode,
+                             host+"/Ab7kQ2mX9pR4-_T%36",QString("http://chat.example/")+shortCode,
+                             QString("https://user@chat.example:8443/")+shortCode})
+            QVERIFY(!ServerLinks::readEntry(raw));
         const auto legacy=QStringLiteral("Приглашение в Nimbo\nСсылка для входа: ")+host+"/#/i/"+code+"%2F%2B\nАдрес сервера: "+host;
         const auto parsed=ServerLinks::read(legacy);QVERIFY(parsed);QCOMPARE(parsed->origin,url);QCOMPARE(parsed->code,code+"/+");
         QCOMPARE(ServerLinks::returnLink(url),host);
@@ -803,14 +824,15 @@ private slots:
         QTemporaryDir dir;DesktopWindow win(dir.path(),true);win.resize(1300,920);
         win.setAttribute(Qt::WA_DontShowOnScreen);win.show();
         win.nickname->setText("QA");win.password->setText(legacy);QCOMPARE(win.password->text(),code+"/+");QCOMPARE(win.address->text(),host);
+        win.password->setText(shortLink);QCOMPARE(win.password->text(),shortCode);QCOMPARE(win.address->text(),host);
         win.password->setText(ServerLinks::returnLink(url));QVERIFY(win.password->text().isEmpty());
         win.loginButton->click();QVERIFY(win.api.token.isEmpty());QVERIFY(win.api.server.isEmpty());QVERIFY(win.profile["servers"].toArray().isEmpty());
         win.api.server=url;win.pages->setCurrentIndex(1);win.view="room";win.setMemberPanel(true,false);QCoreApplication::processEvents();
         auto* button=win.memberPanel->findChild<QPushButton*>("copyServerLink");QVERIFY(button && button->isVisible());
-        QCOMPARE(button->size(),QSize(194,36));button->clearFocus();
+        QCOMPARE(button->width(),button->parentWidget()->width()-16);QCOMPARE(button->height(),36);button->clearFocus();
         const auto file=qEnvironmentVariable("NIMBO_QA_MEMBER_FOOTER");
         if(!file.isEmpty()){
-            QWidget* footer=button->parentWidget();QCOMPARE(footer->size(),QSize(210,52));
+            QWidget* footer=button->parentWidget();QCOMPARE(footer->height(),52);
             const auto region=QRect(footer->mapTo(&win,QPoint()),footer->size());QVERIFY(win.grab(region).save(file));
         }
         if(QGuiApplication::platformName()=="offscreen"){
@@ -828,14 +850,36 @@ private slots:
         for(auto* w:{&owner,&guest,&other}){w->setAttribute(Qt::WA_DontShowOnScreen);w->show();}
         owner.nickname->setText("Link owner");owner.password->setText(ServerLinks::invitation(first,qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE")));owner.loginButton->click();
         QTRY_VERIFY(!owner.selfId.isEmpty());const auto ownerId=owner.selfId;
-        bool ready=false;QString invite;
-        owner.api.request("POST","/api/invitations",{{"singleUse",true},{"seconds",0}},[&](QJsonObject data,QString){invite=data["code"].toString();ready=true;});
-        QTRY_VERIFY(ready);QVERIFY(invite.size()==22);
-        const auto link=ServerLinks::invitation(first,invite);
+        invitations(owner);
+        bool ready=false;QString invite;bool shortRoute=false;
+        owner.api.request("POST","/api/invitations",{{"singleUse",true},{"seconds",0}},[&](QJsonObject data,QString){invite=data["code"].toString();shortRoute=data["shortLink"].toBool();ready=true;});
+        QTRY_VERIFY(ready);QVERIFY(shortRoute?ServerLinks::shortCode(invite):invite.size()>=16);
+        if(qEnvironmentVariableIsSet("NIMBO_QA_EXPECT_SHORT_INVITES"))QVERIFY(shortRoute);
+        const auto link=ServerLinks::invitation(first,invite,shortRoute);
+        if(shortRoute){
+            QNetworkAccessManager browser;
+            QNetworkRequest request{QUrl(link)};
+            request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
+            auto* reply=browser.get(request);
+            QTRY_VERIFY(reply->isFinished());
+            QCOMPARE(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),303);
+            QCOMPARE(reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl().toString(),QString("/#/invite/")+invite);
+            QCOMPARE(reply->rawHeader("Cache-Control"),QByteArray("no-store"));
+            // Loading the browser entry route did not spend the invite; the next GUI guest must still join.
+            qInfo()<<"Short invitation route: 96-bit format, browser redirect and no-store verified";
+        }
         owner.showLogin();owner.password->setText(link);owner.loginButton->click();QTRY_COMPARE(owner.selfId,ownerId);
         guest.nickname->setText("Link guest");guest.password->setText(link);guest.loginButton->click();QTRY_VERIFY(!guest.selfId.isEmpty());const auto guestId=guest.selfId;
         other.nickname->setText("Link stranger");other.password->setText(link);other.loginButton->click();
         QTRY_VERIFY(other.pages->currentWidget()->isEnabled());QVERIFY(other.api.token.isEmpty());QVERIFY(other.profile["servers"].toArray().isEmpty());
+        ready=false;QJsonObject revoked;
+        owner.api.request("POST","/api/invitations",{{"singleUse",false},{"seconds",600}},[&](QJsonObject data,QString){revoked=data;ready=true;});
+        QTRY_VERIFY(ready);QVERIFY(!revoked["id"].toString().isEmpty());
+        ready=false;QString revokeError;
+        owner.api.request("DELETE","/api/invitations/"+revoked["id"].toString(),{},[&](QJsonObject,QString err){revokeError=err;ready=true;});
+        QTRY_VERIFY(ready);QVERIFY(revokeError.isEmpty());
+        other.password->setText(ServerLinks::invitation(first,revoked["code"].toString(),revoked["shortLink"].toBool()));other.loginButton->click();
+        QTRY_VERIFY(other.pages->currentWidget()->isEnabled());QVERIFY(other.api.token.isEmpty());
         guest.showLogin();guest.password->setText(ServerLinks::returnLink(first));guest.loginButton->click();QTRY_COMPARE(guest.selfId,guestId);
         guest.openView("profile");
         auto* addr=guest.detailPage->findChild<QLineEdit*>("addServerAddress");
@@ -846,9 +890,17 @@ private slots:
         UiText::setLanguage("ru");addr->setText(first.toString()+"/#/server");QCOMPARE(add->text(),QStringLiteral("Открыть сервер"));
         addr->setText(ServerLinks::returnLink(second));QCOMPARE(add->text(),QStringLiteral("Добавить"));add->click();
         QCOMPARE(guest.profile["servers"].toArray().size(),1);QVERIFY(code->text().isEmpty());
+        const QString sample="Ab7kQ2mX9pR4-_T6";
+        addr->setText(ServerLinks::invitation(second,sample,true));QCOMPARE(addr->text(),second.toString());QVERIFY(code->text()==sample);
+        code->clear();code->setText(ServerLinks::invitation(second,sample,true));QCOMPARE(addr->text(),second.toString());QVERIFY(code->text()==sample);
         const auto ownerCode=qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE2");
-        code->setText(QStringLiteral("Ссылка для входа: ")+ServerLinks::invitation(second,ownerCode)+"\nАдрес сервера: "+second.toString());
-        QCOMPARE(addr->text(),second.toString());QVERIFY(code->text()==ownerCode);add->click();
+        other.password->setText(ServerLinks::invitation(second,ownerCode));other.loginButton->click();QTRY_VERIFY(!other.selfId.isEmpty());
+        ready=false;QJsonObject secondInvite;
+        other.api.request("POST","/api/invitations",{{"singleUse",true},{"seconds",0}},[&](QJsonObject data,QString){secondInvite=data;ready=true;});
+        QTRY_VERIFY(ready);QVERIFY(!secondInvite["code"].toString().isEmpty());
+        if(qEnvironmentVariableIsSet("NIMBO_QA_EXPECT_SHORT_INVITES"))QVERIFY(secondInvite["shortLink"].toBool());
+        code->setText(QStringLiteral("Ссылка для входа: ")+ServerLinks::invitation(second,secondInvite["code"].toString(),secondInvite["shortLink"].toBool())+"\nАдрес сервера: "+second.toString());
+        QCOMPARE(addr->text(),second.toString());QVERIFY(code->text()==secondInvite["code"].toString());add->click();
         QTRY_COMPARE(guest.profile["servers"].toArray().size(),2);
         QCoreApplication::sendPostedEvents(nullptr,QEvent::DeferredDelete);
         addr=guest.detailPage->findChild<QLineEdit*>("addServerAddress");add=guest.detailPage->findChild<QPushButton*>("submitServerLink");QVERIFY(addr && add);
@@ -898,6 +950,7 @@ private slots:
         w.workspace["presence"]=QJsonObject{{"lounge",QJsonObject{{"people",QJsonArray{QJsonObject{{"identity","guest.one"}}}}}}};
         w.memberMenu("guest",w.mapToGlobal(QPoint(20,50)));
         auto* menu=w.findChild<QFrame*>("participantMenu");QVERIFY(menu);QCOMPARE(menu->width(),252);
+        QVERIFY(!menu->isWindow());QCOMPARE(menu->window(),&w);
         for(QString action:{UiText::MuteMicrophone(),UiText::TurnOffCamera(),UiText::StopScreenSharing2(),UiText::DisconnectFromVoice()}){
             QPushButton* found=nullptr;
             for(auto* b:menu->findChildren<QPushButton*>())if(b->accessibleName()==action)found=b;
@@ -1160,15 +1213,113 @@ private slots:
         }
         sender.leaveCall();QTRY_VERIFY(!sender.inCall);
     }
+    void roleColorRowBackground(){
+        QTemporaryDir store;QVERIFY(store.isValid());DesktopWindow w(store.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.show();
+        const QJsonObject owner{{"role","owner"}};
+        const QJsonArray roles{QJsonObject{{"id","owner"},{"name","Owner"},{"color","#aaaaff"}},
+                               QJsonObject{{"id","member"},{"name","Member"},{"color",""}},
+                               QJsonObject{{"id","admin"},{"name","Admin"},{"color","#aaaaff"}}};
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        for(int i=0;i<roles.size();++i){
+            const auto path=store.path()+"/colors.ini";
+            for(int n=0;n<12;++n)RoleColors::remember(path,QColor::fromHsv(30*n,102,248).name());
+            RoleColors::remember(path,"#f0c8ca");
+            QCOMPARE(RoleColors::recent(path).size(),10);QCOMPARE(RoleColors::recent(path).first(),QString("#f0c8ca"));
+            RoleEditor editor(w.api,{{"roles",roles}},owner,[](const QJsonObject&){},path);
+            editor.setParent(&w);editor.setFixedWidth(635);editor.show();editor.adjustSize();
+            auto* card=editor.findChildren<QWidget*>("roleCard").at(i);
+            auto* edit=card->findChild<QPushButton*>();QVERIFY(edit);edit->click();
+            QTest::qWait(180);editor.adjustSize();QApplication::processEvents();
+            QLineEdit* field=nullptr;
+            for(auto* line:editor.findChildren<QLineEdit*>())if(line->placeholderText()=="#RRGGBB")field=line;
+            QVERIFY(field);auto* row=field->parentWidget();card=row->parentWidget();
+            const auto shot=card->grab();
+            if(!dir.isEmpty())QVERIFY(shot.save(dir+"/role-"+roles.at(i).toObject()["id"].toString()+".png"));
+            const auto pixel=row->mapTo(card,QPoint(row->width()-5,row->height()/2));
+            QCOMPARE(shot.toImage().pixelColor(pixel*shot.devicePixelRatio()),QColor("#151515"));
+            QCOMPARE(field->text(),roles.at(i).toObject()["color"].toString());
+            const auto bounds=card->geometry();
+            QPushButton *save=nullptr;
+            for(auto* button:card->findChildren<QPushButton*>()){
+                if(button->text()==UiText::Save())save=button;
+                QVERIFY(button->text()!=UiText::RoleDefaultColor());
+            }
+            QVERIFY(save);
+            auto* pickerButton=row->findChild<QPushButton*>();QVERIFY(pickerButton);
+            pickerButton->click();QTest::qWait(40);
+            auto* popup=w.findChild<QFrame*>("rolePicker");QVERIFY(popup&&popup->isVisible());
+            QCOMPARE(popup->window(),&w);QCOMPARE(popup->findChildren<QPushButton*>().size(),12);
+            auto* reset=popup->findChild<QPushButton*>("roleDefaultColor");QVERIFY(reset);
+            auto* input=popup->findChild<QLineEdit*>();QVERIFY(input);
+            QLineEdit* roleName=nullptr;
+            for(auto* line:card->findChildren<QLineEdit*>())if(line->accessibleName()==UiText::RoleName())roleName=line;
+            QVERIFY(roleName);
+            const auto savedRoleName=roleName->text();
+            const auto beforeStyle=roleName->styleSheet();
+            auto before=RoleColors::recent(path);
+            const auto original=field->text();
+            auto* spectrum=popup->findChild<QWidget*>("roleSpectrum");QVERIFY(spectrum);
+            QTest::mousePress(spectrum,Qt::LeftButton,Qt::NoModifier,{130,164});
+            QMouseEvent hueMove(QEvent::MouseMove,QPointF(100,164),spectrum->mapToGlobal(QPoint(100,164)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(spectrum,&hueMove);
+            QVERIFY(Ui::validRoleColor(input->text()));
+            QVERIFY(roleName->styleSheet().contains("color:"+input->text()));
+            QTest::mouseRelease(spectrum,Qt::LeftButton,Qt::NoModifier,{100,164});
+            QTest::mousePress(spectrum,Qt::LeftButton,Qt::NoModifier,{132,9});
+            QMouseEvent spectrumMove(QEvent::MouseMove,QPointF(112,7),spectrum->mapToGlobal(QPoint(112,7)),Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+            QApplication::sendEvent(spectrum,&spectrumMove);
+            QVERIFY(Ui::validRoleColor(input->text()));
+            QVERIFY(roleName->styleSheet().contains("color:"+input->text()));
+            QCOMPARE(field->text(),original);
+            QTest::mouseRelease(spectrum,Qt::LeftButton,Qt::NoModifier,{112,7});
+            QVERIFY(input->text()!=original);
+            if(!dir.isEmpty())QVERIFY(popup->grab().save(dir+"/picker.png"));
+            QTest::keyClick(input,Qt::Key_Escape);QVERIFY(!popup->isVisible());QCOMPARE(field->text(),original);
+            QCOMPARE(roleName->styleSheet(),beforeStyle);
+            QCOMPARE(roleName->text(),savedRoleName);
+            QCOMPARE(RoleColors::recent(path),before);
+            pickerButton->click();
+            auto* chip=popup->findChild<QPushButton*>("roleColorChip");QVERIFY(chip);
+            QTest::mouseClick(chip,Qt::LeftButton);
+            QVERIFY(roleName->styleSheet().contains("color:"+chip->toolTip()));
+            QCOMPARE(field->text(),original);
+            input->selectAll();QTest::keyClicks(input,"#111111");
+            QPushButton* apply=nullptr;
+            for(auto* button:popup->findChildren<QPushButton*>())if(button->text()==UiText::Apply())apply=button;
+            QVERIFY(apply&&!apply->isEnabled());
+            QVERIFY(roleName->styleSheet().contains("color:"+chip->toolTip()));
+            QCOMPARE(field->text(),original);
+            input->selectAll();QTest::keyClicks(input,"#afffdd");
+            QVERIFY(roleName->styleSheet().contains("color:#afffdd"));
+            QCOMPARE(field->text(),original);
+            QCOMPARE(RoleColors::recent(path),before);
+            if(i==0&&!dir.isEmpty())QVERIFY(w.grab().save(dir+"/role-live-preview.png"));
+            QTest::keyClick(input,Qt::Key_Return);
+            QCOMPARE(field->text(),QString("#afffdd"));QVERIFY(!popup->isVisible());
+            QVERIFY(roleName->styleSheet().contains("color:#afffdd"));
+            field->setText("#111111");QVERIFY(!save->isEnabled());
+            field->setText("#aaaaff");QVERIFY(save->isEnabled());
+            before=RoleColors::recent(path);
+            pickerButton->click();QVERIFY(popup->isVisible());reset->click();
+            QVERIFY(field->text().isEmpty());QVERIFY(save->isEnabled());QVERIFY(!popup->isVisible());
+            QVERIFY(roleName->styleSheet().contains("color:#ededed"));
+            QCOMPARE(RoleColors::recent(path),before);
+            QApplication::processEvents();
+            QCOMPARE(card->geometry(),bounds);
+        }
+    }
     void unifiedChannelNavigation(){
         QTemporaryDir store;QVERIFY(store.isValid());DesktopWindow w(store.path(),true);
         w.resize(1280,780);w.setAttribute(Qt::WA_DontShowOnScreen);w.show();
         w.pages->setCurrentIndex(1);w.openView("room");
         const QJsonObject self{{"id","qa-member"},{"name","QA"},{"role","member"}};
-        const QJsonArray groups{QJsonObject{{"id","mixed"},{"name","Общение"}},
+        const QJsonArray groups{QJsonObject{{"id","mixed"},{"name","Голосовые"}},
                                 QJsonObject{{"id","flat"},{"name",""}},QJsonObject{{"id","empty"},{"name",""}}};
-        const QJsonArray rooms{QJsonObject{{"id","text-one"},{"name","Текст"},{"kind","text"},{"section","mixed"}},
-                               QJsonObject{{"id","voice-one"},{"name","Голос"},{"kind","voice"},{"section","mixed"}},
+        const QJsonArray rooms{QJsonObject{{"id","game"},{"name","Игровая"},{"kind","voice"},{"icon","game"},{"section","mixed"}},
+                               QJsonObject{{"id","voice-one"},{"name","Разговорная"},{"kind","voice"},{"icon","chat"},{"section","mixed"}},
+                               QJsonObject{{"id","quiet"},{"name","Шептальная"},{"kind","voice"},{"icon","star"},{"section","mixed"}},
+                               QJsonObject{{"id","text-one"},{"name","Общая"},{"kind","text"},{"icon","heart"},{"section","flat"}},
                                QJsonObject{{"id","text-two"},{"name","Без секции"},{"kind","text"},{"section","flat"}}};
         w.renderWorkspace({{"name","QA"},{"selfId","qa-member"},{"members",QJsonArray{self}},{"channels",rooms},
                            {"sections",groups},{"sectionOrder",QJsonArray{"mixed","flat","empty"}},{"voiceChat",true}});
@@ -1181,17 +1332,29 @@ private slots:
         QVERIFY(text&&voice&&flat);QVERIFY(text->data(Qt::UserRole+8).toBool());QVERIFY(!text->data(Qt::UserRole+7).toBool());
         QCOMPARE(text->toolTip(),UiText::TextChannel());
         QCOMPARE(list->findChildren<QLabel*>("sectionCaption").size(),1);
-        QCOMPARE(list->findChild<QLabel*>("sectionCaption")->text(),QStringLiteral("Общение"));
+        QCOMPARE(list->findChild<QLabel*>("sectionCaption")->text(),QStringLiteral("Голосовые"));
         QVERIFY(voice->data(Qt::UserRole+7).toBool());QVERIFY(!list->itemWidget(text));
         auto* controls=static_cast<ChannelActions*>(list->itemWidget(voice));QVERIFY(controls);
-        QCOMPARE(controls->readButton->accessibleName(),UiText::OpenRoomChat()+QStringLiteral(" · Голос"));
+        QCOMPARE(controls->readButton->accessibleName(),UiText::OpenRoomChat()+QStringLiteral(" · Разговорная"));
         QCOMPARE(controls->readButton->iconSize(),QSize(16,16));
         QApplication::processEvents();
-        QCOMPARE(list->visualItemRect(flat).top()-list->visualItemRect(voice).bottom()-1,6);
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        list->setCurrentItem(text);
+        const QRect preview(0,0,list->width(),list->visualItemRect(text).bottom()+1);
+        if(!dir.isEmpty())QVERIFY(list->grab(preview).save(dir+"/channels.png"));
+        const auto before=list->visualItemRect(voice);
+        QCOMPARE(before.height(),37);
+        QCOMPARE(list->visualItemRect(text).height(),37);
+        QCOMPARE(list->visualItemRect(item("quiet")).top()-before.top(),40);
+        QCOMPARE(list->visualItemRect(text).top()-list->visualItemRect(item("quiet")).top(),40);
+        QCOMPARE(list->visualItemRect(flat).top()-list->visualItemRect(text).top(),40);
         auto* vp=list->viewport();const QPoint center=list->visualItemRect(voice).center();
         QMouseEvent hover(QEvent::MouseMove,center,vp->mapToGlobal(center),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
         QApplication::sendEvent(vp,&hover);
         QVERIFY(!controls->readButton->isHidden());
+        QCOMPARE(list->visualItemRect(voice),before);
+        QVERIFY(before.contains(controls->geometry()));
+        if(!dir.isEmpty())QVERIFY(list->grab(preview).save(dir+"/channels-hover.png"));
         controls->readButton->click();
         QCOMPARE(w.selected,QStringLiteral("voice-one"));QVERIFY(w.requestedVoiceView.isEmpty());
         QVERIFY(!w.inCall&&!w.joining);QVERIFY(w.compose->isVisible());
@@ -2686,13 +2849,13 @@ private slots:
         const QString url="https://example.com/long-link";
         win.lastMessages={QJsonObject{{"id","one"},{"name","User"},{"text",url}}};
         win.updateMessageRows();QCoreApplication::processEvents();
-        QPointer<QLabel> body=win.messages->findChild<QLabel*>("messageBody");QVERIFY(body);
+        QPointer<QTextBrowser> body=win.messages->findChild<QTextBrowser*>("messageBody");QVERIFY(body);
         const QPoint start(4,body->height()/2),end(80,start.y());
-        QTest::mousePress(body,Qt::LeftButton,{},start);QTest::mouseMove(body,end);
+        QTest::mousePress(body->viewport(),Qt::LeftButton,{},start);QTest::mouseMove(body->viewport(),end);
         win.lastMessages.append(QJsonObject{{"id","two"},{"name","User"},{"text","next"}});
-        win.updateMessageRows();QVERIFY(body);QTest::mouseRelease(body,Qt::LeftButton,{},end);
-        const auto selection=body->selectedText();QVERIFY(!selection.isEmpty() && selection!=url && url.contains(selection));
-        win.updateMessageRows();QCOMPARE(body->selectedText(),selection);
+        win.updateMessageRows();QVERIFY(body);QTest::mouseRelease(body->viewport(),Qt::LeftButton,{},end);
+        const auto selection=body->textCursor().selectedText();QVERIFY(!selection.isEmpty() && selection!=url && url.contains(selection));
+        win.updateMessageRows();QCOMPARE(body->textCursor().selectedText(),selection);
         QTest::keyClick(body,Qt::Key_C,Qt::ControlModifier);QCOMPARE(QApplication::clipboard()->text(),selection);
         for(int i=0;i<35;++i)win.lastMessages.append(QJsonObject{{"id",QString::number(i)},{"text","hello"}});
         win.updateMessageRows();win.messages->scrollToBottom();auto* bar=win.messages->verticalScrollBar();
@@ -2814,6 +2977,37 @@ private slots:
             for(auto* field:card->findChildren<QLabel*>())labels<<field->text();
             QVERIFY(labels.join(" ").contains("Без срока"));
             QCOMPARE(labels.join(" ").contains("Создано "),expected[i]!="legacy");
+        }
+    }
+    void shortInvitationCard(){
+        ServerApi api;api.server=QUrl("https://chat.example:8443");
+        const QString code="Ab7kQ2mX9pR4-_T6";
+        const QJsonArray data{QJsonObject{{"id","old"},{"code",code},{"createdAt",1000}},
+                              QJsonObject{{"id","new"},{"code",code},{"shortLink",true},{"createdAt",2000}}};
+        InvitationSettings settings(api,data,[]{});
+        const auto* list=settings.findChild<QScrollArea*>()->widget()->layout();
+        QCOMPARE(list->count(),2);
+        const auto url=api.server.toString();
+        for(int i=0;i<2;++i){
+            auto* card=list->itemAt(i)->widget();
+            const auto* link=card->findChild<QLineEdit*>("inviteLink");QVERIFY(link);
+            QCOMPARE(link->text(),url+(i==0?"/":"/#/invite/")+code);
+        }
+        QWidget previews;auto* column=new QVBoxLayout(&previews);
+        for(const auto& link:{url+"/"+code,QString("https://other.example/")+code,
+                              QString("https://other.example/")+code+"?ref=ignored"}){
+            auto* card=new LinkCard(api,"room","test",LinkCard::firstLink(link),[]{});
+            card->attach(column);
+            if(link.startsWith(url)){QVERIFY(!card->isHidden());QCOMPARE(card->height(),96);}
+            else QVERIFY(card->isHidden());
+        }
+        if(QGuiApplication::platformName()=="offscreen"){
+            auto* card=list->itemAt(0)->widget();
+            bool copied=false;
+            for(auto* button:card->findChildren<QPushButton*>())if(button->text()==UiText::CopyInvitation()){
+                button->click();QCOMPARE(QApplication::clipboard()->text(),url+"/"+code);copied=true;break;
+            }
+            QVERIFY(copied);
         }
     }
     void speakingIndicator(){
@@ -3730,6 +3924,69 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(a.isEmpty(),10000);
         first.stop();second.stop();
     }
+    void sendQualityReadout(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(QUrl(url).host()!="127.0.0.1")QSKIP("Requires isolated media server");
+        QTemporaryDir dirA,dirB;
+        DesktopWindow owner(dirA.path(),true),guest(dirB.path(),true);
+        auto join=[&](DesktopWindow& client,const QString& name,const QString& code){
+            client.resize(1264,784);client.show();client.address->setText(url);
+            client.nickname->setText(name);client.password->setText(code);client.loginButton->click();
+            QTRY_VERIFY(!client.rooms.isEmpty());client.openView("room");
+            for(int i=0;i<client.channels->count();++i)
+                if(client.channels->item(i)->data(Qt::UserRole).toJsonObject()["kind"]=="voice"){
+                    client.channels->setCurrentRow(i);break;
+                }
+            client.join();QTRY_VERIFY_WITH_TIMEOUT(client.inCall,12000);
+        };
+        join(owner,"Quality sender",qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        QVERIFY(owner.inCall);
+        QString code;
+        owner.api.request("POST","/api/invitations",{{"seconds",3600},{"singleUse",false}},
+            [&](QJsonObject result,QString){code=result["code"].toString();});
+        QTRY_VERIFY(!code.isEmpty());
+        join(guest,"Quality receiver",code);QVERIFY(guest.inCall);
+        auto* quality=owner.sendQuality;
+        const QString automatic=UiText::Auto();
+        const QString actual=automatic+" (360p)";
+        QCOMPARE(quality->currentText(),automatic);QVERIFY(!quality->isVisible());
+        owner.media->changeVideo(true,1,{},{},{});
+        QTRY_COMPARE(owner.screenMode,1);
+        QCOMPARE(quality->currentText(),automatic);
+        QVERIFY(quality->isVisible());
+        QTRY_COMPARE_WITH_TIMEOUT(guest.trackFrames.value(owner.callIdentity+"/screen").height(),360,12000);
+        QTRY_COMPARE_WITH_TIMEOUT(quality->currentText(),actual,12000);
+        QCOMPARE(quality->currentData(Ui::SelectSecondaryTextRole).toString(),QString("(360p)"));
+        QVERIFY(quality->toolTip().contains(QString(UiText::ScreenSharing())));
+        QCOMPARE(quality->currentData().toInt(),1080);
+        const QSize fullSize=quality->size();
+        const auto shots=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        if(!shots.isEmpty())owner.dock->grab().save(shots+"/quality.png");
+        quality->setCurrentIndex(2);QCOMPARE(quality->currentText(),QString("720p"));
+        QCOMPARE(quality->itemText(0),automatic);QCOMPARE(quality->size(),fullSize);
+        quality->setCurrentIndex(0);QCOMPARE(quality->currentText(),actual);
+        owner.media->changeVideo(false,1,{},{},{});
+        QTRY_COMPARE(owner.cameraMode,1);QCOMPARE(quality->currentText(),automatic);
+        QTRY_COMPARE_WITH_TIMEOUT(guest.trackFrames.value(owner.callIdentity+"/camera").height(),360,12000);
+        QTRY_COMPARE_WITH_TIMEOUT(quality->currentText(),actual,12000);
+        QVERIFY(quality->toolTip().contains(QString(UiText::Camera())));
+        owner.media->changeVideo(false,0,{},{},{});
+        QTRY_COMPARE(owner.cameraMode,0);QCOMPARE(quality->currentText(),automatic);
+        QTRY_COMPARE_WITH_TIMEOUT(quality->currentText(),actual,12000);
+        QVERIFY(quality->toolTip().contains(QString(UiText::ScreenSharing())));
+        owner.resize(980,784);
+        for(int i=0;i<owner.channels->count();++i)
+            if(owner.channels->item(i)->data(Qt::UserRole).toJsonObject()["kind"]=="text"){
+                owner.channels->setCurrentRow(i);break;
+            }
+        QTRY_COMPARE(quality->size(),QSize(54,42));
+        QCOMPARE(quality->currentText(),actual);QCOMPARE(owner.width(),980);
+        if(!shots.isEmpty())owner.dock->grab().save(shots+"/quality-small.png");
+        QVERIFY(quality->isVisible());QVERIFY(owner.joinButton->isVisible());
+        owner.media->changeVideo(true,0,{},{},{});
+        QTRY_COMPARE(owner.screenMode,0);QCOMPARE(quality->currentText(),automatic);QVERIFY(!quality->isVisible());
+        guest.leaveCall();owner.leaveCall();QTRY_VERIFY(!owner.inCall && !guest.inCall);
+    }
     void screenAudienceAndStage(){
         const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
         if(QUrl(url).host()!="127.0.0.1")QSKIP("Requires isolated media server");
@@ -3945,7 +4202,827 @@ private slots:
         QTemporaryDir directory;DesktopWindow win(directory.path(),true);win.setAttribute(Qt::WA_DontShowOnScreen);win.show();
         win.address->setText(url);win.nickname->setText("Channel QA");win.password->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));win.loginButton->click();
         QTRY_VERIFY_WITH_TIMEOUT(!win.rooms.isEmpty(),10000);
+        if(win.workspace["voiceChat"].toBool()){
+            const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+            win.resize(1150,780);win.openView("channels");
+            const auto voice=std::find_if(win.rooms.constBegin(),win.rooms.constEnd(),[](const QJsonValue& v){return v.toObject()["kind"]=="voice";});
+            QVERIFY(voice!=win.rooms.constEnd());
+            const auto title=(*voice).toObject()["name"].toString();
+            const auto button=[&](QString label)->QPushButton*{
+                for(auto* b:win.findChildren<QPushButton*>())if(b->isVisibleTo(&win)&&b->accessibleName()==label)return b;
+                return nullptr;
+            };
+            QTest::qWait(180);
+            if(!dir.isEmpty())win.grab().save(dir+"/channels-before.png");
+            QTRY_VERIFY_WITH_TIMEOUT(button("Изменить "+title),3000);
+            auto* edit=button("Изменить "+title);
+            const auto before=edit->parentWidget()->geometry();
+            QCOMPARE(win.networkDot->size(),QSize(10,10));
+            edit->click();QTest::qWait(120);
+            auto* save=button("Сохранить канал");QVERIFY(save);
+            auto* row=save->parentWidget()->parentWidget();
+            QCOMPARE(row->objectName(),QString("channelEntry"));
+            auto* editor=row->findChild<QLineEdit*>();QVERIFY(editor);
+            for(int width:{1150,1440,1051,980,730,1150}){
+                if(width==730)editor->setText(QString(60,QChar('W')));
+                else editor->setText(title);
+                win.resize(width,780);QTest::qWait(80);
+                if(!dir.isEmpty())win.grab().save(dir+"/channels-edit-"+QString::number(width)+".png");
+                if(width==1150)QCOMPARE(row->geometry(),before);
+                for(auto* widget:row->findChildren<QWidget*>()){
+                    if(!widget->isVisibleTo(row)||!dynamic_cast<QAbstractButton*>(widget))continue;
+                    QVERIFY(row->rect().contains(QRect(widget->mapTo(row,QPoint()),widget->size())));
+                }
+                if(width>=1150)QCOMPARE(row->height(),52);
+                const auto pixel=editor->mapTo(row,QPoint(-2,editor->height()/2));
+                const auto shot=row->grab();
+                QCOMPARE(shot.toImage().pixelColor(pixel*shot.devicePixelRatio()),QColor("#171717"));
+            }
+            auto* cancel=button("Отменить изменения канала");QVERIFY(cancel);cancel->click();
+            const auto firstId=win.workspace["sectionOrder"].toArray().first().toString();
+            const auto section=Ui::byId(win.workspace["sections"].toArray(),firstId)["name"].toString();
+            QTRY_VERIFY_WITH_TIMEOUT(button("Изменить секцию "+section),2000);
+            auto* rename=button("Изменить секцию "+section);
+            auto* block=rename->parentWidget()->parentWidget()->parentWidget();
+            const auto firstTop=block->findChild<QWidget*>("channelEntry")->mapTo(&win,QPoint()).y();
+            rename->click();
+            QTRY_VERIFY_WITH_TIMEOUT(button("Сохранить название секции"),2000);
+            auto* accept=button("Сохранить название секции");
+            auto* input=accept->parentWidget()->findChild<QLineEdit*>();QVERIFY(input);
+            input->clear();accept->click();
+            QTRY_VERIFY_WITH_TIMEOUT(button("Изменить секцию Без названия 1"),5000);
+            auto* blank=button("Изменить секцию Без названия 1");
+            QVERIFY(blank->text().isEmpty());
+            QTest::qWait(100);
+            if(!dir.isEmpty())win.grab().save(dir+"/channels-blank.png");
+            auto* blankBlock=blank->parentWidget()->parentWidget()->parentWidget();
+            QCOMPARE(blankBlock->findChild<QWidget*>("channelEntry")->mapTo(&win,QPoint()).y(),firstTop);
+            blank->click();QTRY_VERIFY_WITH_TIMEOUT(button("Сохранить название секции"),2000);
+            accept=button("Сохранить название секции");
+            input=accept->parentWidget()->findChild<QLineEdit*>();QVERIFY(input);
+            QVERIFY(input->text().isEmpty());input->setText(section);accept->click();
+            QTRY_VERIFY_WITH_TIMEOUT(button("Изменить секцию "+section),5000);
+        }
         channelChanges(win);
+    }
+    void recentRoleColorSaved(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(QUrl(url).host()!="127.0.0.1")QSKIP("Isolated server required");
+        QTemporaryDir root;
+        auto window=std::make_unique<DesktopWindow>(root.path(),true);
+        auto& w=*window;w.resize(1360,820);w.show();
+        w.address->setText(url);w.nickname->setText("Атлас");
+        w.password->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));w.loginButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.rooms.isEmpty(),10000);
+        const auto path=root.path()+"/desktop.ini";
+        const auto edit=QString(UiText::EditRole())+Ui::byId(w.workspace["roles"].toArray(),"owner")["name"].toString();
+        auto open=[&]{
+            w.openView("roles");QTest::qWait(180);
+            QPushButton* editRole=nullptr;
+            for(auto* button:w.findChildren<QPushButton*>())if(button->isVisible()&&button->accessibleName()==edit)editRole=button;
+            QVERIFY(editRole);editRole->click();QTest::qWait(120);
+            auto* row=w.findChild<QWidget*>("roleColorPanel");QVERIFY(row);
+            row->findChild<QPushButton*>()->click();
+        };
+        open();
+        auto* popup=w.findChild<QFrame*>("rolePicker");QVERIFY(popup&&popup->isVisible());
+        auto* hex=popup->findChild<QLineEdit*>();QVERIFY(hex);
+        const auto savedColor=Ui::byId(w.workspace["roles"].toArray(),"owner")["color"].toString();
+        const QStringList defaults{"#ff9999","#ffb680","#ffda76","#b6ea86","#72dfb5",
+                                   "#70d9ee","#84baff","#a6a5ff","#d5a0ff","#fa9dcb"};
+        const auto colors=[&]{
+            QStringList result;
+            for(auto* chip:popup->findChildren<QPushButton*>("roleColorChip"))
+                result.append(chip->toolTip());
+            return result;
+        };
+        QCOMPARE(colors(),defaults);
+        const auto chips=popup->findChildren<QPushButton*>("roleColorChip");
+        QCOMPARE(chips.size(),10);
+        auto* reset=popup->findChild<QPushButton*>("roleDefaultColor");QVERIFY(reset);
+        QCOMPARE(reset->y(),chips.first()->y());
+        QVERIFY(reset->x()>chips.last()->x());
+        QVERIFY(chips.first()->y()>popup->findChild<QWidget*>("roleSpectrum")->geometry().bottom());
+        QVERIFY(chips.first()->geometry().bottom()<hex->y());
+        for(auto* chip:chips){QCOMPARE(chip->y(),chips.first()->y());QVERIFY(Ui::validRoleColor(chip->toolTip()));}
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        if(!dir.isEmpty())QVERIFY(popup->grab().save(dir+"/palette-initial.png"));
+        QTest::mouseClick(chips.first(),Qt::LeftButton);
+        QTest::keyClick(hex,Qt::Key_Escape);
+        QVERIFY(RoleColors::recent(path).isEmpty());
+        w.findChild<QWidget*>("roleColorPanel")->findChild<QPushButton*>()->click();
+        hex->selectAll();QTest::keyClicks(hex,"aaccff");
+        QCOMPARE(Ui::byId(w.workspace["roles"].toArray(),"owner")["color"].toString(),savedColor);
+        QCOMPARE(RoleColors::recent(path),QStringList{});
+        if(!dir.isEmpty())QVERIFY(w.grab().save(dir+"/role-live-preview.png"));
+        QTest::keyClick(hex,Qt::Key_Return);
+        QVERIFY(!popup->isVisible());QCOMPARE(RoleColors::recent(path),QStringList{"#aaccff"});
+        QCOMPARE(Ui::byId(w.workspace["roles"].toArray(),"owner")["color"].toString(),savedColor);
+        QPushButton* save=nullptr;
+        for(auto* button:w.findChildren<QPushButton*>())if(button->isVisible()&&button->text()==UiText::Save())save=button;
+        QVERIFY(save&&save->isEnabled());save->click();
+        QTRY_COMPARE(Ui::byId(w.workspace["roles"].toArray(),"owner")["color"].toString(),QString("#aaccff"));
+        QCOMPARE(RoleColors::recent(path),QStringList{"#aaccff"});
+        w.openView("room");QTest::qWait(120);open();
+        popup=w.findChild<QFrame*>("rolePicker");QVERIFY(popup&&popup->isVisible());
+        QCOMPARE(colors().first(),QString("#aaccff"));QCOMPARE(colors().size(),10);
+        if(!dir.isEmpty())w.grab().save(dir+"/saved-color.png");
+        auto* row=w.findChild<QWidget*>("roleColorPanel");QVERIFY(row);
+        QCOMPARE(row->height(),34);
+        qInfo()<<"color row"<<row->geometry()<<"card"<<row->parentWidget()->geometry();
+        QVERIFY(row->parentWidget()->height()>=row->y()+row->height()+12);
+        auto* field=row->findChild<QLineEdit*>();QVERIFY(field);
+        QTest::keyClick(popup->findChild<QLineEdit*>(),Qt::Key_Escape);
+        field->setFocus();field->selectAll();QTest::keyClicks(field,"#bbeeaa");
+        QCOMPARE(RoleColors::recent(path),QStringList{"#aaccff"});
+        save=nullptr;
+        for(auto* button:w.findChildren<QPushButton*>())if(button->isVisible()&&button->text()==UiText::Save())save=button;
+        QVERIFY(save&&save->isEnabled());save->click();
+        QTRY_COMPARE(Ui::byId(w.workspace["roles"].toArray(),"owner")["color"].toString(),QString("#bbeeaa"));
+        QCOMPARE(RoleColors::recent(path),(QStringList{"#bbeeaa","#aaccff"}));
+        w.openView("room");QTest::qWait(120);open();
+        popup=w.findChild<QFrame*>("rolePicker");QVERIFY(popup&&popup->isVisible());
+        QCOMPARE(colors().mid(0,2),(QStringList{"#bbeeaa","#aaccff"}));
+        reset=popup->findChild<QPushButton*>("roleDefaultColor");QVERIFY(reset);
+        QTest::mouseClick(reset,Qt::LeftButton);
+        QVERIFY(w.findChild<QWidget*>("roleColorPanel")->findChild<QLineEdit*>()->text().isEmpty());
+        QCOMPARE(RoleColors::recent(path),(QStringList{"#bbeeaa","#aaccff"}));
+        QVERIFY(!popup->isVisible());
+        window.reset();
+        QProcess restart;
+        auto env=QProcessEnvironment::systemEnvironment();env.insert("NIMBO_QA_ROLE_RESTART",root.path());
+        restart.setProcessEnvironment(env);
+        const auto report=dir.isEmpty()?root.path()+"/role-restart.txt":dir+"/role-restart.txt";
+        restart.start(QCoreApplication::applicationFilePath(),{"rolePaletteAfterRestart","-o",report+",txt"});
+        QVERIFY(restart.waitForStarted(5000));
+        QTRY_COMPARE_WITH_TIMEOUT(restart.state(),QProcess::NotRunning,20000);
+        QFile result(report);QVERIFY(result.open(QIODevice::ReadOnly));
+        QVERIFY2(restart.exitStatus()==QProcess::NormalExit&&restart.exitCode()==0,result.readAll().constData());
+    }
+    void rolePaletteAfterRestart(){
+        const auto path=qEnvironmentVariable("NIMBO_QA_ROLE_RESTART");
+        if(path.isEmpty())QSKIP("Run from recentRoleColorSaved");
+        const auto ini=path+"/desktop.ini";
+        QCOMPARE(RoleColors::recent(ini),(QStringList{"#bbeeaa","#aaccff"}));
+        DesktopWindow w(path,true);w.resize(1360,820);w.show();
+        if(w.pages->currentWidget()==w.localHome && w.switchTarget.isEmpty()){
+            auto* server=w.localHome->findChild<QPushButton*>("openSavedServer");QVERIFY(server);server->click();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(!w.rooms.isEmpty(),10000);
+        w.openView("roles");QTest::qWait(180);
+        const auto edit=QString(UiText::EditRole())+Ui::byId(w.workspace["roles"].toArray(),"owner")["name"].toString();
+        QPushButton* button=nullptr;
+        for(auto* candidate:w.findChildren<QPushButton*>())if(candidate->isVisible()&&candidate->accessibleName()==edit)button=candidate;
+        QVERIFY(button);button->click();QTest::qWait(120);
+        auto* row=w.findChild<QWidget*>("roleColorPanel");QVERIFY(row);row->findChild<QPushButton*>()->click();
+        auto* popup=w.findChild<QFrame*>("rolePicker");QVERIFY(popup&&popup->isVisible());
+        const auto chips=popup->findChildren<QPushButton*>("roleColorChip");QCOMPARE(chips.size(),10);
+        QCOMPARE(chips[0]->toolTip(),QString("#bbeeaa"));QCOMPARE(chips[1]->toolTip(),QString("#aaccff"));
+        QCOMPARE(row->findChild<QLineEdit*>()->text(),QString("#bbeeaa"));
+    }
+    void channelRoleLifecycle(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(QUrl(url).host()!="127.0.0.1")QSKIP("Isolated server required");
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        QTemporaryDir a,b;DesktopWindow owner(a.path(),true),guest(b.path(),true);
+        const auto login=[&](DesktopWindow& w,QString user,QString code){
+            w.resize(1440,900);w.show();w.address->setText(url);w.nickname->setText(user);
+            w.password->setText(code);w.loginButton->click();QTRY_VERIFY_WITH_TIMEOUT(!w.rooms.isEmpty(),10000);
+        };
+        login(owner,"Атлас",qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        if(!owner.workspace["channelVisibility"].toBool())QSKIP("Not supported by prior server");
+        QString code;owner.api.request("POST","/api/invitations",{{"seconds",3600},{"singleUse",false}},
+            [&](QJsonObject data,QString){code=data["code"].toString();});
+        QTRY_VERIFY(!code.isEmpty());login(guest,"Луна",code);QVERIFY(!guest.selfId.isEmpty());
+        owner.refresh();QTRY_VERIFY(!Ui::byId(owner.workspace["members"].toArray(),guest.selfId).isEmpty());
+        QJsonObject channel;
+        for(const auto v:owner.rooms)if(v.toObject()["kind"]=="voice"){channel=v.toObject();break;}
+        const auto id=channel["id"].toString();QVERIFY(!id.isEmpty());
+        const auto findButton=[&](QString name)->QPushButton*{
+            for(auto* btn:owner.findChildren<QPushButton*>())if(btn->isVisibleTo(&owner)&&btn->accessibleName()==name)return btn;
+            return nullptr;
+        };
+        owner.openView("channels");
+        const auto edit=QString(UiText::Edit2())+channel["name"].toString();
+        QTRY_VERIFY(findButton(edit));findButton(edit)->click();QTest::qWait(200);
+        auto* trigger=findButton(UiText::WhoCanView());QVERIFY(trigger);trigger->click();
+        QCheckBox* choice=nullptr;
+        for(auto* c:owner.findChildren<QCheckBox*>())
+            if(c->isVisibleTo(&owner)&&c->property("visibility").toBool()&&c->property("roleId").toString()=="moderator")choice=c;
+        QVERIFY(choice);choice->click();QTest::qWait(100);
+        if(!dir.isEmpty())owner.grab().save(dir+"/access.png");
+        QTest::keyClick(choice,Qt::Key_Escape);
+        auto* save=findButton(UiText::SaveChannel());QVERIFY(save);save->click();
+        QTRY_COMPARE(Ui::byId(owner.rooms,id)["viewRoleIds"].toArray(),QJsonArray{"moderator"});
+        QCOMPARE(Ui::byId(owner.rooms,id)["posting"],channel["posting"]);
+        guest.refresh();QTRY_VERIFY_WITH_TIMEOUT(Ui::byId(guest.rooms,id).isEmpty(),10000);
+        owner.openView("room");owner.setMemberPanel(true,false);
+        auto memberRow=[](DesktopWindow& window,const QString& id)->QListWidgetItem*{
+            for(int i=0;i<window.members->count();++i)if(window.members->item(i)->data(Qt::UserRole)==id)return window.members->item(i);
+            return nullptr;
+        };
+        auto ownerClickGuest=[&]{
+            auto* row=memberRow(owner,guest.selfId);QVERIFY(row);
+            QTest::mouseClick(owner.members->viewport(),Qt::LeftButton,Qt::NoModifier,owner.members->visualItemRect(row).center());
+        };
+        ownerClickGuest();
+        QPointer<QFrame> panel=owner.findChild<QFrame*>("participantMenu");QVERIFY(panel);
+        QVERIFY(!panel->isWindow());QCOMPARE(panel->window(),&owner);
+        QTest::qWait(350);QVERIFY(panel&&panel->isVisible());
+        owner.refresh();QTest::qWait(350);QVERIFY(panel&&panel->isVisible());
+        auto* add=panel->findChild<QPushButton*>("addMemberRole");QVERIFY(add);QTest::mouseClick(add,Qt::LeftButton);
+        auto* choices=panel->findChild<QFrame*>("participantRoleChoices");QVERIFY(choices&&choices->isVisible());
+        QVERIFY(!choices->isWindow());QCOMPARE(choices->window(),&owner);
+        QTest::qWait(300);QVERIFY(panel&&panel->isVisible()&&choices->isVisible());
+        QVERIFY(panel->rect().contains(QRect(choices->mapTo(panel,QPoint()),choices->size())));
+        QPushButton* act=nullptr;for(auto* i:choices->findChildren<QPushButton*>())if(i->property("roleId")=="moderator")act=i;
+        QVERIFY(act);QTest::mouseClick(act,Qt::LeftButton);
+        QTRY_VERIFY(Ui::byId(owner.workspace["members"].toArray(),guest.selfId)["roleIds"].toArray().contains("moderator"));
+        QTRY_VERIFY(panel&&panel->isVisible());
+        panel->close();QTRY_VERIFY(!owner.findChild<QFrame*>("participantMenu"));
+        guest.refresh();QTRY_VERIFY_WITH_TIMEOUT(!Ui::byId(guest.rooms,id).isEmpty(),10000);
+        for(int i=0;i<guest.channels->count();++i)if(guest.channels->item(i)->data(Qt::UserRole).toJsonObject()["id"]==id)guest.channels->setCurrentRow(i);
+        guest.join();QTRY_VERIFY_WITH_TIMEOUT(guest.inCall,12000);QCOMPARE(guest.activeVoice,id);
+        guest.compose->setPlainText("Local test draft");QVERIFY(guest.drafts.contains(id));
+        QTest::qWait(180);if(!dir.isEmpty())guest.channels->grab().save(dir+"/restricted-channel.png");
+        guest.setMemberPanel(true,false);
+        auto* ownRow=memberRow(guest,guest.selfId);QVERIFY(ownRow);
+        QTest::mouseClick(guest.members->viewport(),Qt::LeftButton,Qt::NoModifier,guest.members->visualItemRect(ownRow).center());
+        auto* ownCard=guest.findChild<QFrame*>("participantMenu");QVERIFY(ownCard&&ownCard->isVisible());
+        QVERIFY(!ownCard->findChild<QPushButton*>("addMemberRole"));
+        QVERIFY(!ownCard->findChild<QPushButton*>("removeMemberRole"));
+        QVERIFY(!ownCard->findChild<QSlider*>());
+        ownCard->close();QTRY_VERIFY(!guest.findChild<QFrame*>("participantMenu"));
+        ownerClickGuest();
+        auto* remove=owner.findChild<QPushButton*>("removeMemberRole");QVERIFY(remove);remove->click();
+        QTRY_VERIFY(!Ui::byId(owner.workspace["members"].toArray(),guest.selfId)["roleIds"].toArray().contains("moderator"));
+        guest.refresh();QTRY_VERIFY_WITH_TIMEOUT(Ui::byId(guest.rooms,id).isEmpty(),10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!guest.inCall,12000);QVERIFY(guest.selected!=id);QVERIFY(!guest.drafts.contains(id));
+    }
+    void roleColumnsAndOverlay(){
+        QTemporaryDir root;DesktopWindow w(root.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(2200,920);w.show();
+        w.pages->setCurrentIndex(1);w.openView("room");
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        const QJsonObject me{{"id","atlas"},{"name","Атлас"},{"role","owner"}};
+        const QJsonObject guest{{"id","luna"},{"name","Луна"},{"role","member"},{"roleIds",QJsonArray{"studio","sky"}}};
+        const QJsonArray roles{QJsonObject{{"id","owner"},{"name","Владелец"},{"color","#aaaaff"}},
+            QJsonObject{{"id","member"},{"name","Участник"},{"color",""}},
+            QJsonObject{{"id","studio"},{"name","Студия"},{"color","#74dbb7"}},
+            QJsonObject{{"id","sky"},{"name","Художник"},{"color","#f5c4aa"}},
+            QJsonObject{{"id","moderator"},{"name","Модератор"},{"color","#e5d2fa"}}};
+        w.renderWorkspace({{"name","Тихая гавань"},{"selfId","atlas"},{"members",QJsonArray{me,guest}},
+                           {"roles",roles},{"onlineMembers",QJsonArray{"luna"}},{"voiceChat",true}});
+        w.openView("roles");QTest::qWait(250);
+        auto* a=w.findChild<QWidget*>("roleDefinitions");auto* b=w.findChild<QWidget*>("roleMembers");QVERIFY(a&&b);
+        auto* search=b->findChild<QLineEdit*>();QVERIFY(search);
+        if(!dir.isEmpty())w.findChild<QWidget*>("roleColumns")->grab().save(dir+"/role-columns.png");
+        QCOMPARE(a->y(),b->y());QVERIFY(b->x()>=a->width());
+        search->setText("Луна");w.resize(1150,820);QTest::qWait(200);
+        QVERIFY(b->y()>=a->height());QCOMPARE(search->text(),QString("Луна"));
+        w.resize(2220,920);QTest::qWait(150);QCOMPARE(a->y(),b->y());QCOMPARE(search->text(),QString("Луна"));
+        w.openView("room");w.setMemberPanel(true,false);QTest::qWait(90);
+        auto memberRow=[&](QString id)->QListWidgetItem*{
+            for(int i=0;i<w.members->count();++i)if(w.members->item(i)->data(Qt::UserRole)==id)return w.members->item(i);
+            return nullptr;
+        };
+        auto* item=memberRow("luna");QVERIFY(item);
+        auto* row=w.members->itemWidget(item);QVERIFY(row);
+        auto* avatar=row->findChild<QLabel*>("memberAvatar");QVERIFY(avatar);
+        QTest::mouseClick(row,Qt::LeftButton,Qt::NoModifier,avatar->mapTo(row,avatar->rect().center()));
+        QTest::qWait(90);
+        auto* panel=w.findChild<QFrame*>("participantMenu");QVERIFY(panel);
+        QVERIFY(!panel->isWindow());QCOMPARE(panel->window(),&w);
+        QPointer<QFrame> firstPanel=panel;QTest::qWait(350);
+        QVERIFY(firstPanel&&firstPanel->isVisible());
+        QTest::mouseClick(panel,Qt::LeftButton,Qt::NoModifier,QPoint(8,8));
+        QVERIFY(firstPanel&&firstPanel->isVisible());
+        QCOMPARE(panel->findChildren<QWidget*>("participantRole").size(),2);
+        QCOMPARE(panel->findChildren<QPushButton*>("removeMemberRole").size(),2);
+        QVERIFY(panel->findChild<QPushButton*>("addMemberRole"));
+        auto* roleArea=panel->findChild<QScrollArea*>("participantRoles");QVERIFY(roleArea);
+        const auto shot=panel->grab();
+        const auto blank=roleArea->mapTo(panel,QPoint(roleArea->width()-5,10));
+        QCOMPARE(shot.toImage().pixelColor(blank*shot.devicePixelRatio()),QColor("#252525"));
+        if(!dir.isEmpty())QVERIFY(panel->grab().save(dir+"/member-left-click.png"));
+        QTest::keyClick(panel,Qt::Key_Escape);QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));
+        QLabel* nickname=nullptr;
+        for(auto* label:row->findChildren<QLabel*>())if(label->text()=="Луна")nickname=label;
+        QVERIFY(nickname);
+        QTest::mouseClick(row,Qt::LeftButton,Qt::NoModifier,nickname->mapTo(row,nickname->rect().center()));
+        QTRY_VERIFY(w.findChild<QFrame*>("participantMenu"));
+        w.findChild<QFrame*>("participantMenu")->close();QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));
+        auto rect=w.members->visualItemRect(item);
+        QTest::mouseClick(w.members->viewport(),Qt::LeftButton,Qt::NoModifier,QPoint(rect.right()-3,rect.center().y()));
+        QTRY_VERIFY(w.findChild<QFrame*>("participantMenu"));
+        w.findChild<QFrame*>("participantMenu")->close();QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));
+        w.members->setCurrentItem(item);w.members->setFocus();
+        QTest::keyClick(w.members,Qt::Key_Return);
+        QTRY_VERIFY(w.findChild<QFrame*>("participantMenu"));
+        w.findChild<QFrame*>("participantMenu")->close();QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));
+        QContextMenuEvent context(QContextMenuEvent::Mouse,rect.center(),w.members->viewport()->mapToGlobal(rect.center()));
+        QApplication::sendEvent(w.members->viewport(),&context);
+        QTRY_VERIFY(w.findChild<QFrame*>("participantMenu"));
+        QPointer<QFrame> rightPanel=w.findChild<QFrame*>("participantMenu");QTest::qWait(350);
+        QVERIFY(rightPanel&&rightPanel->isVisible()&&!rightPanel->isWindow());QCOMPARE(rightPanel->window(),&w);
+        auto refreshed=w.workspace;
+        auto roster=refreshed["members"].toArray();
+        roster.append(QJsonObject{{"id","visitor"},{"name","Гость"},{"role","member"}});
+        refreshed["members"]=roster;refreshed["onlineMembers"]=QJsonArray{"luna","visitor"};
+        w.renderWorkspace(refreshed);QTest::qWait(350);
+        QVERIFY(rightPanel&&rightPanel->isVisible());
+        QTest::mouseMove(rightPanel,rightPanel->rect().center());QTest::qWait(150);QVERIFY(rightPanel&&rightPanel->isVisible());
+        QTest::mouseClick(w.members->viewport(),Qt::LeftButton,Qt::NoModifier,QPoint(5,w.members->viewport()->height()-3));
+        QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));
+        auto* visitor=memberRow("visitor");QVERIFY(visitor);
+        QTest::mouseClick(w.members->viewport(),Qt::LeftButton,Qt::NoModifier,w.members->visualItemRect(visitor).center());
+        QTRY_VERIFY(w.findChild<QFrame*>("participantMenu"));
+        roster.removeLast();refreshed["members"]=roster;
+        w.renderWorkspace(refreshed);QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));
+        item=memberRow("luna");QVERIFY(item);
+        w.self=guest;w.selfId="luna";
+        auto* atlas=memberRow("atlas");QVERIFY(atlas);
+        QTest::mouseClick(w.members->viewport(),Qt::LeftButton,Qt::NoModifier,w.members->visualItemRect(atlas).center());
+        panel=w.findChild<QFrame*>("participantMenu");QVERIFY(panel);
+        QVERIFY(!panel->findChild<QPushButton*>("removeMemberRole"));QVERIFY(!panel->findChild<QPushButton*>("addMemberRole"));
+        panel->close();QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));
+        QTest::mouseClick(w.members->viewport(),Qt::LeftButton,Qt::NoModifier,w.members->visualItemRect(item).center());
+        panel=w.findChild<QFrame*>("participantMenu");QVERIFY(panel);
+        QVERIFY(!panel->findChild<QPushButton*>("removeMemberRole"));QVERIFY(!panel->findChild<QPushButton*>("addMemberRole"));
+        QVERIFY(!panel->findChild<QSlider*>());
+        QCOMPARE(panel->findChildren<QWidget*>("participantRole").size(),2);
+        w.self=me;w.selfId="atlas";w.openView("overlay");QTRY_VERIFY(!w.findChild<QFrame*>("participantMenu"));QTest::qWait(200);
+        auto* background=w.findChild<QSlider*>("backgroundOpacity");auto* people=w.findChild<QSlider*>("opacity");
+        QVERIFY(background&&people);people->setValue(100);
+        for(int n:{0,21,100}){
+            background->setValue(n);QCOMPARE(w.overlayPrefs.backgroundOpacity,n);
+            const auto pic=background->grab();const auto image=pic.toImage();
+            const auto sample=image.pixelColor(image.width()*3/4,image.height()/2);
+            QCOMPARE(sample,n==100?QColor("#66aaf0"):QColor("#626262"));
+            if(n==21&&!dir.isEmpty())w.findChild<QWidget*>("settingsSection")->grab().save(dir+"/opacity.png");
+        }
+        w.setMemberPanel(false,false);
+        QTest::mouseClick(w.memberToggle,Qt::LeftButton);QVERIFY(w.expandedMembers);
+        QTest::mouseClick(w.memberToggle,Qt::LeftButton);QVERIFY(!w.expandedMembers);
+        QVERIFY(!w.memberToggle->isChecked());QCOMPARE(w.memberToggle->focusPolicy(),Qt::TabFocus);
+    }
+    void callChatSpacing(){
+        QTemporaryDir root;DesktopWindow w(root.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1142,780);w.show();
+        w.pages->setCurrentIndex(1);w.openView("room");
+        const QJsonObject me{{"id","atlas"},{"name","Атлас"},{"role","owner"}};
+        const QJsonObject other{{"id","luna"},{"name","Луна"},{"role","member"},{"nicknameColor","#ceafff"}};
+        const QJsonObject room{{"id","talk"},{"name","Разговорная"},{"kind","voice"},{"icon","chat"}};
+        w.callOrigin=w.api.server.toString();w.activeVoice="talk";w.callIdentity="atlas.demo";w.inCall=true;
+        w.renderWorkspace({{"name","Тихая гавань"},{"selfId","atlas"},{"members",QJsonArray{me,other}},
+                           {"channels",QJsonArray{room}},{"voiceChat",true}});
+        w.serverSwitch->show();
+        const QStringList lines={"Какой эскиз оставим?","Мне нравится вечерний.",
+                                 "Согласна. Давай добавим немного света в окне маяка и посмотрим вместе.",
+                                 "Сейчас покажу!"};
+        for(int i=0;i<lines.size();++i){
+            const auto user=i%2?me:other;
+            w.lastMessages.append(QJsonObject{{"id",QString::number(i+1)},{"authorId",user["id"]},{"name",user["name"]},
+                {"createdAt",1797872400000LL+i*60000},{"text",lines[i]}});
+        }
+        w.updateMessageRows();w.refreshDock();
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        for(int width:{1142,1440,980}){
+            w.resize(width,780);QTest::qWait(200);w.refreshStage();w.relayoutChat();QTest::qWait(100);
+            auto* tile=w.frameHosts.value(w.callIdentity+"/camera").data();QVERIFY(tile);
+            const int above=tile->mapTo(&w,QPoint()).y()-w.titleIcon->mapTo(&w,QPoint(0,w.titleIcon->height())).y();
+            const int below=w.dock->mapTo(&w,QPoint()).y()-tile->mapTo(&w,QPoint(0,tile->height())).y();
+            auto* row=w.messages->itemWidget(w.messages->item(0));QVERIFY(row);
+            auto* pic=row->findChild<QLabel*>("messageAvatar");auto* body=row->findChild<QTextBrowser*>("messageBody");
+            QVERIFY(pic&&body);const auto rect=w.messages->visualItemRect(w.messages->item(0));
+            qInfo()<<"window"<<width<<"gaps"<<above<<below<<"tile"<<tile->size()<<"row"<<rect<<"avatar"<<pic->geometry()<<"text"<<body->geometry();
+            if(!dir.isEmpty()){
+                const auto base=dir+"/call-"+QString::number(width);
+                QVERIFY(w.grab().save(base+".png"));
+                QVERIFY(w.chatPane->grab(QRect(0,0,w.chatPane->width(),345)).save(base+"-chat.png"));
+            }
+            QCOMPARE(w.emptyRoom->parentWidget()->layout()->contentsMargins().bottom()+w.callLayout->spacing(),8);
+            const int stageHeight=static_cast<QScrollArea*>(w.stage)->viewport()->height();
+            const int availableHeight=stageHeight-w.emptyRoom->parentWidget()->layout()->contentsMargins().bottom();
+            QVERIFY(qAbs(below-8-qMax(0,availableHeight-tile->height())/2)<=1);
+            QCOMPARE(pic->height(),34);
+            QVERIFY(body->y()-pic->y()<=20);QVERIFY(rect.height()>=47&&rect.height()<=55);
+            QVERIFY(w.messages->visualItemRect(w.messages->item(2)).height()>rect.height());
+            QEnterEvent hover(QPointF(10,10),QPointF(10,10),QPointF(10,10));QApplication::sendEvent(row,&hover);
+            auto* actions=row->findChild<QWidget*>("messageActions");QVERIFY(actions);
+            if(!dir.isEmpty())w.chatPane->grab(QRect(0,0,w.chatPane->width(),170)).save(dir+"/hover-"+QString::number(width)+".png");
+            QVERIFY(actions->geometry().bottom()<body->y());
+            QEvent leave(QEvent::Leave);QApplication::sendEvent(row,&leave);
+        }
+        w.inCall=false;w.activeVoice.clear();w.openChannelChat("talk");QTest::qWait(100);
+        QVERIFY(!w.callPane->isVisible());QCOMPARE(w.header->height(),62);
+        QVERIFY(w.messages->visualItemRect(w.messages->item(0)).height()>=47 &&
+                w.messages->visualItemRect(w.messages->item(0)).height()<=55);
+    }
+    void messageRowParity(){
+        QTemporaryDir root;QVERIFY(root.isValid());DesktopWindow w(root.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1440,900);w.show();
+        w.pages->setCurrentIndex(1);w.openView("room");
+        const QJsonObject me{{"id","atlas"},{"name","Атлас"},{"role","owner"}};
+        const QJsonObject other{{"id","luna"},{"name","Луна"},{"role","member"},{"nicknameColor","#ceafff"}};
+        const QJsonObject textRoom{{"id","general"},{"name","Общий"},{"kind","text"},{"icon","hash"}};
+        const QJsonObject voiceRoom{{"id","talk"},{"name","Разговорная"},{"kind","voice"},{"icon","chat"}};
+        w.renderWorkspace({{"name","Тихая гавань"},{"selfId","atlas"},{"members",QJsonArray{me,other}},
+                           {"channels",QJsonArray{textRoom,voiceRoom}},{"voiceChat",true}});
+        const auto longUrl=QString("https://example.invalid/notes?token=")+QString(210,'a');
+        const QJsonObject first{{"id","1"},{"authorId","luna"},{"name","Луна"},{"createdAt",1797872400000LL},{"text","Добрый вечер!"}};
+        const QJsonArray history{first,
+            QJsonObject{{"id","2"},{"authorId","luna"},{"name","Луна"},{"createdAt",1797872460000LL},{"text",longUrl}},
+            QJsonObject{{"id","3"},{"authorId","atlas"},{"name","Атлас"},{"createdAt",1797872520000LL},
+                        {"text","Согласен."},{"replyTo","1"},{"reply",first},{"reactions",QJsonObject{{"☕",QJsonArray{"luna"}}}}},
+            QJsonObject{{"id","4"},{"authorId","luna"},{"name","Луна"},{"createdAt",1797872580000LL},{"text","До встречи."}}};
+        QList<int> reference;
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        for(int mode=0;mode<3;++mode){
+            w.inCall=mode==2;w.activeVoice=mode==2?"talk":QString();w.callOrigin=w.api.server.toString();w.callIdentity="atlas.demo";
+            w.openChannelChat(mode==0?"general":"talk");
+            w.refreshDock();w.lastMessages=history;
+            w.outbox.clear();w.outboxOrder={"pending"};
+            w.outbox.insert("pending",{w.selected,{},{{"text","Отправляется"}},{},25});
+            w.updateMessageRows();QTest::qWait(150);w.relayoutChat();
+            QCOMPARE(w.chatPane->property("splitChat").toBool(),mode==2);
+            QCOMPARE(w.messages->count(),5);
+            auto* row=dynamic_cast<MessageRow*>(w.messages->itemWidget(w.messages->item(0)));QVERIFY(row);
+            QCOMPARE(row->layout()->contentsMargins(),QMargins(6,6,6,7));
+            QCOMPARE(row->body->spacing(),1);
+            QCOMPARE(row->portrait->size(),QSize(34,34));
+            auto* body=row->findChild<QTextBrowser*>("messageBody");QVERIFY(body);
+            const auto name=row->heading->itemAt(1)->widget();QVERIFY(name);
+            QVERIFY(name->styleSheet().contains("#ceafff"));
+            const QList<int> measurements{row->height(),row->portrait->x(),row->portrait->y(),body->x(),body->y(),name->y()};
+            if(reference.isEmpty())reference=measurements;else QCOMPARE(measurements,reference);
+            auto* longRow=dynamic_cast<MessageRow*>(w.messages->itemWidget(w.messages->item(1)));QVERIFY(longRow);
+            auto* link=longRow->findChild<QTextBrowser*>("messageBody");QVERIFY(link&&link->wordWrapMode()==QTextOption::WrapAtWordBoundaryOrAnywhere);
+            QCOMPARE(link->toPlainText(),longUrl);QVERIFY(link->geometry().right()<longRow->width());
+            if(mode==2)QVERIFY(link->height()>120);
+            auto* reply=dynamic_cast<MessageRow*>(w.messages->itemWidget(w.messages->item(2)));QVERIFY(reply);
+            QVERIFY(reply->findChild<QWidget*>("quotedMessage"));
+            const auto reactions=reply->findChildren<QPushButton*>();
+            QVERIFY(std::any_of(reactions.begin(),reactions.end(),
+                [](QPushButton* button){return button->text().contains("☕");}));
+            auto* pending=dynamic_cast<MessageRow*>(w.messages->itemWidget(w.messages->item(4)));QVERIFY(pending);
+            QCOMPARE(pending->layout()->contentsMargins(),QMargins(6,6,6,12));
+            QCOMPARE(pending->portrait->size(),QSize(34,34));QVERIFY(pending->findChild<QLabel*>("upload-pending"));
+            const QString label=mode==0?"text":mode==1?"voice-full":"voice-side";
+            qInfo()<<label<<"row/portrait/body/name"<<measurements<<"long row"<<longRow->size();
+            if(!dir.isEmpty())QVERIFY(w.grab().save(dir+"/message-"+label+".png"));
+            QEnterEvent hover(QPointF(10,10),QPointF(10,10),QPointF(10,10));QApplication::sendEvent(row,&hover);
+            auto* actions=row->findChild<QWidget*>("messageActions");QVERIFY(actions);
+            for(auto* action:actions->findChildren<QPushButton*>())QCOMPARE(action->size(),QSize(22,22));
+            QVERIFY(actions->geometry().bottom()<body->y());
+            QEvent leave(QEvent::Leave);QApplication::sendEvent(row,&leave);
+        }
+        w.inCall=false;w.activeVoice.clear();
+    }
+    void universalLinkPreviews(){
+        const QString product="https://catalog.example.org/cars/ford_focus_2018_97000_km_1234567890?context="+QString(180,'a')+"+%2B%2F&ref=demo#TailVisible9";
+        const QString missing="https://catalog.example.org/cars/missing_listing_1234567890";
+        const QString news="http://news.example.org/articles/public_news";
+        const QString imageOnly="https://catalog.example.org/cars/image_only_1234567890";
+        const QString privateLink="https://example.org/api/attachments/private";
+        const QString credential="https://example.org/path?access_token=synthetic";
+        const QString invitation="https://other.example/Ab7kQ2mX9pR4-_T6";
+        const QJsonObject metadata{{"siteName","Учебный каталог"},{"title","Ford Focus 2018, 97 000 км"},
+                                  {"price","965 000 RUB"},{"description","Контрольные данные объявления"}};
+        QCOMPARE(LinkCard::fallbackTitle(QUrl(missing)),QString("Missing listing"));
+        QCOMPARE(LinkCard::kind(LinkCard::firstLink(news),{}),LinkCard::Kind::External);
+        for(const auto& hidden:{privateLink,credential,invitation,QString("http://127.0.0.1/private"),
+                                QString("https://example.org/account/reset"),QString("https://example.org/path?custom_token=synthetic"),
+                                QString("https://example.org/path?state=synthetic"),QString("https://example.org/path#access_token=synthetic")})
+            QCOMPARE(LinkCard::kind(LinkCard::firstLink(hidden),{}),LinkCard::Kind::None);
+        QCOMPARE(LinkCard::kind(LinkCard::firstLink("https://example.org/#/invite/Ab7kQ2mX9pR4-_T6"),{}),LinkCard::Kind::Local);
+
+        QImage photo(320,180,QImage::Format_RGB32);photo.fill(QColor("#476d85"));
+        {QPainter p(&photo);p.fillRect(0,115,320,65,QColor("#a6c2cd"));p.setBrush(QColor("#dce6ec"));p.setPen(Qt::NoPen);
+         p.drawRoundedRect(54,88,212,53,14,14);p.drawRoundedRect(102,62,112,52,14,14);p.setBrush(QColor("#25323b"));p.drawEllipse(80,123,38,38);p.drawEllipse(208,123,38,38);}
+        QBuffer png;png.open(QIODevice::WriteOnly);QVERIFY(photo.save(&png,"PNG"));
+        QBuffer jpeg;jpeg.open(QIODevice::WriteOnly);QVERIFY(photo.save(&jpeg,"JPEG",90));
+        QJsonObject enriched=metadata;enriched["image"]="data:image/png;base64,"+QString::fromLatin1(png.data().toBase64());
+        const QJsonObject onlyPhoto{{"image","data:image/jpeg;base64,"+QString::fromLatin1(jpeg.data().toBase64())},{"fallback",true}};
+        const auto photoPixels=[](QWidget* card){
+            const auto image=card->grab().toImage().convertToFormat(QImage::Format_RGB32);int count=0;
+            for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+                const auto p=image.pixel(x,y);if(qAbs(qRed(p)-71)<12&&qAbs(qGreen(p)-109)<12&&qAbs(qBlue(p)-133)<12)++count;
+            }
+            return count;
+        };
+        QTcpServer mock;QVERIFY(mock.listen(QHostAddress::LocalHost));QHash<QString,int> requests;
+        connect(&mock,&QTcpServer::newConnection,&mock,[&]{
+            auto* socket=mock.nextPendingConnection();
+            connect(socket,&QTcpSocket::readyRead,socket,[&,socket]{
+                auto bytes=socket->property("request").toByteArray()+socket->readAll();socket->setProperty("request",bytes);
+                if(!bytes.contains("\r\n\r\n")||socket->property("answered").toBool())return;
+                socket->setProperty("answered",true);
+                const auto request=QUrl::fromEncoded("http://localhost"+bytes.split(' ').value(1));
+                const auto source=QUrlQuery(request).queryItemValue("url",QUrl::FullyDecoded);
+                QJsonObject reply;QByteArray status="200 OK";
+                if(request.path()=="/api/link-preview"){
+                    ++requests[source];
+                    if(source==product)reply=enriched;
+                    else if(source==news)reply={{"siteName","Новости"},{"title","Публичная новость"},{"description","Пример HTTP"},{"imageReason","PREVIEW_IMAGE_METADATA_MISSING"}};
+                    else if(source==missing)status="403 Forbidden";
+                    else if(source==imageOnly)reply=onlyPhoto;
+                }
+                const auto payload=QJsonDocument(reply).toJson(QJsonDocument::Compact);
+                const auto send=[socket,status,payload]{socket->write("HTTP/1.1 "+status+"\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "+QByteArray::number(payload.size())+"\r\n\r\n"+payload);socket->disconnectFromHost();};
+                if(source==product||source==imageOnly)QTimer::singleShot(700,socket,send);else send();
+            });
+        });
+        const QUrl apiOrigin("http://127.0.0.1:"+QString::number(mock.serverPort()));
+        const QString overLimit="https://example.org/one https://example.org/two https://example.org/three https://example.org/four https://example.org/five";
+        const QString mixed="Сравни "+missing+" и "+news+". Повтор: "+missing+". [Фото]("+imageOnly+")";
+        const QString blocked=privateLink+" "+credential+" "+invitation;
+        QTemporaryDir root;QVERIFY(root.isValid());DesktopWindow w(root.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1440,900);w.show();
+        w.pages->setCurrentIndex(1);w.openView("room");
+        const QJsonObject me{{"id","atlas"},{"name","Атлас"},{"role","owner"}};
+        const QJsonObject other{{"id","luna"},{"name","Луна"},{"role","member"}};
+        const QJsonObject textRoom{{"id","general"},{"name","Общий"},{"kind","text"},{"icon","hash"}};
+        const QJsonObject voiceRoom{{"id","talk"},{"name","Разговорная"},{"kind","voice"},{"icon","chat"}};
+        w.renderWorkspace({{"name","Тихая гавань"},{"selfId","atlas"},{"members",QJsonArray{me,other}},
+                           {"channels",QJsonArray{textRoom,voiceRoom}},{"voiceChat",true}});
+        const QJsonArray history{
+            QJsonObject{{"id","p"},{"authorId","luna"},{"name","Луна"},{"createdAt",1797872400000LL},{"text",product}},
+            QJsonObject{{"id","m"},{"authorId","luna"},{"name","Луна"},{"createdAt",1797872460000LL},{"text",mixed}},
+            QJsonObject{{"id","l"},{"authorId","atlas"},{"name","Атлас"},{"createdAt",1797872520000LL},{"text",overLimit}},
+            QJsonObject{{"id","b"},{"authorId","atlas"},{"name","Атлас"},{"createdAt",1797872580000LL},{"text",blocked}}};
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        for(int mode=0;mode<2;++mode){
+            w.api.server=QUrl();w.inCall=mode==1;w.activeVoice=mode==1?"talk":QString();w.callIdentity="atlas.demo";
+            w.openChannelChat(mode==0?"general":"talk");w.refreshDock();w.api.server=apiOrigin;
+            w.lastMessages=history;w.updateMessageRows();w.messages->scrollToTop();w.relayoutChat();QTest::qWait(100);w.grab();
+            QCOMPARE(w.messages->count(),4);
+            auto* first=w.messages->itemWidget(w.messages->item(0));QVERIFY(first);
+            auto* linkBody=first->findChild<QTextBrowser*>("messageBody");QVERIFY(linkBody);
+            QCOMPARE(linkBody->wordWrapMode(),QTextOption::WrapAtWordBoundaryOrAnywhere);
+            const auto caption=linkBody->toPlainText();QVERIFY(caption.endsWith(QChar(0x2026)));
+            QVERIFY(product.startsWith(caption.chopped(1)));QVERIFY(caption.startsWith("https://catalog.example.org/"));
+            if(mode==0)QCOMPARE(caption,product.left(product.indexOf('?')+1)+QChar(0x2026));
+            QCOMPARE(linkBody->toolTip(),product);QCOMPARE(linkBody->accessibleName(),product);
+            QCOMPARE(linkBody->document()->firstBlock().layout()->lineCount(),1);QCOMPARE(linkBody->height(),21);
+            QTextCursor anchor(linkBody->document());anchor.setPosition(1);
+            QCOMPARE(QUrl(anchor.charFormat().anchorHref()).toEncoded(),QUrl(product).toEncoded());
+            QCOMPARE(anchor.charFormat().foreground().color(),QColor("#888888"));QVERIFY(anchor.charFormat().fontUnderline());
+            QTextCursor tail(linkBody->document());tail.setPosition(int(caption.size()-1));
+            const auto lastCharacter=linkBody->cursorRect(tail);tail.movePosition(QTextCursor::End);
+            const auto end=linkBody->cursorRect(tail);
+            qInfo()<<"URL layout mode"<<mode<<"caption characters"<<caption.size()<<"body"<<linkBody->size()<<"viewport"<<linkBody->viewport()->size()<<"document"<<linkBody->document()->size()<<"tail"<<lastCharacter;
+            QVERIFY(linkBody->viewport()->rect().contains(lastCharacter.center()));
+            QVERIFY(linkBody->viewport()->rect().adjusted(0,0,1,0).contains(end.center()));
+            QVERIFY(end.x()<=qMin(600,linkBody->viewport()->width()));
+            const auto area=QRect(lastCharacter.x()-2,lastCharacter.y(),qMax(12,end.x()-lastCharacter.x()+3),lastCharacter.height()).intersected(linkBody->viewport()->rect());
+            const auto grayPixels=[&](int min,int max){
+                const auto image=linkBody->viewport()->grab().toImage().convertToFormat(QImage::Format_RGB32);int count=0;
+                for(int y=area.top();y<=area.bottom();++y)for(int x=area.left();x<=area.right();++x){
+                    const auto p=image.pixel(x,y);if(qAbs(qRed(p)-qBlue(p))<=8&&qAbs(qRed(p)-qGreen(p))<=8&&qRed(p)>=min&&qRed(p)<=max)++count;
+                }return count;
+            };
+            const int tailPixels=grayPixels(100,136);
+            QVERIFY2(tailPixels>0,"The last URL character was not painted in the viewport");
+            auto* car=static_cast<LinkCard*>(first->findChild<QWidget*>("linkPreview"));QVERIFY(car);
+            const int initialHeight=car->height();
+            const int initialTop=w.messages->visualItemRect(w.messages->item(0)).top();
+            QCOMPARE(photoPixels(car),0);
+            // Capture the actual link signal without opening an external browser during the test.
+            QObject::disconnect(linkBody,&QTextBrowser::anchorClicked,linkBody,nullptr);
+            QSignalSpy clicked(linkBody,&QTextBrowser::anchorClicked);
+            QTextCursor firstChar(linkBody->document());firstChar.setPosition(1);
+            const auto point=linkBody->cursorRect(firstChar).center()+QPoint(2,0);
+            QMouseEvent move(QEvent::MouseMove,point,linkBody->viewport()->mapToGlobal(point),Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QApplication::sendEvent(linkBody->viewport(),&move);
+            QCOMPARE(linkBody->extraSelections().size(),1);
+            QCOMPARE(linkBody->extraSelections().first().format.foreground().color(),QColor("#dddddd"));
+            QCOMPARE(linkBody->extraSelections().first().cursor.selectedText(),caption);
+            QTRY_VERIFY_WITH_TIMEOUT(grayPixels(185,221)>0,1000);
+            QHelpEvent help(QEvent::ToolTip,point,linkBody->viewport()->mapToGlobal(point));
+            QApplication::sendEvent(linkBody->viewport(),&help);QCOMPARE(QToolTip::text(),product);
+            if(!dir.isEmpty())QVERIFY(w.grab().save(dir+(mode==0?"/link-full-hover.png":"/link-side-hover.png")));
+            QEvent leaveLink(QEvent::Leave);QApplication::sendEvent(linkBody->viewport(),&leaveLink);
+            QTRY_COMPARE(grayPixels(185,221),0);
+            // Offscreen windows do not receive OS focus; use the same Qt focus
+            // event delivered when Tab enters a real chat row.
+            QFocusEvent keyboardFocus(QEvent::FocusIn,Qt::TabFocusReason);QApplication::sendEvent(linkBody,&keyboardFocus);
+            QTRY_VERIFY_WITH_TIMEOUT(!linkBody->extraSelections().isEmpty(),1500);
+            QCOMPARE(linkBody->extraSelections().first().format.foreground().color(),QColor("#dddddd"));
+            QCOMPARE(linkBody->extraSelections().first().cursor.selectedText(),caption);
+            QCOMPARE(QToolTip::text(),product);
+            QVERIFY(grayPixels(185,221)>0);
+            if(!dir.isEmpty())QVERIFY(w.grab().save(dir+(mode==0?"/link-full-focus.png":"/link-side-focus.png")));
+            QTest::keyClick(linkBody,Qt::Key_Return);
+            QCOMPARE(clicked.size(),1);QCOMPARE(clicked.takeFirst().first().toUrl().toEncoded(),QUrl(product).toEncoded());
+            QFocusEvent keyboardBlur(QEvent::FocusOut,Qt::TabFocusReason);QApplication::sendEvent(linkBody,&keyboardBlur);
+            QTRY_COMPARE(grayPixels(185,221),0);
+            QTest::mouseClick(linkBody->viewport(),Qt::LeftButton,{},point);
+            QCOMPARE(clicked.size(),1);QCOMPARE(clicked.first().first().toUrl().toEncoded(),QUrl(product).toEncoded());
+            QEvent visitedLeave(QEvent::Leave);QApplication::sendEvent(linkBody->viewport(),&visitedLeave);
+            QCOMPARE(anchor.charFormat().foreground().color(),QColor("#888888"));
+            QVERIFY(grayPixels(100,136)>0);QCOMPARE(grayPixels(185,221),0);
+            QTRY_VERIFY_WITH_TIMEOUT(car->accessibleName().contains("965 000 RUB"),4000);
+            QVERIFY(car->accessibleName().contains("Учебный каталог")&&car->accessibleName().contains("Ford Focus"));
+            QVERIFY(initialHeight==68||initialHeight==96);QCOMPARE(car->height(),96);
+            QTRY_VERIFY(photoPixels(car)>80);
+            QCOMPARE(w.messages->visualItemRect(w.messages->item(0)).top(),initialTop);
+            auto* second=w.messages->itemWidget(w.messages->item(1));const auto previews=second->findChildren<QWidget*>("linkPreview");
+            QCOMPARE(previews.size(),3);QCOMPARE(second->findChild<QTextBrowser*>("messageBody")->toPlainText(),mixed);
+            w.messages->scrollToItem(w.messages->item(1));w.grab();
+            QTRY_VERIFY_WITH_TIMEOUT(previews[1]->accessibleName().contains("Публичная новость"),4000);
+            QCOMPARE(previews[1]->property("previewImageReason").toString(),QString("PREVIEW_IMAGE_METADATA_MISSING"));
+            QVERIFY(previews[0]->accessibleName().contains("Missing listing"));QCOMPARE(previews[0]->height(),68);
+            QTRY_VERIFY_WITH_TIMEOUT(photoPixels(previews[2])>80,4000);QVERIFY(previews[2]->accessibleName().contains("Image only"));
+            QVERIFY(previews[2]->property("previewTitleFallback").toBool());QVERIFY(previews[2]->property("previewImageReason").toString().isEmpty());
+            auto* third=w.messages->itemWidget(w.messages->item(2));QCOMPARE(third->findChildren<QWidget*>("linkPreview").size(),4);
+            QCOMPARE(third->findChild<QTextBrowser*>("messageBody")->toPlainText(),overLimit);
+            auto* fourth=w.messages->itemWidget(w.messages->item(3));QVERIFY(fourth->findChildren<QWidget*>("linkPreview").isEmpty());
+            if(QGuiApplication::platformName()=="offscreen"){
+                linkBody->selectAll();linkBody->copy();QCOMPARE(QApplication::clipboard()->text(),product);
+                auto cursor=linkBody->textCursor();cursor.clearSelection();linkBody->setTextCursor(cursor);
+                auto* copyLink=linkBody->findChild<QAction*>("copyMessageLink");QVERIFY(copyLink);
+                bool menuVerified=false;
+                QTimer::singleShot(10,linkBody,[&]{
+                    auto* menu=qobject_cast<QMenu*>(QApplication::activePopupWidget());
+                    if(!menu)return;
+                    menuVerified=menu->actions().contains(copyLink);if(menuVerified)copyLink->trigger();menu->close();
+                });
+                QTimer::singleShot(1000,linkBody,[]{if(auto* popup=QApplication::activePopupWidget())popup->close();});
+                QApplication::clipboard()->clear();
+                QContextMenuEvent context(QContextMenuEvent::Mouse,point,linkBody->viewport()->mapToGlobal(point));
+                QApplication::sendEvent(linkBody->viewport(),&context);
+                QVERIFY(menuVerified);QCOMPARE(QApplication::clipboard()->text(),product);
+                auto* action=car->findChild<QAction*>("copyOriginalLink");QVERIFY(action);action->trigger();
+                QCOMPARE(QApplication::clipboard()->text(),product);
+            }
+            w.messages->scrollToTop();w.grab();
+            for(auto* card:w.messages->findChildren<QWidget*>("linkPreview")){
+                const auto right=card->mapTo(w.messages->viewport(),QPoint(card->width(),0)).x();
+                QVERIFY2(right<=w.messages->viewport()->width(),qPrintable(QString("Card right %1, viewport %2").arg(right).arg(w.messages->viewport()->width())));
+            }
+            if(!dir.isEmpty())QVERIFY(w.grab().save(dir+(mode==0?"/link-full.png":"/link-side.png")));
+            const int fetched=requests.value(product),failed=requests.value(missing);
+            w.lastMessages={};w.updateMessageRows();w.lastMessages=history;w.updateMessageRows();w.messages->scrollToTop();w.grab();QTest::qWait(150);
+            auto* cachedCar=w.messages->itemWidget(w.messages->item(0))->findChild<QWidget*>("linkPreview");QVERIFY(cachedCar);
+            QTRY_VERIFY(photoPixels(cachedCar)>80);
+            QCOMPARE(requests.value(product),fetched);QCOMPARE(requests.value(missing),failed);
+            QVERIFY(requests.value(product)>0);qInfo()<<"mode"<<mode<<"cards"<<1+3+4<<"painted URL tail pixels"<<tailPixels<<"late and cached images verified";
+        }
+        QCOMPARE(requests.value(product),2);QCOMPARE(requests.value(missing),2);QCOMPARE(requests.value(news),2);
+        QCOMPARE(requests.value(privateLink),0);QCOMPARE(requests.value(credential),0);QCOMPARE(requests.value(invitation),0);
+        w.lastMessages={};w.updateMessageRows();QCOMPARE(w.messages->count(),0);
+        QTRY_VERIFY(w.messages->findChildren<QWidget*>("linkPreview").isEmpty());
+        w.api.reset();w.inCall=false;w.activeVoice.clear();w.openChannelChat("talk");
+        // Standalone short links and long paths without a query also adapt to
+        // the actual column width and restore their longer caption on resize.
+        const QString shortUrl="https://example.org/help";
+        MessageBody shortBody(shortUrl);shortBody.setHtml(MessageText::body(shortUrl,{},{}));
+        shortBody.setStandaloneLink(shortUrl,QUrl(shortUrl),{});shortBody.fitWidth(250);
+        QCOMPARE(shortBody.toPlainText(),shortUrl);QVERIFY(shortBody.toolTip().isEmpty());
+        const QString longPath="https://example.org/catalog/"+QString(180,'w');
+        MessageBody pathBody(longPath);pathBody.setHtml(MessageText::body(longPath,{},{}));pathBody.setStandaloneLink(longPath,QUrl(longPath),{});
+        pathBody.fitWidth(1076);const auto wide=pathBody.toPlainText();QVERIFY(wide.endsWith(QChar(0x2026)));QVERIFY(wide.size()>40);
+        pathBody.fitWidth(250);QVERIFY(pathBody.toPlainText().size()<wide.size());
+        pathBody.fitWidth(1076);QCOMPARE(pathBody.toPlainText(),wide);QCOMPARE(pathBody.toolTip(),longPath);
+    }
+    void fullUrlMessageActions(){
+        const auto origin=QUrl(qEnvironmentVariable("NIMBO_NATIVE_TEST_URL"));
+        if(origin.isEmpty())QSKIP("Disposable server required");
+        QTemporaryDir profile;QVERIFY(profile.isValid());DesktopWindow w(profile.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1440,900);w.show();
+        w.nickname->setText("QA Full URL");w.password->setText(ServerLinks::invitation(origin,qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE")));
+        w.loginButton->click();QTRY_VERIFY_WITH_TIMEOUT(!w.selfId.isEmpty(),10000);
+        QString channel;
+        for(const auto& value:w.workspace["channels"].toArray())if(value.toObject()["kind"]=="text"){channel=value.toObject()["id"].toString();break;}
+        QVERIFY(!channel.isEmpty());w.openChannelChat(channel);
+        const QString source="https://example.invalid/item?token="+QString(180,'a')+"#TailVisible9";
+        bool sent=false;QString error;
+        w.api.request("POST","/api/messages",{{"channel",channel},{"clientId",QString::fromLatin1(DesktopProfile::randomKey())},{"text",source},{"format",QString(source.size(),'1')}},
+            [&](QJsonObject,QString issue){error=issue;sent=true;});
+        QTRY_VERIFY(sent);QVERIFY2(error.isEmpty(),qPrintable(error));w.loadMessages();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.lastMessages.isEmpty(),7000);
+        QTRY_VERIFY(w.messages->findChild<QTextBrowser*>("messageBody"));
+        QCOMPARE(w.messages->findChild<QTextBrowser*>("messageBody")->toPlainText(),source);
+        messageActions(w);if(QTest::currentTestFailed())return;
+        longChatReactions(w);if(QTest::currentTestFailed())return;
+        auto* list=w.messages;auto* bar=list->verticalScrollBar();
+        const int before=bar->value();auto* item=list->itemAt(10,70);QVERIFY(item);
+        auto* row=list->itemWidget(item);QVERIFY(row);auto* body=row->findChild<QTextBrowser*>("messageBody");QVERIFY(body);
+        const QPoint pos(12,10);
+        QWheelEvent wheel(pos,body->viewport()->mapToGlobal(pos),QPoint(),QPoint(0,-120),Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+        QApplication::sendEvent(body->viewport(),&wheel);QTRY_VERIFY(bar->value()>before);
+    }
+    void liveLinkPreviewChannels(){
+        const auto origin=QUrl(qEnvironmentVariable("NIMBO_NATIVE_TEST_URL"));
+        if(origin.isEmpty())QSKIP("Disposable server required");
+        const bool modern=qEnvironmentVariableIsSet("NIMBO_QA_EXPECT_LINK_PREVIEWS");
+        QTemporaryDir profile;QVERIFY(profile.isValid());DesktopWindow w(profile.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1440,900);w.show();
+        w.nickname->setText("QA Link Preview");w.password->setText(ServerLinks::invitation(origin,qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE")));
+        w.loginButton->click();QTRY_VERIFY_WITH_TIMEOUT(!w.selfId.isEmpty(),10000);
+        const QStringList sources{"https://example.org/","http://example.com/"};
+        QString textChannel,voiceChannel;
+        for(const auto& value:w.workspace["channels"].toArray()){
+            const auto room=value.toObject();
+            if(room["kind"]=="text"&&textChannel.isEmpty())textChannel=room["id"].toString();
+            if(room["kind"]=="voice"&&voiceChannel.isEmpty())voiceChannel=room["id"].toString();
+        }
+        QVERIFY(!textChannel.isEmpty()&&!voiceChannel.isEmpty());
+        const QStringList rooms{textChannel,voiceChannel};
+        for(int i=0;i<rooms.size();++i){
+            const auto channel=rooms[i],source=sources[i];
+            w.openChannelChat(channel);QVERIFY(w.conversationAvailable());
+            bool ready=false;QString error,id;
+            w.api.request("POST","/api/messages",{{"channel",channel},{"clientId",QString::fromLatin1(DesktopProfile::randomKey())},{"text",source}},
+                [&](QJsonObject data,QString err){id=data["id"].toString();error=err;ready=true;});
+            QTRY_VERIFY(ready);QVERIFY2(error.isEmpty(),qPrintable(error));QVERIFY(!id.isEmpty());
+            const auto encode=[](const QString& value){return QString::fromLatin1(QUrl::toPercentEncoding(value));};
+            const auto path="/api/link-preview?url="+encode(source)+"&channel="+encode(channel)+"&message="+encode(id);
+            QJsonObject response;ready=false;
+            w.api.request("GET",path,{},[&](QJsonObject data,QString err){response=data;error=err;ready=true;});
+            QTRY_VERIFY_WITH_TIMEOUT(ready,20000);
+            if(modern){QVERIFY2(error.isEmpty(),qPrintable(error));QVERIFY(!response["title"].toString().isEmpty());QVERIFY(!response["siteName"].toString().isEmpty());}
+            qInfo()<<(i==0?"text HTTPS":"voice HTTP")<<"server data"<<!response["title"].toString().isEmpty()
+                   <<"fallback"<<response["fallback"].toBool()<<"reason"<<response["reason"].toString()<<"request error"<<!error.isEmpty();
+            w.loadMessages();QTRY_VERIFY_WITH_TIMEOUT(!Ui::byId(w.lastMessages,id).isEmpty(),10000);
+            auto card=[&]()->QWidget*{
+                for(int j=0;j<w.messages->count();++j)if(w.messages->item(j)->data(Qt::UserRole).toJsonObject()["id"]==id)
+                    return w.messages->itemWidget(w.messages->item(j))->findChild<QWidget*>("linkPreview");
+                return nullptr;
+            };
+            QTRY_VERIFY(card());w.messages->scrollToBottom();w.grab();
+            QTRY_VERIFY(card()&&!card()->isHidden()&&card()->height()>=68);
+            if(!response["title"].toString().isEmpty())QTRY_VERIFY_WITH_TIMEOUT(card()&&card()->accessibleName().contains(response["title"].toString().simplified().left(140)),20000);
+            if(auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");!dir.isEmpty())QVERIFY(w.grab().save(dir+(i==0?"/live-link-text.png":"/live-link-voice.png")));
+        }
+    }
+    void callStageDockGap(){
+        QTemporaryDir root;QVERIFY(root.isValid());DesktopWindow w(root.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1440,900);w.show();
+        w.pages->setCurrentIndex(1);w.openView("room");
+        const QJsonObject me{{"id","atlas"},{"name","Атлас"},{"role","owner"}};
+        const QJsonObject luna{{"id","luna"},{"name","Луна"},{"role","member"}};
+        const QJsonObject guest{{"id","guest"},{"name","Гость"},{"role","member"}};
+        const QJsonObject room{{"id","talk"},{"name","Разговорная"},{"kind","voice"},{"icon","chat"}};
+        w.callOrigin=w.api.server.toString();w.activeVoice="talk";w.callIdentity="atlas.demo";w.inCall=true;
+        w.renderWorkspace({{"name","Тихая гавань"},{"selfId","atlas"},{"members",QJsonArray{me,luna,guest}},
+                           {"channels",QJsonArray{room}},{"voiceChat",true}});
+        auto* viewport=static_cast<QScrollArea*>(w.stage)->viewport();
+        auto* stageLayout=w.emptyRoom->parentWidget()->layout();
+        auto* sidebar=w.findChild<QWidget*>("sidebar");QVERIFY(sidebar);
+        const auto rect=[&](QWidget* widget){return QRect(widget->mapTo(&w,QPoint()),widget->size());};
+        const auto gallery=[&]{
+            QRect bounds;
+            for(auto tile:w.frameHosts)if(tile&&tile->isVisible())bounds=bounds.united(rect(tile));
+            return bounds;
+        };
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        for(auto size:{QSize(1440,900),QSize(2560,1440)}){
+            w.resize(size);
+            for(bool expanded:{false,true}){
+                w.setMemberPanel(expanded,false);
+                for(int count:{1,2,3}){
+                    w.liveRoster={};
+                    if(count>=2)w.liveRoster.append(QJsonObject{{"identity","luna.demo"},{"name","Луна"},{"mic",true}});
+                    if(count>=3)w.liveRoster.append(QJsonObject{{"identity","guest.demo"},{"name","Гость"},{"mic",true}});
+                    w.stageSignature.clear();w.refreshStage();QTest::qWait(100);
+                    const auto margins=stageLayout->contentsMargins();
+                    QCOMPARE(margins.bottom()+w.callLayout->spacing(),w.roomColumns->spacing());
+                    QCOMPARE(margins.bottom(),5);
+                    const auto dock=rect(w.dock),header=rect(w.header),chat=rect(w.chatPane),stage=rect(viewport);
+                    const auto after=gallery();QVERIFY(!after.isEmpty());
+                    QCOMPARE(w.frameHosts.size(),count);
+                    const auto name=QString("stage-%1x%2-%3-%4").arg(size.width()).arg(size.height()).arg(count).arg(expanded?"open":"closed");
+                    if(!dir.isEmpty())QVERIFY(w.grab().save(dir+"/"+name+".png"));
+
+                    // Restore the former 16-pixel stage margin for a controlled comparison.
+                    auto beforeMargins=margins;beforeMargins.setBottom(16);
+                    stageLayout->setContentsMargins(beforeMargins);w.refreshStage();QTest::qWait(100);
+                    QCOMPARE(stageLayout->contentsMargins().bottom(),16);
+                    const auto before=gallery();QVERIFY(!before.isEmpty());
+                    QCOMPARE(rect(w.dock),dock);QCOMPARE(rect(w.header),header);QCOMPARE(rect(w.chatPane),chat);
+                    QCOMPARE(rect(viewport),stage);
+                    if(!dir.isEmpty()&&count==1&&!expanded)QVERIFY(w.grab().save(dir+"/"+name+"-before.png"));
+                    stageLayout->setContentsMargins(margins);w.refreshStage();QTest::qWait(100);
+                    QCOMPARE(gallery(),after);
+
+                    const int below=dock.top()-after.bottom()-1;
+                    const int oldBelow=dock.top()-before.bottom()-1;
+                    const int left=after.left()-(rect(expanded?w.memberPanel:sidebar).right()+1);
+                    const int right=chat.left()-after.right()-1;
+                    qInfo()<<size<<expanded<<count<<"left/right"<<left<<right<<"bottom"<<oldBelow<<"->"<<below
+                           <<"cards"<<before<<"->"<<after<<"dock"<<dock;
+                    QVERIFY(below>=8&&below<=oldBelow);
+                    if(after.height()==stage.height()-5)QCOMPARE(below,8);
+                    if(count==1&&size.width()==2560){
+                        QCOMPARE(left,8);QCOMPARE(right,8);QCOMPARE(oldBelow,19);QCOMPARE(below,8);
+                        QCOMPARE(before.top(),after.top());QCOMPARE(after.height()-before.height(),11);
+                    }
+                }
+            }
+        }
+        w.inCall=false;w.activeVoice.clear();w.openChannelChat("talk");
     }
     void roomVoiceChatAndMembers(){
         const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
@@ -4456,6 +5533,9 @@ private slots:
             QVERIFY(peer.inCall && restored.inCall);QCOMPARE(foreignFrames,0);
         }
         QTRY_VERIFY_WITH_TIMEOUT(!card("screenCard")&&card("cameraCard"),8000);
+        // The preceding chat and call stress share the real per-member write quota.
+        // Wait for the normal server window before exercising the first moderation action.
+        if(writeWindow.elapsed()<61000)QTest::qWait(int(61000-writeWindow.elapsed()));
         auto control=[&](const QString& caption)->QPushButton*{
             for(auto* b:restored.stageCards->findChildren<QPushButton*>("mediaModeration"))
                 if(b->isVisibleTo(restored.stageCards)&&b->accessibleName()==caption)return b;

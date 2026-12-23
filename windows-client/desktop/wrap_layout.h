@@ -7,6 +7,7 @@ public:
     explicit WrapLayout(QWidget* parent=nullptr):QLayout(parent){setContentsMargins(0,0,0,0);}
     ~WrapLayout() override{while(auto* item=takeAt(0))delete item;}
     void setStacked(bool value){if(stacked==value)return;stacked=value;invalidate();}
+    void setFlexibleFirst(bool value){flexibleFirst=value;invalidate();}
     void addItem(QLayoutItem* item) override{items.append(item);invalidate();}
     int count() const override{return items.size();}
     QLayoutItem* itemAt(int i) const override{return items.value(i);}
@@ -33,6 +34,10 @@ private:
         for(auto* item:items){
             if(item->isEmpty())continue;
             auto size=item->sizeHint();
+            if(flexibleFirst && items.size()==2 && item==items.first()){
+                const int available=inner.width()-items.last()->sizeHint().width()-spacing();
+                size.setWidth(available>=item->minimumSize().width()?available:inner.width());
+            }
             size.setWidth(stacked?inner.width():qMin(inner.width(),size.width()));
             if(x>0&&(stacked||x+size.width()>inner.width())){y+=line+spacing();line=0;x=0;}
             if(apply)item->setGeometry(QRect(inner.topLeft()+QPoint(x,y),size));
@@ -42,4 +47,5 @@ private:
     }
     QList<QLayoutItem*> items;
     bool stacked=false;
+    bool flexibleFirst=false;
 };

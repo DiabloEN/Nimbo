@@ -3,14 +3,16 @@
 #include <optional>
 #include "api.h"
 #include "ui.h"
+#include "role_color_picker.h"
 
 class RoleEditor final : public QWidget {
 public:
     RoleEditor(ServerApi& api,const QJsonObject& workspace,const QJsonObject& actor,
-               std::function<void(const QJsonObject&)> updated)
+               std::function<void(const QJsonObject&)> updated,QString settingsPath={})
         :api(api),roles(workspace["roles"].toArray()),members(workspace["members"].toArray()),
-         actor(actor),updated(std::move(updated)),layout(new QVBoxLayout(this)) {
+         actor(actor),updated(std::move(updated)),layout(new QVBoxLayout(this)),settingsPath(std::move(settingsPath)) {
         layout->setContentsMargins(0,0,0,0);layout->setSpacing(6);
+        setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Minimum);
         setStyleSheet("QWidget#roleCard{background:#151515;border-radius:12px}"
                      "QPushButton{min-height:34px;background:#202020;border:0;border-radius:8px;padding:0 12px;font-size:11px}"
                      "QPushButton:hover,QPushButton:focus{background:#303030}"
@@ -44,12 +46,13 @@ private:
     }
     void cancel(){editing.reset();removal.clear();render();}
     void edit(QString id){editing=id;removal.clear();render();}
-    void submit(QByteArray method,QString id,QJsonObject payload={}){
+    void submit(QByteArray method,QString id,QJsonObject payload={},bool rememberColor=false){
         if(!isEnabled())return;
         setEnabled(false);error->hide();
         const auto path=id.isEmpty()?QString("/api/roles"):"/api/roles/"+QString::fromLatin1(QUrl::toPercentEncoding(id));
         auto guard=QPointer<RoleEditor>(this);
-        api.request(method,path,payload,[this,guard](auto,QString issue){
+        api.request(method,path,payload,[this,guard,path=settingsPath,color=rememberColor?payload["color"].toString():QString()](auto,QString issue){
+            if(issue.isEmpty())RoleColors::remember(path,color);
             if(!guard)return;
             if(!issue.isEmpty()){setEnabled(true);error->setText(issue);error->show();return;}
             api.request("GET","/api/workspace",{},[this,guard](auto data,QString issue){
@@ -73,7 +76,6 @@ private:
         auto* top=new QHBoxLayout;top->setSpacing(10);card->addLayout(top);
         auto* name=new QLineEdit(role["name"].toString());
         name->setPlaceholderText(UiText::RoleName());name->setAccessibleName(UiText::RoleName());name->setMaxLength(40);
-        name->setStyleSheet("QLineEdit{background:#202020;color:#ededed;border:0;border-radius:8px;padding:0 10px;font-size:12px;font-weight:500}QLineEdit:focus{background:#2c302f}");
         name->setFixedHeight(34);top->addWidget(name,1);
         const bool nameOnly=id=="owner" || id=="member";
         QList<QCheckBox*> checks;
@@ -96,20 +98,30 @@ private:
                 animation->start();
             }
         }
-        auto* colorPanel=new QWidget;card->insertWidget(1,colorPanel);colorPanel->setVisible(supportsColor);
+        auto* colorPanel=new QWidget;
+        if(supportsColor)card->parentWidget()->setMinimumHeight(2*12+2*34+8);
+        colorPanel->setObjectName("roleColorPanel");
+        colorPanel->setFixedHeight(34);
+        colorPanel->setStyleSheet("QWidget#roleColorPanel{background:transparent}");
+        card->insertWidget(1,colorPanel);colorPanel->setVisible(supportsColor);
         auto* colorRow=new QHBoxLayout(colorPanel);colorRow->setContentsMargins(0,0,0,0);colorRow->setSpacing(8);
         colorRow->addWidget(Ui::text(UiText::RoleNicknameColor(),"font-size:12px"));
         auto* picker=new QPushButton;picker->setFixedSize(38,34);picker->setAccessibleName(UiText::RoleNicknameColor());colorRow->addWidget(picker);
+        picker->setCursor(Qt::PointingHandCursor);
+        auto* swatch=new QWidget(picker);
+        swatch->setAttribute(Qt::WA_TransparentForMouseEvents);
+        swatch->setGeometry(7,9,24,16);
         auto* color=new QLineEdit(role["color"].toString());color->setMaxLength(7);color->setFixedSize(96,34);
         color->setPlaceholderText("#RRGGBB");color->setAccessibleName(UiText::RoleNicknameColor());
         colorRow->addWidget(color);
-        auto* reset=action(colorRow,UiText::RoleDefaultColor(),[color]{color->clear();});colorRow->addStretch();
-        reset->setStyleSheet("QPushButton{background:transparent;color:#aaa} QPushButton:hover{background:#303030}");
-        connect(picker,&QPushButton::clicked,this,[this,color]{
-            const auto selected=Ui::roleColor(color->text());
-            const auto value=QColorDialog::getColor(QColor(selected.isEmpty()?QString("#ededed"):selected),this,UiText::RoleNicknameColor());
-            if(value.isValid())color->setText(value.name());
-        });
+        colorRow->addStretch();
+        const auto previewName=[name=QPointer<QLineEdit>(name)](const QString& value){
+            if(!name)return;
+            const auto selected=Ui::roleColor(value);
+            const bool valid=Ui::validRoleColor(value);
+            name->setStyleSheet(QString("QLineEdit{background:#202020;color:%1;border:0;border-radius:8px;padding:0 10px;font-size:12px;font-weight:500}QLineEdit:focus{background:#2c302f}").arg(valid&&!selected.isEmpty()?selected:"#ededed"));
+        };
+        RoleColors::attach(picker,color,settingsPath,previewName);
         auto* save=action(actions,UiText::Save(),[this,name,checks,role,id,nameOnly,color,supportsColor]{
             if(name->text().trimmed().isEmpty()){error->setText(UiText::EnterARoleName());error->show();name->setFocus();return;}
             if(!Ui::validRoleColor(color->text()))return;
@@ -124,13 +136,13 @@ private:
                 }
                 data["permissions"]=selected;
             }
-            submit(id.isEmpty()?"POST":"PATCH",id,data);
+            submit(id.isEmpty()?"POST":"PATCH",id,data,supportsColor&&color->isModified());
         });
-        const auto syncColor=[picker,color,reset,save]{
+        const auto syncColor=[swatch,color,save,previewName]{
             const auto selected=Ui::roleColor(color->text());
-            picker->setStyleSheet("QPushButton{border:0;border-radius:8px;background:"+(selected.isEmpty()?QString("#ededed"):selected)+"}");
-            reset->setEnabled(!color->text().isEmpty());
+            swatch->setStyleSheet("background:"+(selected.isEmpty()?QString("#ededed"):selected)+";border-radius:4px");
             const bool valid=Ui::validRoleColor(color->text());
+            previewName(color->text());
             color->setStyleSheet(QStringLiteral("QLineEdit{background:#202020;color:%1;border:0;border-radius:8px;padding:0 8px;font-size:12px}QLineEdit:focus{background:#303030}").arg(valid?"#ededed":"#efaaaa"));
             save->setEnabled(valid);
         };
@@ -163,7 +175,9 @@ private:
             panel->setMinimumHeight(59);
             auto* row=new QHBoxLayout;row->setSpacing(12);card->addLayout(row);
             auto* summary=new QVBoxLayout;summary->setSpacing(5);row->addLayout(summary,1);
-            summary->addWidget(Ui::text(name,"font-size:12px;font-weight:500"));
+            const auto roleColor=Ui::roleColor(role["color"]);
+            auto* title=Ui::text(name,QString("font-size:12px;font-weight:500;color:%1").arg(roleColor.isEmpty()?"#ededed":roleColor));
+            title->setTextFormat(Qt::PlainText);summary->addWidget(title);
             if(id!="owner"){
                 auto* description=detail({});
                 description->setStyleSheet("background:transparent;color:#737373;font-size:10px");
@@ -195,6 +209,7 @@ private:
     QJsonObject actor;
     std::function<void(const QJsonObject&)> updated;
     QVBoxLayout* layout;
+    QString settingsPath;
     QLabel* error=nullptr;
     std::optional<QString> editing;
     QString removal;

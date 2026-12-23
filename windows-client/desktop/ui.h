@@ -66,12 +66,30 @@ private:
     int side;
     QColor checkedColor;
 };
+// Optional muted suffix for the call-quality selector, with a compact stacked layout.
+inline constexpr int SelectSecondaryTextRole=Qt::UserRole+1;
+inline void drawSelectSecondaryText(QPainter& painter,const QRect& rect,const QString& text,
+                                    const QString& suffix,const QColor& foreground){
+    const auto prefix=text.left(text.size()-suffix.size()).trimmed();
+    const auto font=painter.font();const QFontMetrics metrics(font);
+    const int prefixWidth=metrics.horizontalAdvance(prefix+" ");
+    if(prefixWidth+metrics.horizontalAdvance(suffix)<=rect.width()){
+        painter.setPen(foreground);painter.drawText(rect,Qt::AlignLeft|Qt::AlignVCenter,prefix);
+        painter.setPen(QColor("#a0a0a0"));painter.drawText(rect.adjusted(prefixWidth,0,0,0),Qt::AlignLeft|Qt::AlignVCenter,suffix);
+    }else{
+        painter.setPen(foreground);painter.drawText(QRect(rect.x(),rect.center().y()-metrics.height(),rect.width(),metrics.height()),Qt::AlignCenter,prefix);
+        auto smaller=font;smaller.setPixelSize(10);painter.setFont(smaller);painter.setPen(QColor("#a0a0a0"));
+        painter.drawText(QRect(rect.x(),rect.center().y(),rect.width(),QFontMetrics(smaller).height()),Qt::AlignCenter,suffix);
+        painter.setFont(font);
+    }
+}
 // QComboBox's platform delegate measures menu entries differently from list-view rows.
 class SelectOption final : public QStyledItemDelegate {
 public:
     explicit SelectOption(QComboBox* box):QStyledItemDelegate(box),box(box){}
     QSize sizeHint(const QStyleOptionViewItem& option,const QModelIndex& index)const override{
         auto size=QStyledItemDelegate::sizeHint(option,index);
+        if(!index.data(SelectSecondaryTextRole).toString().isEmpty()){size.setHeight(36);return size;}
         const int available=qMax(1,box->width()-34);
         const int wrappedHeight=option.fontMetrics.boundingRect(QRect(0,0,available,0),Qt::TextWordWrap|Qt::TextWrapAnywhere,index.data().toString()).height();
         size.setHeight(option.fontMetrics.horizontalAdvance(index.data().toString())<=available ? 36 : qMax(36,wrappedHeight+22));
@@ -81,8 +99,10 @@ public:
         const bool active=option.state.testFlag(QStyle::State_Selected);
         p->save();p->setClipRect(option.rect);
         p->fillRect(option.rect,active?QColor("#353535"):QColor("#242424"));
-        p->setFont(option.font);p->setPen(active || index.row()==box->currentIndex()?Qt::white:QColor("#a0a0a0"));
-        p->drawText(option.rect.adjusted(17,0,-17,0),Qt::AlignLeft|Qt::AlignVCenter|Qt::TextWordWrap|Qt::TextWrapAnywhere,index.data().toString());
+        p->setFont(option.font);const QColor foreground=active || index.row()==box->currentIndex()?Qt::white:QColor("#a0a0a0");p->setPen(foreground);
+        const auto suffix=index.data(SelectSecondaryTextRole).toString();
+        if(!suffix.isEmpty())drawSelectSecondaryText(*p,option.rect.adjusted(6,0,-6,0),index.data().toString(),suffix,foreground);
+        else p->drawText(option.rect.adjusted(17,0,-17,0),Qt::AlignLeft|Qt::AlignVCenter|Qt::TextWordWrap|Qt::TextWrapAnywhere,index.data().toString());
         p->restore();
     }
 private:
@@ -90,6 +110,13 @@ private:
 };
 class SelectField final : public QComboBox {
 public:
+    void paintEvent(QPaintEvent* event) override {
+        const auto suffix=currentData(SelectSecondaryTextRole).toString();
+        if(suffix.isEmpty()){QComboBox::paintEvent(event);return;}
+        QStylePainter painter(this);QStyleOptionComboBox option;initStyleOption(&option);
+        painter.drawComplexControl(QStyle::CC_ComboBox,option);
+        drawSelectSecondaryText(painter,rect().adjusted(6,0,-6,0),currentText(),suffix,QColor("#ededed"));
+    }
     void showPopup() override {
         if(!count())return;
         setProperty("expanded",true);style()->unpolish(this);style()->polish(this);

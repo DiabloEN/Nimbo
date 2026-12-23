@@ -10,9 +10,19 @@ namespace ServerLinks {
 struct Link {
     QUrl origin;
     QString code;
+    bool shortPath=false;
 };
 
-inline QString invitation(const QUrl& origin,const QString& code) {
+inline bool shortCode(const QString& code) {
+    static const QRegularExpression pattern(QStringLiteral("\\A[A-Za-z0-9_-]{16}\\z"));
+    return pattern.match(code).hasMatch();
+}
+inline bool possibleShortInvitation(const QUrl& url) {
+    const auto path=url.path(QUrl::FullyDecoded);
+    return path.startsWith('/') && shortCode(path.mid(1));
+}
+inline QString invitation(const QUrl& origin,const QString& code,bool shortRoute=false) {
+    if(shortRoute && shortCode(code))return origin.toString()+"/"+code;
     return origin.toString()+"/#/invite/"+QString::fromLatin1(QUrl::toPercentEncoding(code,"!'()*"));
 }
 inline QString returnLink(const QUrl& origin) { return origin.toString(); }
@@ -24,7 +34,15 @@ inline std::optional<Link> read(const QString& text) {
     for(const auto& token:text.trimmed().split(space,Qt::SkipEmptyParts)){
         if(!token.startsWith("https://",Qt::CaseInsensitive) && !token.startsWith("http://",Qt::CaseInsensitive))continue;
         const auto hash=token.indexOf('#');
-        if(hash<0)continue;
+        if(hash<0){
+            const auto pathStart=token.indexOf('/',token.indexOf("://")+3);
+            if(pathStart<0)continue;
+            const auto code=token.mid(pathStart+1);
+            if(!shortCode(code))continue;
+            const auto origin=DesktopProfile::origin(token.left(pathStart));
+            if(!origin.isEmpty())return Link{origin,code,true};
+            continue;
+        }
         const auto origin=DesktopProfile::origin(token.left(hash));
         if(origin.isEmpty())continue;
         const auto route=token.mid(hash+1);

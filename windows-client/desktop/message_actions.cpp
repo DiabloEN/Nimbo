@@ -3,6 +3,8 @@
 #include "ui.h"
 #include "message_input.h"
 #include "message_text.h"
+#include <QTextBrowser>
+#include "message_row.h"
 #include "wrap_layout.h"
 
 namespace {
@@ -279,12 +281,17 @@ void DesktopWindow::appendPendingRows(){
         bool delivered=false;
         for(auto value:lastMessages)if(value.toObject()["clientId"]==key){delivered=true;break;}
         if(delivered)continue;
-        auto* item=new QListWidgetItem(messages);auto* row=new QWidget;
-        auto* line=new QHBoxLayout(row);line->setContentsMargins(6,10,6,14);line->setSpacing(12);
-        auto* avatar=Ui::text("");avatar->setPixmap(Ui::avatar(self["name"].toString(),avatars.value(selfId),34));line->addWidget(avatar,0,Qt::AlignTop);
-        auto* stack=new QVBoxLayout;line->addLayout(stack,1);auto* meta=new QHBoxLayout;
-        meta->addWidget(Ui::text(self["name"].toString(),"font-weight:500"));meta->addWidget(Ui::text(UiText::OnlyVisibleToYou(),"font-size:11px;color:#999"));meta->addStretch();stack->addLayout(meta);
-        const auto text=pending.fields["text"].toString();if(!text.isEmpty())stack->addWidget(Ui::text(text));
+        auto* item=new QListWidgetItem(messages);auto* row=new MessageRow;
+        row->setAccessibleName(UiText::MessageFrom()+self["name"].toString());
+        row->portrait->setPixmap(Ui::avatar(self["name"].toString(),avatars.value(selfId),MessageRow::avatarSize));
+        auto* stack=row->body;auto* meta=row->heading;
+        meta->addWidget(Ui::text(self["name"].toString(),Ui::nicknameStyle(self,"font-size:13px;font-weight:500")));
+        meta->addWidget(Ui::text(UiText::OnlyVisibleToYou(),"font-size:10px;color:#737373"));meta->addStretch();
+        const auto text=pending.fields["text"].toString();
+        if(!text.isEmpty()){
+            auto* body=Ui::text(text,"color:#c8c8c8;font-size:13px");
+            body->setWordWrap(true);stack->addWidget(body);
+        }
         for(const auto& path:pending.files){QFileInfo file(path);stack->addWidget(Ui::text(file.fileName()+"   "+fileSize(file.size())));}
         auto* status=Ui::text(pending.error.isEmpty()?QString(UiText::Uploading1()).arg(pending.percent):UiText::NotSent());
         status->setObjectName("upload-"+key);stack->addWidget(status);
@@ -384,18 +391,16 @@ void DesktopWindow::acknowledgeVisibleMentions(){
         if(!area.intersects(messages->viewport()->rect()))continue;
         const auto mentions=message["mentions"].toArray();
         auto* row=messages->itemWidget(item);
-        auto* body=row?row->findChild<QLabel*>("messageBody"):nullptr;
+        auto* body=row?row->findChild<QTextBrowser*>("messageBody"):nullptr;
         for(auto entry:mentions){
             const auto tag=entry.toObject();
             if(!body||!MessageText::addressed(tag,self))continue;
-            QTextDocument doc;doc.setDefaultFont(body->font());doc.setDocumentMargin(0);
-            doc.setHtml(body->text());doc.setTextWidth(body->width());doc.size();
-            const auto block=doc.findBlock(tag["start"].toInt());
+            const auto block=body->document()->findBlock(tag["start"].toInt());
             if(!block.isValid())break;
             const auto line=block.layout()->lineForTextPosition(tag["start"].toInt()-block.position());
             if(!line.isValid())break;
-            const auto pos=body->mapTo(messages->viewport(),QPoint());
-            area=QRect(pos.x(),pos.y()+qFloor(block.layout()->position().y()+line.y()),body->width(),qCeil(line.height()));
+            const auto pos=body->viewport()->mapTo(messages->viewport(),QPoint());
+            area=QRect(pos.x(),pos.y()+qFloor(block.layout()->position().y()+line.y()),body->viewport()->width(),qCeil(line.height()));
             break;
         }
         const auto intersection=area.intersected(messages->viewport()->rect());

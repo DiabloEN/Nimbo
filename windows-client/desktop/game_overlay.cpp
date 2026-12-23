@@ -502,6 +502,12 @@ void DesktopWindow::renderOverlaySettings(QVBoxLayout* body) {
         auto* amount=Ui::text(caption(overlayPrefs.*setting));amount->setWordWrap(true);
         opacityGrid->addWidget(amount,0,column,Qt::AlignBottom);
         auto* slider=new QSlider(Qt::Horizontal);slider->setAccessibleName(label);slider->setObjectName(key);
+        slider->setFixedHeight(22);slider->setCursor(Qt::PointingHandCursor);
+        slider->setStyleSheet("QSlider{background:transparent;padding:0;border:0}"
+            "QSlider::groove:horizontal{height:4px;background:#626262;border-radius:2px}"
+            "QSlider::sub-page:horizontal{background:#66aaf0;border-radius:2px}"
+            "QSlider::handle:horizontal{width:14px;margin:-5px 0;background:#81beff;border-radius:7px}"
+            "QSlider::handle:horizontal:hover,QSlider::handle:horizontal:focus{background:#c2e1ff}");
         amount->setBuddy(slider);
         slider->setRange(minimum,100);slider->setValue(overlayPrefs.*setting);opacityGrid->addWidget(slider,1,column);
         connect(slider,&QSlider::valueChanged,slider,[this,amount,caption,change,key,setting](int value){

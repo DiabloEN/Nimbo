@@ -13,7 +13,7 @@ void DesktopWindow::renderAdmin(QVBoxLayout* body,const QString& section){
     if(section=="channels"){
         body->addWidget(new ChannelEditor(api,workspace,[this](const QJsonObject& data){renderWorkspace(data);}));
     }else if(section=="roles"){
-        body->addWidget(new RoleEditor(api,workspace,self,[this](const QJsonObject& data){renderWorkspace(data);}));
+        body->addWidget(new RoleEditor(api,workspace,self,[this](const QJsonObject& data){renderWorkspace(data);},dataPath+"/desktop.ini"));
     }else if(section=="members"){
         body->addWidget(new MemberSettings(*this));
     }else if(section=="files"){

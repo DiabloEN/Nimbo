@@ -6,11 +6,17 @@
 #include <cmath>
 
 namespace CallGallery {
+inline constexpr int gutter=8;
 struct Fit {
     int columns=1;
     int rows=0;
     int gap=0;
     QSize tile{0,0};
+    int extraWidth=0;
+    int extraHeight=0;
+    QSize tileAt(int index) const {
+        return tile+QSize(int(index%columns<extraWidth),int(index/columns<extraHeight));
+    }
 };
 
 // Same maximum-width search and aspect-ratio limits as the web call gallery.
@@ -38,6 +44,26 @@ inline Fit fit(QSize area,int count,bool screens=false) {
     }
     const int rows=(count+columns-1)/columns;
     return {columns,rows,gap,{tile,qMax(1,qMin(tile,(height-(rows-1)*gap)/rows))}};
+}
+
+// Preserve the fitted grid, but extend participant backgrounds to the complete
+// lane. The painted avatar and video retain their own aspect ratio. Distribute
+// the last whole pixels between rows/columns so the outside gutters stay exact.
+inline Fit fillParticipants(QSize area,int count) {
+    auto layout=fit(area,count);
+    if(layout.rows<=0)return layout;
+    // Keep the ordinary grid's spacing identical to the outside gutter.
+    // Only a stage too small for one pixel per tile can reduce this spacing.
+    const int maxColumnGap=layout.columns>1?(area.width()-layout.columns)/(layout.columns-1):gutter;
+    const int maxRowGap=layout.rows>1?(area.height()-layout.rows)/(layout.rows-1):gutter;
+    layout.gap=qBound(0,qMin(maxColumnGap,maxRowGap),gutter);
+    const int width=area.width()-(layout.columns-1)*layout.gap;
+    const int height=area.height()-(layout.rows-1)*layout.gap;
+    if(width<layout.columns||height<layout.rows)return layout;
+    layout.tile={width/layout.columns,height/layout.rows};
+    layout.extraWidth=width%layout.columns;
+    layout.extraHeight=height%layout.rows;
+    return layout;
 }
 
 struct Areas {

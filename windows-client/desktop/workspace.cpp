@@ -364,7 +364,7 @@ void DesktopWindow::buildWorkspace() {
     notifyButton=action("sound-off",UiText::ChannelNotifications(),26);headerLayout->addWidget(notifyButton);headerLayout->addStretch();
     backButton=new QPushButton(UiText::BackToRoom());backButton->setIcon(icon("back"));backButton->setContentsMargins(0,0,32,0);backButton->setStyleSheet("QPushButton{background:transparent;border:0;font-size:12px;padding:8px} QPushButton:hover,QPushButton:focus{background:#202020}");headerLayout->addWidget(backButton);backButton->hide();
     column->addWidget(header);content=new QStackedWidget;column->addWidget(content,1);
-    roomPage=new QWidget;roomColumns=new QHBoxLayout(roomPage);roomColumns->setContentsMargins(0,0,0,0);roomColumns->setSpacing(8);content->addWidget(roomPage);
+    roomPage=new QWidget;roomColumns=new QHBoxLayout(roomPage);roomColumns->setContentsMargins(0,0,0,0);roomColumns->setSpacing(CallGallery::gutter);content->addWidget(roomPage);
     callPane=new QWidget(roomPage);callLayout=new QVBoxLayout(callPane);callLayout->setContentsMargins(0,0,0,0);callLayout->setSpacing(6);roomColumns->addWidget(callPane,1);
     chatPane=new QWidget(roomPage);chatPane->setObjectName("roomChatPane");roomLayout=new QVBoxLayout(chatPane);roomLayout->setContentsMargins(0,0,0,0);roomLayout->setSpacing(6);roomColumns->addWidget(chatPane,1);
     chatHeader=new QWidget(chatPane);chatHeader->setObjectName("roomChatHeader");chatHeader->setStyleSheet("QWidget#roomChatHeader{background:transparent}");auto* chatHeading=new QHBoxLayout(chatHeader);chatHeading->setContentsMargins(6,0,0,0);chatHeading->setSpacing(9);
@@ -886,10 +886,10 @@ void DesktopWindow::layoutMemberPanel(){
     memberSpacer->setVisible(width()>800 && column>0);
     const int inset=width()>=1700?52:width()<=1200?17:32;
     const bool split=kind=="voice"&&conversationAvailable();
-    headerLayout->setContentsMargins(room?(split?8:stageInset):inset,0,room?0:inset,0);
-    // The split call layout already separates the stage and dock by three pixels.
-    // Fill the remaining area up to the same eight-pixel gutter as the sides.
-    emptyRoom->parentWidget()->layout()->setContentsMargins(split?0:stageInset,split?0:2,0,split?5:16);
+    headerLayout->setContentsMargins(room?(split?8:stageInset):inset,room&&split?3:0,room?0:inset,0);
+    // The call container provides the common eight-pixel gutter. No second
+    // inset inside the gallery may separate the visible cards from the dock.
+    emptyRoom->parentWidget()->layout()->setContentsMargins(split?0:stageInset,split?0:2,0,split?0:16);
     memberPanel->setVisible(column>0);
     if(column>0){
         memberPanel->setGeometry(258,8,column,qMax(0,page->height()-16));memberPanel->raise();
@@ -1118,7 +1118,8 @@ void DesktopWindow::refreshStage(){
     musicListenersStrip.clear();screenViewersStrip.clear();clear(cardLayout);frameHosts.clear();
     if(people.isEmpty())return;
     const auto areas=CallGallery::split(available,screenCount);
-    const auto peopleFit=CallGallery::fit(areas.people,people.size()+int(!local));
+    const int peopleCount=people.size()+int(!local);
+    const auto peopleFit=screenCount?CallGallery::fit(areas.people,peopleCount):CallGallery::fillParticipants(areas.people,peopleCount);
     auto screenFit=CallGallery::fit(areas.screens,screenCount,true);
     if(screenCount>1 && screenFit.rows*screenFit.tile.height()+(screenFit.rows-1)*screenFit.gap>areas.screens.height()){
         const int scrollbar=stage->style()->pixelMetric(QStyle::PM_ScrollBarExtent);
@@ -1166,7 +1167,7 @@ void DesktopWindow::refreshStage(){
         const bool mine=local && identity==callIdentity;
         const bool speak=person["speaking"].toBool() && person["mic"].toBool();
         QString camera=identity+"/camera",screen=identity+"/screen";bool cam=local&&trackFrames.contains(camera),share=local&&trackFrames.contains(screen);
-        auto* tile=new VoiceCard(peopleFit.tile,name,id==selfId,speak,person["micKnown"].toBool()&&!person["mic"].toBool(),avatars.value(id),cam);
+        auto* tile=new VoiceCard(peopleFit.tileAt(peopleLane.count),name,id==selfId,speak,person["micKnown"].toBool()&&!person["mic"].toBool(),avatars.value(id),cam);
         tile->setProperty("connectionIdentity",identity);
         if(cam)tile->setFrame(trackFrames.value(camera));frameHosts[camera]=tile;
         if(cam && !mine){
@@ -1250,7 +1251,7 @@ void DesktopWindow::refreshStage(){
         }
     }
     refreshStreamSound();
-    if(!local&&!people.isEmpty()){auto* enter=new QPushButton(showProgress?UiText::ConnectingToTheConversation():UiText::Join());enter->setEnabled(!connecting);enter->setIcon(icon("plus"));enter->setFixedSize(peopleFit.tile);peopleLane.append(enter);connect(enter,&QPushButton::clicked,this,&DesktopWindow::join);}
+    if(!local&&!people.isEmpty()){auto* enter=new QPushButton(showProgress?UiText::ConnectingToTheConversation():UiText::Join());enter->setEnabled(!connecting);enter->setIcon(icon("plus"));enter->setFixedSize(peopleFit.tileAt(peopleLane.count));peopleLane.append(enter);connect(enter,&QPushButton::clicked,this,&DesktopWindow::join);}
 }
 bool DesktopWindow::eventFilter(QObject* o,QEvent* event){
     if(o==content && event->type()==QEvent::Resize && !status->isHidden())positionNotice();
@@ -1425,8 +1426,8 @@ void DesktopWindow::layoutForWidth(){
     layoutMemberPanel();
     const bool split=kind=="voice"&&conversationAvailable();
     const bool headerInCall=split&&view=="room";
-    header->setFixedHeight(headerInCall?54:62);
-    callLayout->setSpacing(headerInCall?3:6);
+    header->setFixedHeight(headerInCall?51:62);
+    callLayout->setSpacing(headerInCall?CallGallery::gutter:6);
     if(headerInCall && header->parentWidget()!=callPane){callLayout->insertWidget(0,header);header->show();}
     if(!headerInCall && header->parentWidget()==callPane){shellColumn->insertWidget(0,header);header->show();}
     const bool vertical=split && width()<=800;

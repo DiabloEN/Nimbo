@@ -27,7 +27,7 @@ public:
     }
     void setFrame(const QImage& img){frame=img;update();}
     QRect videoRect() const{return QRect(0,0,width(),screen?qMax(0,height()-screenCaptionHeight()):height());}
-    int controlSize() const{return width()<114?qBound(13,qRound(width()*.23),26):32;}
+    int controlSize() const{return scale()<114?qBound(13,qRound(scale()*.23),26):32;}
     void addOverlay(QPushButton* button,bool always=false){
         button->setParent(this);
         if(screen){
@@ -83,7 +83,7 @@ protected:
                 p.save();if(!screen){p.translate(slot.width(),0);p.scale(-1,1);}p.drawImage(target,frame);p.restore();
             }
         }
-        const int gap=width()<68?1:qBound(2,qRound(width()*.035),14);
+        const int gap=scale()<68?1:qBound(2,qRound(scale()*.035),14);
         const int avatarY=qMax(0,(height()-musicHeight()-avatarSize()-gap-labelHeight())/2);
         if(!visual)p.drawPixmap((width()-avatarSize())/2,avatarY,portrait);
         const int labelY=screen?height()-screenCaptionHeight():visual?height()-musicHeight()-labelHeight()-captionPadding():avatarY+avatarSize()+gap;
@@ -120,18 +120,19 @@ protected:
         }
     }
 private:
+    int scale() const{return screen?width():qMin(width(),height());}
     int inset() const{return qRound(width()*.05);}
-    int indicatorSize() const{return qBound(8,qRound(width()*.09),14);}
-    int avatarSize() const{return qMax(1,qMin(height()/2,qBound(12,qRound(width()*.22),80)));}
-    int labelFontSize() const{return width()<68?8:qBound(9,qRound(width()*.055),15);}
+    int indicatorSize() const{return qBound(8,qRound(scale()*.09),14);}
+    int avatarSize() const{return qMax(1,qMin(height()/2,qBound(12,qRound(scale()*.22),80)));}
+    int labelFontSize() const{return scale()<68?8:qBound(9,qRound(scale()*.055),15);}
     int labelHeight() const{return qCeil(labelFontSize()*1.25);}
     int captionMargin() const{return screen?qBound(4,qRound(width()*.035),17):inset();}
-    int captionPadding() const{return qBound(3,qRound(width()*.025),12);}
+    int captionPadding() const{return qBound(3,qRound(scale()*.025),12);}
     int screenCaptionHeight() const{return qMin(height(),qBound(30,qRound(width()*.1),48));}
     int musicHeight() const{return musicControls?qMin(height()/2,44):0;}
     void positionIndicator(){state->setGeometry(qMax(0,width()-inset()-indicatorSize()-indicatorOffset),inset(),indicatorSize(),indicatorSize());}
     void scaleControl(QPushButton* button){
-        if(width()>=114)return;
+        if(scale()>=114)return;
         const int size=controlSize();button->setFixedSize(size,size);button->setIconSize({qRound(size*.7),qRound(size*.7)});
     }
     void positionMusicControls(){

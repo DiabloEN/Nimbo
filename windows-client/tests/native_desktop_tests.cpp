@@ -3046,6 +3046,11 @@ private slots:
         QCOMPARE(fit({1400,600},1).tile,QSize(1066,600));
         QCOMPARE(fit({828,740},1).tile,QSize(828,740));
         QCOMPARE(fit({828,740},4).tile,QSize(407,363));
+        QCOMPARE(fillParticipants({574,633},1).tile,QSize(574,633));
+        QCOMPARE(fillParticipants({1132,813},1).tile,QSize(1132,813));
+        QCOMPARE(fillParticipants({1132,813},2).gap,8);
+        QCOMPARE(fillParticipants({1132,631},2).gap,8);
+        QCOMPARE(fillParticipants({1132,813},4).gap,8);
         QCOMPARE(fit({0,500},9).rows,0);
         QCOMPARE(fit({500,500},0).rows,0);
         for(const auto area:{QSize(1200,650),QSize(320,450),QSize(320,90),QSize(1900,850),QSize(620,250)}){
@@ -3061,6 +3066,10 @@ private slots:
                     const auto proposed=qMin(double(area.width()-(columns-1)*layout.gap)/columns,double(area.height()-(rows-1)*layout.gap)/rows*16./9.);
                     QVERIFY(layout.tile.width()+1>proposed);
                 }
+                const auto filled=fillParticipants(area,count);
+                QCOMPARE(filled.columns,layout.columns);QCOMPARE(filled.rows,layout.rows);
+                QCOMPARE(filled.columns*filled.tile.width()+filled.extraWidth+(filled.columns-1)*filled.gap,area.width());
+                QCOMPARE(filled.rows*filled.tile.height()+filled.extraHeight+(filled.rows-1)*filled.gap,area.height());
             }
         }
         const auto wide=split({1200,500},1);
@@ -4959,7 +4968,7 @@ private slots:
     }
     void callStageDockGap(){
         QTemporaryDir root;QVERIFY(root.isValid());DesktopWindow w(root.path(),true);
-        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1440,900);w.show();
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1152,780);w.show();
         w.pages->setCurrentIndex(1);w.openView("room");
         const QJsonObject me{{"id","atlas"},{"name","Атлас"},{"role","owner"}};
         const QJsonObject luna{{"id","luna"},{"name","Луна"},{"role","member"}};
@@ -4968,17 +4977,11 @@ private slots:
         w.callOrigin=w.api.server.toString();w.activeVoice="talk";w.callIdentity="atlas.demo";w.inCall=true;
         w.renderWorkspace({{"name","Тихая гавань"},{"selfId","atlas"},{"members",QJsonArray{me,luna,guest}},
                            {"channels",QJsonArray{room}},{"voiceChat",true}});
-        auto* viewport=static_cast<QScrollArea*>(w.stage)->viewport();
-        auto* stageLayout=w.emptyRoom->parentWidget()->layout();
+        const bool baseline=qEnvironmentVariableIsSet("NIMBO_QA_STAGE_BASELINE");
         auto* sidebar=w.findChild<QWidget*>("sidebar");QVERIFY(sidebar);
         const auto rect=[&](QWidget* widget){return QRect(widget->mapTo(&w,QPoint()),widget->size());};
-        const auto gallery=[&]{
-            QRect bounds;
-            for(auto tile:w.frameHosts)if(tile&&tile->isVisible())bounds=bounds.united(rect(tile));
-            return bounds;
-        };
         const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
-        for(auto size:{QSize(1440,900),QSize(2560,1440)}){
+        for(auto size:{QSize(1152,780),QSize(1808,960)}){
             w.resize(size);
             for(bool expanded:{false,true}){
                 w.setMemberPanel(expanded,false);
@@ -4986,41 +4989,118 @@ private slots:
                     w.liveRoster={};
                     if(count>=2)w.liveRoster.append(QJsonObject{{"identity","luna.demo"},{"name","Луна"},{"mic",true}});
                     if(count>=3)w.liveRoster.append(QJsonObject{{"identity","guest.demo"},{"name","Гость"},{"mic",true}});
-                    w.stageSignature.clear();w.refreshStage();QTest::qWait(100);
-                    const auto margins=stageLayout->contentsMargins();
-                    QCOMPARE(margins.bottom()+w.callLayout->spacing(),w.roomColumns->spacing());
-                    QCOMPARE(margins.bottom(),5);
-                    const auto dock=rect(w.dock),header=rect(w.header),chat=rect(w.chatPane),stage=rect(viewport);
-                    const auto after=gallery();QVERIFY(!after.isEmpty());
+                    w.stageSignature.clear();w.refreshStage();QTest::qWait(160);w.refreshStage();QTest::qWait(60);
                     QCOMPARE(w.frameHosts.size(),count);
+                    QCOMPARE(w.size(),size);
+                    const auto shot=w.grab().toImage().convertToFormat(QImage::Format_RGB32);
+                    QCOMPARE(shot.size(),size);
+                    const auto title=rect(w.title),dock=rect(w.dock),chat=rect(w.chatPane);
+                    int titleBottom=-1;
+                    for(int y=title.top();y<=title.bottom();++y)for(int x=title.left();x<=title.right();++x)
+                        if(shot.pixelColor(x,y).value()>100)titleBottom=y;
+                    QVERIFY(titleBottom>=title.top());
+                    QRect bounds;
+                    for(auto tile:w.frameHosts)if(tile&&tile->isVisible()){
+                        const QRect area=rect(tile);bounds=bounds.united(area);
+                        const auto color=shot.pixelColor(area.center().x(),area.top());
+                        QCOMPARE(color,QColor("#151515"));
+                        QCOMPARE(shot.pixelColor(area.center().x(),area.bottom()),color);
+                        QCOMPARE(shot.pixelColor(area.left(),area.center().y()),color);
+                        QCOMPARE(shot.pixelColor(area.right(),area.center().y()),color);
+                    }
+                    QVERIFY(!bounds.isEmpty());
+                    const int above=bounds.top()-titleBottom-1;
+                    const int below=dock.top()-bounds.bottom()-1;
+                    const int left=bounds.left()-(rect(expanded?w.memberPanel:sidebar).right()+1);
+                    const int right=chat.left()-bounds.right()-1;
                     const auto name=QString("stage-%1x%2-%3-%4").arg(size.width()).arg(size.height()).arg(count).arg(expanded?"open":"closed");
-                    if(!dir.isEmpty())QVERIFY(w.grab().save(dir+"/"+name+".png"));
-
-                    // Restore the former 16-pixel stage margin for a controlled comparison.
-                    auto beforeMargins=margins;beforeMargins.setBottom(16);
-                    stageLayout->setContentsMargins(beforeMargins);w.refreshStage();QTest::qWait(100);
-                    QCOMPARE(stageLayout->contentsMargins().bottom(),16);
-                    const auto before=gallery();QVERIFY(!before.isEmpty());
-                    QCOMPARE(rect(w.dock),dock);QCOMPARE(rect(w.header),header);QCOMPARE(rect(w.chatPane),chat);
-                    QCOMPARE(rect(viewport),stage);
-                    if(!dir.isEmpty()&&count==1&&!expanded)QVERIFY(w.grab().save(dir+"/"+name+"-before.png"));
-                    stageLayout->setContentsMargins(margins);w.refreshStage();QTest::qWait(100);
-                    QCOMPARE(gallery(),after);
-
-                    const int below=dock.top()-after.bottom()-1;
-                    const int oldBelow=dock.top()-before.bottom()-1;
-                    const int left=after.left()-(rect(expanded?w.memberPanel:sidebar).right()+1);
-                    const int right=chat.left()-after.right()-1;
-                    qInfo()<<size<<expanded<<count<<"left/right"<<left<<right<<"bottom"<<oldBelow<<"->"<<below
-                           <<"cards"<<before<<"->"<<after<<"dock"<<dock;
-                    QVERIFY(below>=8&&below<=oldBelow);
-                    if(after.height()==stage.height()-5)QCOMPARE(below,8);
-                    if(count==1&&size.width()==2560){
-                        QCOMPARE(left,8);QCOMPARE(right,8);QCOMPARE(oldBelow,19);QCOMPARE(below,8);
-                        QCOMPARE(before.top(),after.top());QCOMPARE(after.height()-before.height(),11);
+                    if(!dir.isEmpty())QVERIFY(shot.save(dir+"/"+name+(baseline?"-before.png":".png")));
+                    qInfo()<<size<<expanded<<count<<"visible top,left,right,bottom"<<above<<left<<right<<below<<"cards"<<bounds;
+                    if(!baseline){
+                        QVERIFY(qAbs(above-20)<=2);QCOMPARE(left,8);QCOMPARE(right,8);QCOMPARE(below,8);
+                        QCOMPARE(w.callLayout->spacing(),8);
+                        if(count==1){
+                            const QImage source=[] {QImage image(320,180,QImage::Format_RGB32);image.fill(QColor("#19d468"));return image;}();
+                            const auto cameraKey=w.callIdentity+"/camera",screenKey=w.callIdentity+"/screen";
+                            w.trackFrames[cameraKey]=source;w.stageSignature.clear();w.refreshStage();QTest::qWait(80);
+                            auto* camera=static_cast<VoiceCard*>(w.frameHosts.value(cameraKey).data());QVERIFY(camera);
+                            QCOMPARE(camera->objectName(),QString("cameraCard"));QCOMPARE(rect(camera),bounds);
+                            auto verifyFrame=[&](VoiceCard* tile){
+                                const auto slot=tile->videoRect();const auto fitted=source.size().scaled(slot.size(),Qt::KeepAspectRatio);
+                                QRect video(QPoint(),fitted);video.moveCenter(slot.center());
+                                const auto painted=tile->grab().toImage().convertToFormat(QImage::Format_RGB32);
+                                const auto middle=video.center();QCOMPARE(painted.pixelColor(middle),QColor("#19d468"));
+                                if(video.left()>2)QCOMPARE(painted.pixelColor(video.left()-2,middle.y()),QColor("#050505"));
+                                if(video.top()>2)QCOMPARE(painted.pixelColor(middle.x(),video.top()-2),QColor("#050505"));
+                            };
+                            verifyFrame(camera);if(QTest::currentTestFailed())return;
+                            if(!dir.isEmpty())QVERIFY(w.grab().save(dir+"/"+name+"-camera.png"));
+                            w.trackFrames[screenKey]=source;w.stageSignature.clear();w.refreshStage();QTest::qWait(80);
+                            camera=static_cast<VoiceCard*>(w.frameHosts.value(cameraKey).data());
+                            auto* screen=static_cast<VoiceCard*>(w.frameHosts.value(screenKey).data());
+                            QVERIFY(camera&&screen);QVERIFY(!rect(camera).intersects(rect(screen)));
+                            verifyFrame(camera);if(QTest::currentTestFailed())return;
+                            verifyFrame(screen);if(QTest::currentTestFailed())return;
+                            if(!dir.isEmpty())QVERIFY(w.grab().save(dir+"/"+name+"-share.png"));
+                            w.trackFrames.clear();w.stageSignature.clear();w.refreshStage();QTest::qWait(80);
+                        }
                     }
                 }
             }
+        }
+        w.inCall=false;w.activeVoice.clear();w.openChannelChat("talk");
+    }
+    void callStageTileGutters(){
+        QTemporaryDir root;QVERIFY(root.isValid());DesktopWindow w(root.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1808,960);w.show();
+        w.pages->setCurrentIndex(1);w.openView("room");
+        const QJsonObject me{{"id","atlas"},{"name","Атлас"},{"role","owner"}};
+        const QJsonObject luna{{"id","luna"},{"name","Луна"},{"role","member"}};
+        const QJsonObject guest{{"id","guest"},{"name","Гость"},{"role","member"}};
+        const QJsonObject nova{{"id","nova"},{"name","Нова"},{"role","member"}};
+        const QJsonObject room{{"id","talk"},{"name","Разговорная"},{"kind","voice"},{"icon","chat"}};
+        w.callOrigin=w.api.server.toString();w.activeVoice="talk";w.callIdentity="atlas.demo";w.inCall=true;
+        w.renderWorkspace({{"name","Тихая гавань"},{"selfId","atlas"},{"members",QJsonArray{me,luna,guest,nova}},
+                           {"channels",QJsonArray{room}},{"voiceChat",true}});
+        const bool baseline=qEnvironmentVariableIsSet("NIMBO_QA_STAGE_BASELINE");
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        const auto rect=[&](QWidget* widget){return QRect(widget->mapTo(&w,QPoint()),widget->size());};
+        struct Scenario {QSize size;int count,horizontal,vertical;QString name;};
+        const QList<Scenario> cases{{{1808,960},2,0,1,"vertical"},{{1808,780},2,1,0,"horizontal"},{{1808,960},4,2,2,"grid"}};
+        for(const auto& scenario:cases){
+            w.resize(scenario.size);w.setMemberPanel(false,false);
+            w.liveRoster={QJsonObject{{"identity","luna.demo"},{"name","Луна"},{"mic",true}}};
+            if(scenario.count==4){
+                w.liveRoster.append(QJsonObject{{"identity","guest.demo"},{"name","Гость"},{"mic",true}});
+                w.liveRoster.append(QJsonObject{{"identity","nova.demo"},{"name","Нова"},{"mic",true}});
+            }
+            w.stageSignature.clear();w.refreshStage();QTest::qWait(160);w.refreshStage();QTest::qWait(60);
+            QCOMPARE(w.size(),scenario.size);QCOMPARE(w.frameHosts.size(),scenario.count);
+            const auto shot=w.grab().toImage().convertToFormat(QImage::Format_RGB32);
+            QList<QRect> tiles;for(auto tile:w.frameHosts)if(tile&&tile->isVisible())tiles.append(rect(tile));
+            QCOMPARE(tiles.size(),scenario.count);
+            QList<int> horizontal,vertical;
+            const QColor fill("#151515"),background("#080808");
+            for(const auto& a:tiles)for(const auto& b:tiles){
+                if(a.right()<b.left()&&a.top()==b.top()){
+                    const int y=qMin(a.bottom(),b.bottom())/2+a.top()/2;
+                    const int gap=b.left()-a.right()-1;
+                    QCOMPARE(shot.pixelColor(a.right(),y),fill);QCOMPARE(shot.pixelColor(b.left(),y),fill);
+                    for(int x=a.right()+1;x<b.left();++x)QCOMPARE(shot.pixelColor(x,y),background);
+                    horizontal.append(gap);
+                }
+                if(a.bottom()<b.top()&&a.left()==b.left()){
+                    const int x=(a.left()+qMin(a.right(),b.right()))/2;
+                    const int gap=b.top()-a.bottom()-1;
+                    QCOMPARE(shot.pixelColor(x,a.bottom()),fill);QCOMPARE(shot.pixelColor(x,b.top()),fill);
+                    for(int y=a.bottom()+1;y<b.top();++y)QCOMPARE(shot.pixelColor(x,y),background);
+                    vertical.append(gap);
+                }
+            }
+            QCOMPARE(horizontal.size(),scenario.horizontal);QCOMPARE(vertical.size(),scenario.vertical);
+            qInfo()<<scenario.name<<scenario.size<<"horizontal visible"<<horizontal<<"vertical visible"<<vertical;
+            if(!dir.isEmpty())QVERIFY(shot.save(dir+"/gutter-"+scenario.name+(baseline?"-before.png":".png")));
+            if(!baseline){for(int value:horizontal)QCOMPARE(value,8);for(int value:vertical)QCOMPARE(value,8);}
         }
         w.inCall=false;w.activeVoice.clear();w.openChannelChat("talk");
     }
@@ -5361,8 +5441,9 @@ private slots:
         auto matchesGallery=[&]{
             auto* gallery=restored.stageCards->findChild<QWidget*>("callPersonGallery");
             if(!gallery || !card("voiceCard") || !card("cameraCard"))return false;
-            const auto fitted=CallGallery::fit(gallery->size(),2);
-            return card("voiceCard")->size()==fitted.tile && card("cameraCard")->size()==fitted.tile;
+            const auto fitted=CallGallery::fillParticipants(gallery->size(),2);
+            const auto voice=card("voiceCard")->size(),camera=card("cameraCard")->size();
+            return (voice==fitted.tileAt(0)&&camera==fitted.tileAt(1))||(voice==fitted.tileAt(1)&&camera==fitted.tileAt(0));
         };
         QTRY_VERIFY(matchesGallery());
         auto wide=restored.size();restored.resize(850,wide.height());QTRY_VERIFY(matchesGallery());

@@ -1,15 +1,19 @@
 const aspectRatio = 16 / 9;
+export const CALL_GALLERY_GAP = 8;
 
 export function fitGallery(width: number, height: number, count: number) {
   if (width <= 0 || height <= 0 || count <= 0)
     return { columns: 1, rows: 0, tile: 0, gap: 0, line: 0, tileHeight: 0 };
 
-  // Keep the gaps proportional even when a narrow stage contains many participants.
-  const normalGap = count > 12 || width < 450 || height < 230 ? 6 : width < 800 ? 10 : 14;
-  const gap =
-    Math.floor(
-      Math.min(normalGap, Math.min(width, height) / Math.max(1, Math.sqrt(count) * 3)) * 16,
-    ) / 16;
+  // Keep the agreed spacing unless the available area cannot hold even one
+  // positive-size tile per participant with that gap.
+  const columnsWithGap = Math.floor((width + CALL_GALLERY_GAP) / (CALL_GALLERY_GAP + 1 / 16));
+  const rowsWithGap = Math.floor((height + CALL_GALLERY_GAP) / (CALL_GALLERY_GAP + 1 / 16));
+  const gap = columnsWithGap * rowsWithGap >= count
+    ? CALL_GALLERY_GAP
+    : Math.floor(
+        Math.min(CALL_GALLERY_GAP, Math.min(width, height) / Math.max(1, Math.sqrt(count) * 3)) * 16,
+      ) / 16;
   let best = 0;
   let columns = 1;
   for (let candidate = 1; candidate <= count; candidate++) {
@@ -36,5 +40,20 @@ export function fitGallery(width: number, height: number, count: number) {
     tile,
     gap,
     line: columns * tile + (columns - 1) * gap,
+  };
+}
+
+// A regular participant scene already has its outer spacing. Keep the fitted
+// column/row arrangement, but extend its card backgrounds to those boundaries.
+export function fillParticipantGallery(width: number, height: number, count: number) {
+  const layout = fitGallery(width, height, count);
+  if (!layout.tile) return layout;
+  const tile = Math.floor(((width - (layout.columns - 1) * layout.gap) / layout.columns) * 16) / 16;
+  const tileHeight = Math.floor(((height - (layout.rows - 1) * layout.gap) / layout.rows) * 16) / 16;
+  return {
+    ...layout,
+    tile,
+    tileHeight,
+    line: layout.columns * tile + (layout.columns - 1) * layout.gap,
   };
 }

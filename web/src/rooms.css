@@ -393,7 +393,7 @@
 .voice-layout > .topbar {
   grid-area: 1/1;
   height: auto;
-  padding-block: 26px 5px;
+  padding-block: 26px 8px;
   padding-left: 16px;
 }
 .voice-layout > .room-stage,
@@ -407,7 +407,7 @@
   min-width: 0;
   min-height: 0;
   margin: 0;
-  padding: 0 8px 8px;
+  padding: 8px;
   overflow: hidden;
 }
 .app-shell.has-member-panel .voice-layout .room-body .stage-content {

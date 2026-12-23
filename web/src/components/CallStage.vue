@@ -7,7 +7,7 @@ import ScreenAudioButton from './ScreenAudioButton.vue';
 import ScreenViewersStrip from './ScreenViewersStrip.vue';
 import type { VideoTile } from '../composables/useCall';
 import { screenSourceLabel } from '../composables/screenSource';
-import { fitGallery } from './callGallery';
+import { CALL_GALLERY_GAP, fillParticipantGallery, fitGallery } from './callGallery';
 
 type Person = {
   identity: string;
@@ -68,9 +68,18 @@ const screenSize = ref({ width: 0, height: 0 });
 const stacked = computed(
   () => stageSize.value.width < 700 || stageSize.value.width < stageSize.value.height * (16 / 9),
 );
-const personLayout = computed(() =>
-  fitGallery(personSize.value.width, personSize.value.height, props.people.length),
+const personLayout = computed(() => {
+  const layout = screenEntries.value.length ? fitGallery : fillParticipantGallery;
+  return layout(personSize.value.width, personSize.value.height, props.people.length);
+});
+const personScale = computed(() =>
+  Math.min(personLayout.value.tile, (personLayout.value.tileHeight * 16) / 9),
 );
+const extendedPersonVideo = computed(() => {
+  const { tile, tileHeight } = personLayout.value;
+  return !screenEntries.value.length &&
+    (tileHeight > tile + 1 / 16 || tile > (tileHeight * 16) / 9 + 1 / 16);
+});
 const screenLayout = computed(() => {
   const { width, height } = screenSize.value;
   const count = screenEntries.value.length;
@@ -93,11 +102,12 @@ const screenLayout = computed(() => {
     line: columns * tile + (columns - 1) * fitted.gap,
   };
 });
-function galleryStyle(layout: ReturnType<typeof fitGallery>) {
+function galleryStyle(layout: ReturnType<typeof fitGallery>, scale = layout.tile) {
   return {
     '--gallery-height': layout.tileHeight + 'px',
     '--gallery-line': `${layout.line}px`,
     '--gallery-tile': `${layout.tile}px`,
+    '--gallery-scale': `${scale}px`,
     '--gallery-gap': `${layout.gap}px`,
   };
 }
@@ -201,13 +211,14 @@ onBeforeUnmount(() => {
     ref="stage"
     class="call-grid call-stage-gallery"
     :class="{ 'sharing-stage': screenEntries.length, 'stacked-stage': stacked }"
+    :style="{ '--call-gallery-gap': `${CALL_GALLERY_GAP}px` }"
   >
     <div
       ref="personGallery"
       class="call-person-gallery"
-      :class="{ tiny: personLayout.tile < 114, micro: personLayout.tile < 68 }"
+      :class="{ tiny: personScale < 114, micro: personScale < 68, 'extended-video': extendedPersonVideo }"
     >
-      <div class="gallery-line" :style="galleryStyle(personLayout)">
+      <div class="gallery-line" :style="galleryStyle(personLayout, personScale)">
         <article
           v-for="person in people"
           :key="person.identity"
@@ -456,11 +467,10 @@ onBeforeUnmount(() => {
 }
 .call-stage-gallery.sharing-stage {
   grid-template: 'screens people' minmax(0, 1fr) / minmax(0, 3fr) minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--call-gallery-gap);
 }
 .call-stage-gallery.sharing-stage.stacked-stage {
   grid-template: 'screens' minmax(0, 3fr) 'people' minmax(0, 1fr) / minmax(0, 1fr);
-  gap: 6px;
 }
 .call-person-gallery,
 .call-screen-gallery {
@@ -505,15 +515,15 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: clamp(2px, calc(var(--gallery-tile) * 0.035), 14px);
+  gap: clamp(2px, calc(var(--gallery-scale) * 0.035), 14px);
   overflow: hidden;
 }
 .call-person-gallery .person-card .avatar {
-  width: clamp(12px, calc(var(--gallery-tile) * 0.22), 80px);
+  width: clamp(12px, calc(var(--gallery-scale) * 0.22), 80px);
   height: auto;
   aspect-ratio: 1;
   margin: 0;
-  font-size: clamp(8px, calc(var(--gallery-tile) * 0.07), 25px);
+  font-size: clamp(8px, calc(var(--gallery-scale) * 0.07), 25px);
 }
 .call-person-gallery .person-caption {
   max-width: 100%;
@@ -522,7 +532,7 @@ onBeforeUnmount(() => {
   padding: 0 5%;
 }
 .call-person-gallery .person-caption strong {
-  font-size: clamp(9px, calc(var(--gallery-tile) * 0.055), 15px);
+  font-size: clamp(9px, calc(var(--gallery-scale) * 0.055), 15px);
   line-height: 1.25;
   white-space: nowrap;
   overflow: hidden;
@@ -533,6 +543,9 @@ onBeforeUnmount(() => {
 }
 .call-person-gallery .with-camera .camera-slot :deep(video) {
   object-fit: cover;
+}
+.call-person-gallery.extended-video .with-camera .camera-slot :deep(video) {
+  object-fit: contain;
 }
 .call-person-gallery .with-camera .camera-slot {
   position: absolute;
@@ -545,7 +558,7 @@ onBeforeUnmount(() => {
   bottom: 0;
   left: 0;
   text-align: left;
-  padding: clamp(3px, calc(var(--gallery-tile) * 0.025), 12px) 5%;
+  padding: clamp(3px, calc(var(--gallery-scale) * 0.025), 12px) 5%;
   background: linear-gradient(transparent, #111d);
 }
 .call-person-gallery .person-state {
@@ -555,7 +568,7 @@ onBeforeUnmount(() => {
   z-index: 1;
 }
 .call-person-gallery .person-state :deep(svg) {
-  width: clamp(8px, calc(var(--gallery-tile) * 0.09), 14px);
+  width: clamp(8px, calc(var(--gallery-scale) * 0.09), 14px);
   height: auto;
 }
 .call-person-gallery .person-leave,
@@ -569,8 +582,8 @@ onBeforeUnmount(() => {
 .call-person-gallery.tiny .person-leave,
 .call-person-gallery.tiny .participant-volume,
 .call-person-gallery.tiny .media-admin-actions button {
-  width: clamp(13px, calc(var(--gallery-tile) * 0.23), 26px);
-  height: clamp(13px, calc(var(--gallery-tile) * 0.23), 26px);
+  width: clamp(13px, calc(var(--gallery-scale) * 0.23), 26px);
+  height: clamp(13px, calc(var(--gallery-scale) * 0.23), 26px);
   border-radius: 5px;
 }
 .call-person-gallery.tiny .person-leave :deep(svg),

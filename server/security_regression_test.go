@@ -74,7 +74,7 @@ func TestGuestConfigAndBoundedHistory(t *testing.T) {
 	var public map[string]any
 	w := apiCall(h, "GET", "/api/config", "", nil)
 	mustStatus(t, w, 200)
-	if err := json.Unmarshal(w.Body.Bytes(), &public); err != nil || len(public) != 1 || public["serverName"] != s.data.Name {
+	if err := json.Unmarshal(w.Body.Bytes(), &public); err != nil || len(public) != 2 || public["serverName"] != s.data.Name || public["inviteLinkVersion"] != "2" {
 		t.Fatal("unexpected public fields")
 	}
 	if err := s.update(func(d *workspaceData) error {

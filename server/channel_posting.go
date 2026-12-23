@@ -40,12 +40,8 @@ func requireChannelWriter(d *workspaceData, ch *channel, actor string) error {
 	if m.Role == "owner" || ch.Posting == nil || ch.Posting.Mode == "everyone" {
 		return nil
 	}
-	if ch.Posting.Mode == "roles" {
-		for _, id := range ch.Posting.RoleIDs {
-			if id != "owner" && roleFor(d, id) != nil && ((id == "member" && m.Role == "member") || slices.Contains(memberRoles(m), id)) {
-				return nil
-			}
-		}
+	if ch.Posting.Mode == "roles" && matchesChannelRole(d, m, ch.Posting.RoleIDs) {
+		return nil
 	}
 	return fail(403, "В этом канале могут писать только выбранные роли")
 }

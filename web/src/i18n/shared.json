@@ -127,6 +127,26 @@
     "Отменить переименование",
     "Cancel rename"
   ],
+  "WhoCanView": [
+    "Кто может видеть",
+    "Who can view"
+  ],
+  "EveryoneCanView": [
+    "Видят все",
+    "Everyone can view"
+  ],
+  "RolesThatCanView": [
+    "Видят роли · %1",
+    "Roles that can view · %1"
+  ],
+  "TheOwnerCanAlwaysView": [
+    "Владелец всегда видит канал.",
+    "The owner can always view the channel."
+  ],
+  "RestrictedChannel": [
+    "Канал виден выбранным ролям",
+    "Channel visible to selected roles"
+  ],
   "WhoCanPost": [
     "Кто может писать",
     "Who can post"
@@ -766,6 +786,10 @@
   "RoleName": [
     "Название роли",
     "Role name"
+  ],
+  "RoleHue": [
+    "Оттенок",
+    "Hue"
   ],
   "RoleNicknameColor": [
     "Цвет ника",
@@ -2978,6 +3002,18 @@
   "StopOverlayPreview": [
     "Завершить проверку",
     "Stop preview"
+  ],
+  "MemberOffline": [
+    "Не в сети",
+    "Offline"
+  ],
+  "AddMemberRole": [
+    "Назначить роль",
+    "Assign role"
+  ],
+  "RemoveMemberRole": [
+    "Снять роль %1",
+    "Remove role %1"
   ],
   "MemberOnline": [
     "В сети",

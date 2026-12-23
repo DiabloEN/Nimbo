@@ -31,8 +31,9 @@ type chatActivity struct {
 
 func activityFor(d *workspaceData, id string) map[string]chatActivity {
 	activity := map[string]chatActivity{}
+	viewer := findMember(d, id)
 	for _, ch := range d.Channels {
-		if !hasChat(&ch) {
+		if !hasChat(&ch) || !canViewChannel(d, &ch, viewer) {
 			continue
 		}
 		messages := d.Messages[ch.ID]
@@ -106,8 +107,9 @@ func resolveMentions(d *workspaceData, actor, text string, mentions []chatMentio
 }
 func mentionNotices(d *workspaceData, id string) []mentionNotice {
 	notices := []mentionNotice{}
+	viewer := findMember(d, id)
 	for _, ch := range d.Channels {
-		if !hasChat(&ch) {
+		if !hasChat(&ch) || !canViewChannel(d, &ch, viewer) {
 			continue
 		}
 		for _, m := range d.Messages[ch.ID] {
@@ -137,6 +139,9 @@ func (s *workspaceStore) readMentions(w http.ResponseWriter, r *http.Request, id
 	}
 	err := s.update(func(d *workspaceData) error {
 		for ch, messages := range d.Messages {
+			if visibleChannel(d, ch, id) == nil {
+				continue
+			}
 			for i := range messages {
 				if slices.Contains(req.IDs, messages[i].ID) {
 					messages[i].MentionUnread = slices.DeleteFunc(messages[i].MentionUnread, func(target string) bool { return target == id })

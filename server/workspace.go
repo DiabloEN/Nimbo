@@ -20,6 +20,7 @@ import (
 )
 
 type channel struct {
+	ViewRoleIDs []string              `json:"viewRoleIds,omitempty"`
 	Posting     *channelPostingPolicy `json:"posting,omitempty"`
 	Icon        string                `json:"icon,omitempty"`
 	ID          string                `json:"id"`
@@ -91,6 +92,7 @@ type workspaceStore struct {
 	downloads     map[string]*fileDownloadGrant
 	mediaRevision string
 	mediaChanged  chan struct{}
+	accessChanged chan struct{}
 	mu            sync.Mutex
 	path          string
 	ownerKey      string
@@ -130,7 +132,7 @@ func validLabel(value string, max int) bool {
 	return utf8.ValidString(value) && utf8.RuneCountInString(value) >= 1 && utf8.RuneCountInString(value) <= max && strings.IndexFunc(value, unicode.IsControl) < 0
 }
 func openWorkspace(path, ownerKey string) (*workspaceStore, error) {
-	s := &workspaceStore{path: path, ownerKey: ownerKey, data: workspaceData{Version: 1, Name: "Свои люди",
+	s := &workspaceStore{path: path, ownerKey: ownerKey, accessChanged: make(chan struct{}, 1), data: workspaceData{Version: 1, Name: "Свои люди",
 		Channels: []channel{
 			{ID: "lounge", Name: "Гостиная", Kind: "voice", Description: "Без повестки и лишних слов."},
 			{ID: "test", Name: "Проверка звука", Kind: "voice", Description: "Место, чтобы проверить связь."},
@@ -203,7 +205,14 @@ func (s *workspaceStore) updateLocked(fn func(*workspaceData) error) error {
 	if err := s.persist(next); err != nil {
 		return err
 	}
-	if removedChatContent(&s.data, &next) {
+	accessChanged := channelAccessChanged(&s.data, &next)
+	if accessChanged {
+		select {
+		case s.accessChanged <- struct{}{}:
+		default: // A pending check already covers this commit.
+		}
+	}
+	if accessChanged || removedChatContent(&s.data, &next) {
 		s.mediaRevision = randomKey()
 		if s.mediaChanged != nil {
 			close(s.mediaChanged)
@@ -426,9 +435,13 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		members := []member{}
 		definitions := rolesFor(&s.data)
 		ownerExists := false
+		viewer := findMember(&s.data, id)
+		assignments := channelAssignments(&s.data)
 		for _, ch := range s.data.Channels {
-			if !ch.Archived {
+			if canViewChannel(&s.data, &ch, viewer) {
 				channels = append(channels, ch)
+			} else {
+				delete(assignments, ch.ID)
 			}
 		}
 		for _, m := range s.data.Members {
@@ -446,11 +459,10 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		}
 		invitations := []invitation{}
 		if hasPermission(&s.data, id, "manage_server") {
-			invitations = activeInvitations(&s.data)
+			invitations = invitationsForClient(&s.data, shortInviteSupported(c, r))
 		}
 		sections := sectionOrder(&s.data)
 		sectionDefinitions := append([]channelSection{}, sectionsFor(&s.data)...)
-		assignments := channelAssignments(&s.data)
 		name := s.data.Name
 		description := s.data.Description
 		avatar := s.data.Avatar
@@ -458,7 +470,13 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		chatActivity := activityFor(&s.data, id)
 		s.mu.Unlock()
 		live, fresh := presence.snapshot()
+		for room := range live {
+			if _, visible := assignments[room]; !visible {
+				delete(live, room)
+			}
+		}
 		jsonReply(w, 200, map[string]any{
+			"channelVisibility": true,
 			"invitations":       invitations,
 			"chatActivity":      chatActivity,
 			"voiceChat":         true,
@@ -487,11 +505,11 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 	s.registerStorage(handle)
 	s.registerFiles(handle)
 	s.registerServerUpdates(handle)
-	s.registerLinkPreviews(handle)
+	s.registerLinkPreviews(handle, previewHTTP())
 	s.registerFileMedia(mux, c)
 	s.registerFileDownloads(mux, c, handle)
 	s.registerRoles(handle)
-	s.registerInvitations(handle)
+	s.registerInvitations(handle, c)
 	s.registerProfile(handle)
 	s.registerModeration(handle, presence)
 	mux.HandleFunc("POST /api/owner", func(w http.ResponseWriter, r *http.Request) {
@@ -575,6 +593,7 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 	})
 	mutateChannel := func(w http.ResponseWriter, r *http.Request, id string) {
 		var req struct {
+			ViewRoleIDs []string              `json:"viewRoleIds"`
 			Posting     *channelPostingPolicy `json:"posting"`
 			Section     *string               `json:"section"`
 			Icon        *string               `json:"icon"`
@@ -633,10 +652,13 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 				if err := setChannelPosting(data, &result, req.Posting); err != nil {
 					return err
 				}
+				if err := setChannelView(data, &result, req.ViewRoleIDs); err != nil {
+					return err
+				}
 				data.Channels = append(data.Channels, result)
 				return nil
 			}
-			ch := findChannel(data, r.PathValue("id"))
+			ch := visibleChannel(data, r.PathValue("id"), id)
 			if ch == nil {
 				return fail(404, "Комната уже удалена")
 			}
@@ -662,6 +684,9 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 					}
 				}
 				if err := setChannelPosting(data, ch, req.Posting); err != nil {
+					return err
+				}
+				if err := setChannelView(data, ch, req.ViewRoleIDs); err != nil {
 					return err
 				}
 				if req.Name != nil {
@@ -734,7 +759,7 @@ func (s *workspaceStore) register(mux *http.ServeMux, c config, presence *presen
 		}
 		var result chatMessage
 		err := s.update(func(data *workspaceData) error {
-			ch := findChannel(data, req.Channel)
+			ch := visibleChannel(data, req.Channel, id)
 			if !hasChat(ch) {
 				return fail(404, "Текстовая комната недоступна")
 			}

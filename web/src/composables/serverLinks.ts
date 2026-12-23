@@ -1,7 +1,11 @@
 import { serverAddress } from './profileFile';
 
-export function invitationLink(origin: string, code: string) {
-  return serverAddress(origin) + '/#/invite/' + encodeURIComponent(code);
+const shortCode = /^[A-Za-z0-9_-]{16}$/;
+
+export function invitationLink(origin: string, code: string, shortLink = false) {
+  const base = serverAddress(origin);
+  if (shortLink && shortCode.test(code)) return base + '/' + code;
+  return base + '/#/invite/' + encodeURIComponent(code);
 }
 
 export function returnLink(origin: string) {
@@ -14,7 +18,13 @@ export function readServerLink(text: string, { plainOrigin = false } = {}) {
     if (!/^https?:\/\//i.test(token)) continue;
     try {
       const url = new URL(token);
-      const origin = serverAddress(url.href);
+      const origin = serverAddress(url.origin);
+      if (url.username || url.password || url.search) continue;
+      if (url.pathname !== '/') {
+        const code = url.pathname.slice(1);
+        if (shortCode.test(code) && url.href === origin + '/' + code) return { origin, code };
+        continue;
+      }
       if (plainOrigin && token === text.trim() && url.href === origin + '/')
         return { origin, code: '' };
       if (url.hash === '#/server') return { origin, code: '' };

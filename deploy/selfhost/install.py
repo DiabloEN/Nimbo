@@ -18,6 +18,7 @@ import server_update
 import host
 import nimbo_cli
 import not_found
+import prepare_short_invites
 
 LIVEKIT = (
     "livekit/livekit-server@sha256:89ca9ce0791e18d6e03bf6e2c49ceb27e1c754eae8bd50c989386c1a5963791a"
@@ -226,6 +227,7 @@ def configuration(a):
         "admin": {"disabled": True},
         "apps": {"tls": {"certificates": certificates}, "http": {"servers": {"nimbo": http}}},
     }
+    caddy, _ = prepare_short_invites.configure(caddy, a.domain, a.api_port)
     common = {
         "network_mode": "host",
         "restart": "unless-stopped",

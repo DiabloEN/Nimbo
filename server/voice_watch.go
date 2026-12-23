@@ -26,7 +26,7 @@ func (p *presenceService) watchVoice(w http.ResponseWriter, r *http.Request, mem
 	if !decodeRequest(w, r, &req) {
 		return
 	}
-	if !strings.HasPrefix(req.Identity, memberID+".") || len(req.Identity) > 150 || !p.store.voiceAllowed(req.Room) {
+	if !strings.HasPrefix(req.Identity, memberID+".") || len(req.Identity) > 150 || !p.store.canJoinVoice(req.Room, memberID) {
 		reject(w, 400, "Некорректное подключение")
 		return
 	}
@@ -104,7 +104,7 @@ func (p *presenceService) watchVoice(w http.ResponseWriter, r *http.Request, mem
 		case <-watch.Replaced:
 			return
 		case <-ticker.C:
-			if p.store.sessionMember(p.c, r) != memberID || !p.store.voiceAllowed(req.Room) || !send() {
+			if p.store.sessionMember(p.c, r) != memberID || !p.store.canJoinVoice(req.Room, memberID) || !send() {
 				return
 			}
 		}

@@ -33,11 +33,12 @@ var assets embed.FS
 
 type config struct {
 	Listen, Origin, MediaURL, APIKey, APISecret, Password string
+	ShortInviteDirect                                     bool
 }
 
 func loadConfig() (config, error) {
 	c := config{os.Getenv("NIMBO_LISTEN"), os.Getenv("NIMBO_ORIGIN"), os.Getenv("LIVEKIT_URL"),
-		os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET"), os.Getenv("NIMBO_TEST_PASSWORD")}
+		os.Getenv("LIVEKIT_API_KEY"), os.Getenv("LIVEKIT_API_SECRET"), os.Getenv("NIMBO_TEST_PASSWORD"), false}
 	if c.Listen == "" {
 		c.Listen = "127.0.0.1:8090"
 	}
@@ -55,6 +56,7 @@ func loadConfig() (config, error) {
 		}
 	}
 	c.Origin = strings.TrimRight(c.Origin, "/")
+	c.ShortInviteDirect = strings.HasPrefix(c.Origin, "http://") || os.Getenv("NIMBO_SHORT_INVITES") == "1"
 	return c, nil
 }
 
@@ -147,7 +149,11 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 		store.mu.Lock()
 		name := store.data.Name
 		store.mu.Unlock()
-		jsonReply(w, 200, map[string]string{"serverName": name})
+		version := "1"
+		if shortInviteSupported(c, r) {
+			version = "2"
+		}
+		jsonReply(w, 200, map[string]string{"serverName": name, "inviteLinkVersion": version})
 	})
 	accessHandler := func(w http.ResponseWriter, r *http.Request) {
 		// Native clients omit Origin; portable browsers use key/token authentication.
@@ -292,7 +298,7 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 			jsonReply(w, 200, map[string]any{"name": m.Name, "member": m, "profileKey": key, "session": token})
 			return
 		}
-		if !store.voiceAllowed(request.Room) {
+		if !store.canJoinVoice(request.Room, id) {
 			reject(w, 403, "Комната недоступна")
 			return
 		}
@@ -331,7 +337,16 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 		}
 		request.Name = authName
 		annotations := !music && r.URL.Query().Get("annotations") == "1"
+		// The LiveKit lookup above can outlive a change to a channel or role.
+		store.mu.Lock()
+		ch := visibleChannel(&store.data, request.Room, id)
+		if ch == nil || ch.Kind != "voice" {
+			store.mu.Unlock()
+			reject(w, 403, "Комната недоступна")
+			return
+		}
 		token, err := signRoomToken(c, identity, request.Name, request.Room, time.Now(), annotations, music)
+		store.mu.Unlock()
 		if err != nil {
 			reject(w, 500, "Не удалось создать сессию")
 			return
@@ -346,6 +361,18 @@ func newWorkspaceHandler(c config, store *workspaceStore, presence *presenceServ
 	public, _ := fs.Sub(assets, "ui")
 	files := http.FileServer(http.FS(public))
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if shortInvitationPath(r.URL.Path) {
+			w.Header().Set("Cache-Control", "no-store")
+			if r.URL.RawPath != "" || r.URL.RawQuery != "" || r.URL.ForceQuery {
+				http.NotFound(w, r)
+				return
+			}
+			// The response is identical for active, missing and expired invitations.
+			// Move the bearer to the fragment before loading the application.
+			w.Header().Set("Location", "/#/invite/"+r.URL.Path[1:])
+			w.WriteHeader(http.StatusSeeOther)
+			return
+		}
 		if r.URL.Path != "/" && r.URL.Path != "/index.html" && r.URL.Path != "/favicon.svg" && r.URL.Path != "/favicon-unread.svg" && !strings.HasPrefix(r.URL.Path, "/assets/") && !strings.HasPrefix(r.URL.Path, "/effects/") {
 			http.NotFound(w, r)
 			return

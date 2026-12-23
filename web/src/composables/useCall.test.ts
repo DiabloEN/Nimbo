@@ -160,6 +160,42 @@ describe('useCall lifecycle and audio devices', () => {
     room.emit('DataReceived', new Uint8Array(), undefined, 0, 'nimbo.voice-move');
     expect(call.moveRequested.value).toBe(1);
   });
+  it('reads actual outbound height in auto, prioritizes the camera and clears on stop', async () => {
+    vi.useFakeTimers();
+    const { call } = create();
+    await call.join(form);
+    const room = sdk.MockRoom.instances[0]!;
+    const peer = room.localParticipant;
+    function video(height: number) {
+      let framesSent = 0;
+      let advancing = true;
+      return { freeze: () => { advancing = false; }, mediaStreamTrack: { readyState: 'live' }, sender: { getStats: vi.fn(async () => new Map([
+        ['video', { id: 'video', type: 'outbound-rtp', kind: 'video', framesSent: advancing ? ++framesSent : framesSent, frameHeight: height }],
+      ])) } };
+    }
+    const cameraTrack = video(360), screenTrack = video(720);
+    peer.getTrackPublication.mockImplementation((source?: unknown) => ({ track: source === 'camera' ? cameraTrack : screenTrack }));
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(screenTrack.sender.getStats).not.toHaveBeenCalled();
+    peer.isScreenShareEnabled = true;
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(call.sendQualityHeight.value).toBe(720);
+    peer.isCameraEnabled = true;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(call.sendQualityHeight.value).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(call.sendQualityHeight.value).toBe(360);
+    cameraTrack.freeze();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(call.sendQualityHeight.value).toBe(360);
+    await call.selectSendQuality('720');
+    expect(call.sendQualityHeight.value).toBeUndefined();
+    await call.selectSendQuality('auto');
+    peer.isCameraEnabled = false;
+    peer.isScreenShareEnabled = false;
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(call.sendQualityHeight.value).toBeUndefined();
+  });
   it('retains captures without reopening devices when moved to another room', async () => {
     const { call } = create();
     await call.join(form);

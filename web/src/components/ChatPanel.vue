@@ -18,7 +18,7 @@ import ChatEditor from './ChatEditor.vue';
 import FormattedMessage from './FormattedMessage.vue';
 import type { ChatDraft } from '../composables/chatFormat';
 import LinkPreview from './LinkPreview.vue';
-import { linkParts } from '../composables/chatLinks';
+import { messagePreviewLinks } from '../composables/linkPreviews';
 import { attachmentMedia } from '../composables/attachmentMedia';
 import AttachmentPreview from './AttachmentPreview.vue';
 import { fileSelectionError, preventFileNavigation } from '../composables/chatFiles';
@@ -663,9 +663,7 @@ const messageTime = computed(
             />
             <template v-if="!message.deleted && editing?.id !== message.id">
               <LinkPreview
-                v-for="part in linkParts(message.text)
-                  .filter((part) => part.href?.startsWith('https://'))
-                  .slice(0, 1)"
+                v-for="part in messagePreviewLinks(message.text)"
                 :key="part.href"
                 :href="part.href!"
                 :source="part.text"
@@ -1055,22 +1053,6 @@ const messageTime = computed(
   background: #262626;
   color: #ffb0b0;
 }
-.message-actions {
-  display: flex;
-  gap: 3px;
-  height: 30px;
-  margin-top: 4px;
-  opacity: 0;
-  pointer-events: none;
-}
-.message-actions button {
-  height: 30px;
-  width: 30px;
-  min-height: 30px;
-  min-width: 30px;
-  padding: 5px;
-  background: transparent;
-}
 .chat-message:hover .message-actions,
 .chat-message:focus-within .message-actions,
 .message-actions:has([aria-expanded='true']) {
@@ -1110,13 +1092,6 @@ const messageTime = computed(
   color: #888;
   margin-top: 4px;
 }
-@media (hover: none) {
-  .message-actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
 .chat-panel {
   display: flex;
   flex-direction: column;
@@ -1194,16 +1169,29 @@ const messageTime = computed(
   min-width: 0;
   flex: 1;
 }
-.message-body p {
+.message-body p,
+.message-body :deep(.formatted-message :is(p, ul, ol)) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  margin-top: 4px;
+  font-size: 13px;
+  color: #c8c8c8;
+}
+.message-body :deep(.formatted-message > :first-child),
+.message-body .deleted-message {
+  margin-top: 1px;
+  line-height: 21px;
 }
 .message-meta {
-  min-height: 28px;
+  min-height: 16px;
+  line-height: 16px;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 1px 10px;
+}
+.message-meta strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
 .message-meta time {
   font-size: 10px;
@@ -1223,14 +1211,26 @@ const messageTime = computed(
   gap: 6px;
   flex-wrap: wrap;
   margin-top: 8px;
+  margin-bottom: 2px;
 }
 .older-messages {
   display: block;
   margin: 0 auto 16px;
 }
 .chat-message {
-  margin-bottom: 4px;
-  padding: 10px 6px;
+  position: relative;
+  border-radius: 12px;
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+  min-height: 47px;
+  gap: 12px;
+  padding: 6px 6px 7px;
+  margin-bottom: 0;
+}
+.chat-message > .avatar.small {
+  width: 34px;
+  height: 34px;
 }
 @media (hover: none) {
   .message-add-reaction {
@@ -1279,11 +1279,6 @@ const messageTime = computed(
 .chat-messages {
   margin-left: var(--room-content-inset, 0px);
 }
-.chat-message {
-  position: relative;
-  border-radius: 12px;
-  min-height: 62px;
-}
 .chat-message:hover,
 .chat-message:focus-within {
   background: #111;
@@ -1301,8 +1296,10 @@ const messageTime = computed(
   background: #262626;
   border-radius: 10px;
   box-shadow: 0 4px 12px #0004;
+  opacity: 0;
+  pointer-events: none;
 }
-.message-actions button {
+.message-actions > :deep(button) {
   display: grid;
   place-items: center;
   margin: 0;
@@ -1310,10 +1307,12 @@ const messageTime = computed(
   width: 30px;
   height: 30px;
   min-height: 30px;
+  min-width: 30px;
   color: #b8b8b8;
   border-radius: 8px;
+  background: transparent;
 }
-.message-actions button:hover {
+.message-actions > :deep(button:hover) {
   background: #3b3b3b;
   color: #fff;
 }
@@ -1322,24 +1321,36 @@ const messageTime = computed(
   width: 18px;
   height: 18px;
 }
-.message-meta {
-  padding-right: 108px;
-}
 .message-body p {
   padding-right: 10px;
 }
-.message-reactions {
-  margin-bottom: 2px;
+@media (hover: none) {
+  .message-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
 }
 @media (max-width: 600px) {
-  .message-meta {
-    padding-right: 0;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-  }
   .message-actions {
     top: -13px;
     right: 4px;
+  }
+}
+@media (pointer: fine) {
+  .message-actions {
+    top: 0;
+    height: 22px;
+    padding: 0 3px;
+  }
+  .message-actions > :deep(button) {
+    min-width: 22px;
+    width: 22px;
+    height: 22px;
+    min-height: 22px;
+  }
+  .message-actions :deep(svg) {
+    width: 16px;
+    height: 16px;
   }
 }
 </style>

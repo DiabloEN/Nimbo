@@ -17,14 +17,29 @@ type invitation struct {
 	CreatedAt int64  `json:"createdAt"`
 	ExpiresAt int64  `json:"expiresAt,omitempty"`
 	SingleUse bool   `json:"singleUse"`
+	ShortLink bool   `json:"shortLink,omitempty"`
 }
 
 func newInvitationCode() string {
-	var token [16]byte
+	var token [12]byte
 	if _, err := rand.Read(token[:]); err != nil {
 		panic(err)
 	}
 	return base64.RawURLEncoding.EncodeToString(token[:])
+}
+
+// A single path segment is reserved for the new 96-bit invitation format.
+// It is only a routing hint; possession is checked by the existing enrollment flow.
+func shortInvitationPath(path string) bool {
+	if len(path) != 17 || path[0] != '/' {
+		return false
+	}
+	for _, c := range path[1:] {
+		if !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func invitationForCode(d *workspaceData, code string) int {
@@ -47,6 +62,23 @@ func activeInvitations(d *workspaceData) []invitation {
 	}
 	return result
 }
+
+// The old host updater replaces only the binary. Until its proxy is prepared,
+// issue the legacy fragment URL for the same code. The header is a presentation
+// capability only: it never grants membership or changes the code's validity.
+func shortInviteSupported(c config, r *http.Request) bool {
+	return c.ShortInviteDirect || r.Header.Get("X-Nimbo-Short-Invites") == "2"
+}
+
+func invitationsForClient(d *workspaceData, supported bool) []invitation {
+	items := activeInvitations(d)
+	if !supported {
+		for i := range items {
+			items[i].ShortLink = false
+		}
+	}
+	return items
+}
 func (s *workspaceStore) ensureInvitations(legacy string) error {
 	s.mu.Lock()
 	ready := s.data.InvitationsReady
@@ -65,13 +97,13 @@ func (s *workspaceStore) ensureInvitations(legacy string) error {
 		return nil
 	})
 }
-func (s *workspaceStore) registerInvitations(handle func(string, func(http.ResponseWriter, *http.Request, string))) {
+func (s *workspaceStore) registerInvitations(handle func(string, func(http.ResponseWriter, *http.Request, string)), c config) {
 	handle("GET /api/invitations", func(w http.ResponseWriter, r *http.Request, actor string) {
 		s.mu.Lock()
 		err := requirePermission(&s.data, actor, "manage_server")
 		items := []invitation{}
 		if err == nil {
-			items = activeInvitations(&s.data)
+			items = invitationsForClient(&s.data, shortInviteSupported(c, r))
 		}
 		s.mu.Unlock()
 		if err != nil {
@@ -105,7 +137,18 @@ func (s *workspaceStore) registerInvitations(handle func(string, func(http.Respo
 			if len(d.Invitations) >= 100 {
 				return fail(409, "Можно создать не больше 100 активных приглашений")
 			}
-			item = invitation{ID: randomKey(), Code: newInvitationCode(), Label: label, SingleUse: req.SingleUse, CreatedAt: time.Now().UnixMilli()}
+			var code string
+			for i := 0; i < 8; i++ {
+				candidate := newInvitationCode()
+				if invitationForCode(d, candidate) < 0 {
+					code = candidate
+					break
+				}
+			}
+			if code == "" {
+				return fail(503, "INVITE_CODE_GENERATION_FAILED: Не удалось создать уникальный код приглашения")
+			}
+			item = invitation{ID: randomKey(), Code: code, Label: label, SingleUse: req.SingleUse, CreatedAt: time.Now().UnixMilli(), ShortLink: true}
 			if req.Seconds > 0 {
 				item.ExpiresAt = time.Now().Add(time.Duration(req.Seconds) * time.Second).UnixMilli()
 			}
@@ -116,6 +159,7 @@ func (s *workspaceStore) registerInvitations(handle func(string, func(http.Respo
 			report(w, err)
 			return
 		}
+		item.ShortLink = item.ShortLink && shortInviteSupported(c, r)
 		jsonReply(w, 201, item)
 	})
 	handle("DELETE /api/invitations/{id}", func(w http.ResponseWriter, r *http.Request, actor string) {

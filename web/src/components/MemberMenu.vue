@@ -2,12 +2,17 @@
 import { t, uiMessage } from '../i18n';
 import AppIcon from './AppIcon.vue';
 import { ref, computed, onMounted, onBeforeUnmount, nextTick } from 'vue';
-import type { Member } from '../composables/useWorkspace';
-import { editableMember, permitted } from '../composables/roles';
+import type { Member, Role } from '../composables/useWorkspace';
+import { editableMember, permitted, nicknameColor } from '../composables/roles';
 const props = defineProps<{
   person: { identity: string; name: string };
   member?: Member;
   self?: Member;
+  avatar?: string;
+  initials: string;
+  online: boolean;
+  roles: Role[];
+  mutate: (path: string, method: string, body?: unknown) => Promise<unknown>;
   x: number;
   y: number;
   voice: boolean;
@@ -22,12 +27,60 @@ const root = ref<HTMLElement>(),
   top = ref(props.y),
   busy = ref(false),
   error = ref(''),
-  chooseMute = ref(false);
+  chooseMute = ref(false),
+  chooseRole = ref(false);
 const allowed = computed(() => !!props.member && editableMember(props.self, props.member));
 const canChat = computed(() => allowed.value && permitted(props.self, 'manage_chat'));
 const canVoice = computed(
   () => allowed.value && permitted(props.self, 'kick_members') && props.voice,
 );
+const selectedRoles = computed(
+  () => props.member?.roleIds ?? (props.member?.role === 'admin' ? ['admin'] : []),
+);
+const displayedRoles = computed(() => {
+  const ids =
+    props.member?.role === 'owner'
+      ? ['owner']
+      : selectedRoles.value.length
+        ? selectedRoles.value
+        : ['member'];
+  return props.roles.filter((role) => ids.includes(role.id));
+});
+const canAssign = computed(
+  () =>
+    !!props.member &&
+    !props.member.blocked &&
+    allowed.value &&
+    props.self?.role === 'owner' &&
+    permitted(props.self, 'manage_roles'),
+);
+const availableRoles = computed(() =>
+  props.roles.filter(
+    (role) => role.id !== 'owner' && role.id !== 'member' && !selectedRoles.value.includes(role.id),
+  ),
+);
+function roleColor(role: Role) {
+  return role.color && /^#[0-9a-f]{6}$/i.test(role.color) ? role.color : undefined;
+}
+async function setRole(roleId: string, checked: boolean) {
+  if (busy.value || !canAssign.value || !props.member || roleId === 'member' || roleId === 'owner')
+    return;
+  busy.value = true;
+  error.value = '';
+  try {
+    const ids = checked
+      ? [...selectedRoles.value, roleId]
+      : selectedRoles.value.filter((id) => id !== roleId);
+    await props.mutate('/api/members/' + props.member.id + '/roles', 'PUT', { roleIds: ids });
+    chooseRole.value = false;
+    await nextTick();
+    root.value?.focus();
+  } catch (e) {
+    error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
+  }
+}
 async function run(action: string, seconds?: number) {
   if (busy.value) return;
   busy.value = true;
@@ -85,8 +138,66 @@ onBeforeUnmount(() => {
       :style="{ left: left + 'px', top: top + 'px' }"
       @keydown="key"
     >
-      <strong>{{ person.name }}</strong
-      ><label v-if="voice && showVolume !== false"
+      <div class="member-info">
+        <span class="avatar member-card-avatar"
+          ><img v-if="avatar" :src="avatar" alt="" /><template v-else>{{
+            initials
+          }}</template></span
+        >
+        <div class="member-card-name">
+          <strong :style="{ color: nicknameColor(member) }">{{
+            member?.name || person.name
+          }}</strong>
+          <span v-if="member" class="member-card-presence"
+            ><i :class="{ online }"></i>{{ online ? t('MemberOnline') : t('MemberOffline') }}</span
+          >
+        </div>
+      </div>
+      <div v-if="member" class="member-card-roles">
+        <span
+          v-for="role in displayedRoles"
+          :key="role.id"
+          class="member-role-tag"
+          :style="{ color: roleColor(role) }"
+        >
+          {{ role.name }}
+          <button
+            v-if="canAssign && role.id !== 'member' && role.id !== 'owner'"
+            type="button"
+            :disabled="busy"
+            :aria-label="t('RemoveMemberRole', role.name)"
+            :title="t('RemoveMemberRole', role.name)"
+            @click="setRole(role.id, false)"
+          >
+            <AppIcon name="close" :size="13" />
+          </button>
+        </span>
+        <button
+          v-if="canAssign && availableRoles.length"
+          type="button"
+          class="role-add"
+          :disabled="busy"
+          :aria-label="t('AddMemberRole')"
+          :aria-expanded="chooseRole"
+          :title="t('AddMemberRole')"
+          @click="chooseRole = !chooseRole"
+        >
+          <AppIcon name="plus" :size="15" />
+        </button>
+      </div>
+      <div v-if="chooseRole && canAssign && availableRoles.length" class="member-role-choices">
+        <button
+          v-for="role in availableRoles"
+          :key="role.id"
+          :disabled="busy"
+          :style="{ color: roleColor(role) }"
+          @click="setRole(role.id, true)"
+        >
+          <AppIcon name="plus" :size="14" />{{ role.name }}
+        </button>
+      </div>
+      <span class="sr-only" role="status">{{ busy ? t('WebSavingRoles') : '' }}</span>
+      <label v-if="voice && showVolume !== false"
         >{{ t('WebVoiceVolume') }} {{ volume }}%<input
           type="range"
           min="0"
@@ -138,7 +249,7 @@ onBeforeUnmount(() => {
           <AppIcon name="exit" :size="16" /><span>{{ t('DisconnectFromVoice') }}</span>
         </button>
       </template>
-      <p v-if="!voice && !canChat" class="field-help">{{ t('NoActionsAvailable') }}</p>
+      <p v-if="!member && !voice && !canChat" class="field-help">{{ t('NoActionsAvailable') }}</p>
       <p v-if="error" role="alert">{{ uiMessage(error) }}</p>
     </section></Teleport
   >
@@ -156,9 +267,114 @@ onBeforeUnmount(() => {
   box-shadow: 0 12px 35px #0008;
   font-size: 12px;
 }
-.member-menu > strong {
-  display: block;
-  padding: 4px 8px 12px;
+.member-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 10px;
+}
+.member-card-avatar {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  font-size: 14px;
+}
+.member-card-name {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.member-card-name strong {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.member-card-presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #aaa;
+  font-size: 11px;
+}
+.member-card-presence i {
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  background: #777;
+}
+.member-card-presence i.online {
+  background: #81bc96;
+}
+.member-card-roles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 14px;
+}
+.member-role-tag,
+.role-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px;
+  min-height: 22px;
+  max-width: 100%;
+  border-radius: 6px;
+  background: #303030;
+  color: #ddd;
+  overflow-wrap: anywhere;
+}
+.member-role-tag button,
+.role-add {
+  padding: 0;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  color: #aaa;
+  border-radius: 5px;
+}
+.member-role-tag:has(button) {
+  padding-right: 3px;
+}
+.member-role-tag button {
+  display: inline-flex;
+  align-items: center;
+  width: 16px;
+  height: 18px;
+  flex: none;
+  background: transparent;
+}
+.member-role-tag button:hover,
+.member-role-tag button:focus-visible,
+.role-add:focus-visible,
+.role-add:hover {
+  color: #eee;
+  background: #454545;
+}
+.member-role-choices {
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  max-height: 156px;
+  overflow: auto;
+  background: #202020;
+  border-radius: 8px;
+  margin-bottom: 4px;
+}
+.member-role-choices button {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 5px;
+  min-height: 28px;
+  background: transparent;
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.member-role-choices button:hover {
+  background: #363636;
 }
 .member-menu > button {
   display: flex;

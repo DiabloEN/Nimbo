@@ -45,27 +45,25 @@ func (s *workspaceStore) reorderChannels(w http.ResponseWriter, r *http.Request,
 			seen[key] = true
 		}
 		active := map[string]channel{}
-		archived := []channel{}
-		for _, ch := range d.Channels {
-			if ch.Archived {
-				archived = append(archived, ch)
-			} else {
+		viewer := findMember(d, id)
+		var slots []int
+		for i, ch := range d.Channels {
+			if canViewChannel(d, &ch, viewer) {
+				slots = append(slots, i)
 				active[ch.ID] = ch
 			}
 		}
 		if len(req.Channels) != len(active) {
 			return fail(409, "Список каналов изменился. Обновите настройки.")
 		}
-		ordered := []channel{}
-		for _, key := range req.Channels {
+		for i, key := range req.Channels {
 			ch, ok := active[key]
 			if !ok {
 				return fail(409, "Список каналов изменился. Обновите настройки.")
 			}
 			delete(active, key)
-			ordered = append(ordered, ch)
+			d.Channels[slots[i]] = ch
 		}
-		d.Channels = append(ordered, archived...)
 		d.SectionOrder = append([]string{}, req.Sections...)
 		return nil
 	})

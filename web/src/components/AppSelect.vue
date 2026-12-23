@@ -9,6 +9,8 @@ const props = defineProps<{
   options: { value: string; label: string }[];
   disabled?: boolean;
   hideArrow?: boolean;
+  selectedDetail?: string;
+  detailLabel?: string;
 }>();
 const emit = defineEmits<{ 'update:modelValue': [string] }>();
 const open = ref(false),
@@ -89,18 +91,18 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
       :id="id"
       type="button"
       role="combobox"
-      :aria-label="label"
+      :aria-label="selectedDetail ? `${label}: ${detailLabel ? `${detailLabel}, ` : ''}${chosen?.label} ${selectedDetail}` : label"
       :aria-expanded="open"
       :aria-controls="`${id}-list`"
       :aria-activedescendant="open ? `${id}-option-${active}` : undefined"
       aria-haspopup="listbox"
       :disabled="disabled"
-      :title="chosen?.label"
+      :title="selectedDetail ? `${detailLabel ? `${detailLabel}: ` : ''}${chosen?.label} ${selectedDetail}` : chosen?.label"
       @click="toggle"
       @keydown="key"
       @blur="close"
     >
-      <span>{{ chosen?.label || t('WebNothingSelected') }}</span
+      <span :class="{ 'with-detail': selectedDetail }">{{ chosen?.label || t('WebNothingSelected') }}<span v-if="selectedDetail" class="selected-detail">{{ ' ' + selectedDetail }}</span></span
       ><AppIcon v-if="!hideArrow" name="chevronDown" :size="16" />
     </button>
     <div v-if="open" :id="`${id}-list`" class="select-options" role="listbox" :aria-label="label">
@@ -119,3 +121,14 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside));
     </div>
   </div>
 </template>
+<style scoped>
+.app-select > button > .with-detail {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
+}
+.selected-detail {
+  color: #a0a0a0;
+  white-space: nowrap;
+}
+</style>

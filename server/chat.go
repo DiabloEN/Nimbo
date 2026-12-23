@@ -12,7 +12,7 @@ const reactionPalette = "😀 😃 😄 😁 😆 😅 😂 🤣 🙂 😉 😊 
 func (s *workspaceStore) chatHistory(w http.ResponseWriter, r *http.Request, id string) {
 	q := r.URL.Query()
 	s.mu.Lock()
-	ch := findChannel(&s.data, q.Get("channel"))
+	ch := visibleChannel(&s.data, q.Get("channel"), id)
 	if !hasChat(ch) {
 		s.mu.Unlock()
 		reject(w, 404, "Комната недоступна")
@@ -109,12 +109,12 @@ func (s *workspaceStore) react(w http.ResponseWriter, r *http.Request, id string
 	}
 	var result chatMessage
 	err := s.update(func(data *workspaceData) error {
-		if findMember(data, id).ChatMutedUntil > time.Now().UnixMilli() {
-			return fail(403, "Возможность писать временно ограничена модератором")
-		}
-		ch := findChannel(data, req.Channel)
+		ch := visibleChannel(data, req.Channel, id)
 		if !hasChat(ch) {
 			return fail(404, "Комната недоступна")
+		}
+		if findMember(data, id).ChatMutedUntil > time.Now().UnixMilli() {
+			return fail(403, "Возможность писать временно ограничена модератором")
 		}
 		for i := range data.Messages[ch.ID] {
 			m := &data.Messages[ch.ID][i]
@@ -160,7 +160,7 @@ func (s *workspaceStore) react(w http.ResponseWriter, r *http.Request, id string
 func (s *workspaceStore) deleteMessage(w http.ResponseWriter, r *http.Request, actor string) {
 	var result chatMessage
 	err := s.update(func(d *workspaceData) error {
-		ch := findChannel(d, r.URL.Query().Get("channel"))
+		ch := visibleChannel(d, r.URL.Query().Get("channel"), actor)
 		if !hasChat(ch) {
 			return fail(404, "Комната недоступна")
 		}

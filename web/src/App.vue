@@ -38,6 +38,7 @@ import QuickEffects from './components/QuickEffects.vue';
 import DockNotice from './components/DockNotice.vue';
 import { roleLabel, editableMember, nicknameColor } from './composables/roles';
 import MemberMenu from './components/MemberMenu.vue';
+import ChannelVisibilityMark from './components/ChannelVisibilityMark.vue';
 import PasswordInput from './components/PasswordInput.vue';
 import AppIcon from './components/AppIcon.vue';
 import { firstSidebarChannel } from './composables/firstChannel';
@@ -98,6 +99,7 @@ const {
   supportsScreen,
   screenUnavailable,
   sendQuality,
+  sendQualityHeight,
   qualityNote,
   videoCount,
   videoTiles,
@@ -1164,18 +1166,20 @@ onBeforeUnmount(() => {
 });
 function openVolume(
   person: { identity: string; name: string; local?: boolean },
-  event?: MouseEvent,
+  event?: MouseEvent | KeyboardEvent,
+  fromRoster = false,
 ) {
-  if (person.local || person.identity.split('.')[0] === self.value?.id) return;
+  if (!fromRoster && (person.local || person.identity.split('.')[0] === self.value?.id)) return;
   const rect = (event?.currentTarget as HTMLElement)?.getBoundingClientRect?.();
+  const pointer = event && 'clientX' in event ? event : undefined;
   volumePerson.value = {
     ...person,
-    x: event?.clientX || rect?.left || innerWidth / 2 - 126,
-    y: event?.clientY || rect?.bottom || 100,
+    x: pointer?.clientX || rect?.left || innerWidth / 2 - 126,
+    y: pointer?.clientY || rect?.bottom || 100,
   };
 }
 watch(
-  () => page.value,
+  [page, activeServer],
   () => (volumePerson.value = null),
 );
 function isOwnProfile(person: { identity: string; local?: boolean }) {
@@ -1448,7 +1452,7 @@ watch(rooms, () => {
     !rooms.value.some((r) => r.id === localVoiceRoom.value)
   ) {
     clearResume();
-    void call.leave('Комната удалена администратором.');
+    void call.leave(workspace.channelVisibility.value ? 'Комната недоступна' : 'Комната удалена администратором.');
   }
   if (!rooms.value.some((r) => r.id === selectedId.value)) {
     const requested = new URLSearchParams(window.location.search).get('room');
@@ -1925,7 +1929,11 @@ onBeforeUnmount(() => {
                     "
                     @click="chooseRoom(room.id)"
                   >
-                    <AppIcon :name="room.icon || 'sound'" :size="18" />
+                    <span v-if="workspace.channelVisibility.value && room.viewRoleIds?.length" class="channel-visibility-icon">
+                      <AppIcon :name="room.icon || 'sound'" :size="18" />
+                      <ChannelVisibilityMark />
+                    </span>
+                    <AppIcon v-else :name="room.icon || 'sound'" :size="18" />
                     <span
                       v-if="unread.has(room.id)"
                       class="voice-unread"
@@ -2012,7 +2020,7 @@ onBeforeUnmount(() => {
                 :class="{ selected: selectedId === room.id }"
                 @click="chooseRoom(room.id)"
               >
-                <span class="text-channel-icon" :title="t('TextChannel')">
+                <span class="text-channel-icon" :class="{ 'restricted-channel': workspace.channelVisibility.value && room.viewRoleIds?.length }" :title="t('TextChannel')">
                   <AppIcon :name="room.icon || 'hash'" :size="18" />
                   <span class="text-only-mark" role="img" :aria-label="t('TextChannel')">
                     <svg width="11" height="11" viewBox="0 0 12 12" fill="none" aria-hidden="true">
@@ -2024,6 +2032,7 @@ onBeforeUnmount(() => {
                       />
                     </svg>
                   </span>
+                  <ChannelVisibilityMark v-if="workspace.channelVisibility.value && room.viewRoleIds?.length" />
                   <span
                     v-if="unread.has(room.id)"
                     class="channel-unread-dot"
@@ -2417,28 +2426,30 @@ onBeforeUnmount(() => {
               :reset="hotkeys.reset"
             />
             <div v-if="section === 'workspace'" class="people-settings">
-              <div class="people-settings-block">
-                <h2>{{ t('ManageRoles') }}</h2>
-                <RoleEditor
-                  :roles="workspace.roles.value"
-                  :self="self"
-                  :members="members"
-                  :mutate="workspace.mutate"
-                />
+              <div class="people-settings-primary">
+                <div class="people-settings-block">
+                  <h2>{{ t('ManageRoles') }}</h2>
+                  <RoleEditor
+                    :roles="workspace.roles.value"
+                    :self="self"
+                    :members="members"
+                    :mutate="workspace.mutate"
+                  />
+                </div>
+                <div
+                  v-if="workspace.can('manage_server')"
+                  id="invitations-settings"
+                  class="people-settings-block"
+                >
+                  <h2>{{ t('Invitations') }}</h2>
+                  <InvitationSettings
+                    :key="activeServer"
+                    :invitations="workspace.invitations.value"
+                    :request="workspace.mutate"
+                  />
+                </div>
               </div>
-              <div
-                v-if="workspace.can('manage_server')"
-                id="invitations-settings"
-                class="people-settings-block"
-              >
-                <h2>{{ t('Invitations') }}</h2>
-                <InvitationSettings
-                  :key="activeServer"
-                  :invitations="workspace.invitations.value"
-                  :request="workspace.mutate"
-                />
-              </div>
-              <div class="people-settings-block">
+              <div class="people-settings-block people-settings-members">
                 <h2>{{ t('ManageMembers') }}</h2>
                 <WorkspaceSettings
                   :key="activeServer + section"
@@ -2463,6 +2474,7 @@ onBeforeUnmount(() => {
               v-if="section === 'channels'"
               view="channels"
               :voice-chat="workspace.voiceChat.value"
+              :channel-visibility="workspace.channelVisibility.value"
               :roles="workspace.roles.value"
               :avatar="workspace.avatar.value"
               :sections="workspace.sections.value"
@@ -2566,6 +2578,8 @@ onBeforeUnmount(() => {
                   hide-arrow
                   :label="t('CameraAndScreenSharingQuality')"
                   :model-value="sendQuality"
+                  :selected-detail="sendQuality === 'auto' && sendQualityHeight ? `(${sendQualityHeight}p)` : undefined"
+                  :detail-label="camera ? t('Camera') : t('ScreenSharing')"
                   :disabled="qualityBusy"
                   :options="[
                     { value: 'auto', label: t('Auto') },
@@ -2641,9 +2655,11 @@ onBeforeUnmount(() => {
             <li
               v-for="person in members"
               :key="person.id"
-              tabindex="0"
-              @contextmenu.prevent="openVolume({ identity: person.id, name: person.name }, $event)"
-              @keydown.shift.f10.prevent="openVolume({ identity: person.id, name: person.name })"
+            >
+              <button type="button" class="roster-person" aria-haspopup="dialog"
+              @click="openVolume({ identity: person.id, name: person.name }, $event, true)"
+              @contextmenu.prevent="openVolume({ identity: person.id, name: person.name }, $event, true)"
+              @keydown.shift.f10.prevent="openVolume({ identity: person.id, name: person.name }, $event, true)"
             >
               <span class="member-presence-avatar">
                 <span class="avatar small"
@@ -2667,6 +2683,7 @@ onBeforeUnmount(() => {
                   person.blocked ? t('AccessBlocked') : roleLabel(person, workspace.roles.value)
                 }}</span>
               </div>
+              </button>
             </li>
           </ul>
         </div>
@@ -2682,10 +2699,15 @@ onBeforeUnmount(() => {
     :person="volumePerson"
     :member="menuMember"
     :self="self"
+    :avatar="avatarFor(volumePerson)"
+    :initials="initials(menuMember?.name || volumePerson.name)"
+    :online="!!menuMember && workspace.onlineMembers.value.has(menuMember.id)"
+    :roles="workspace.roles.value"
+    :mutate="workspace.mutate"
     :x="volumePerson.x"
     :y="volumePerson.y"
     :voice="menuVoice"
-    :show-volume="!foreignVoice"
+    :show-volume="!foreignVoice && menuMember?.id !== self?.id"
     :volume="call.volumeFor(volumePerson.identity)"
     :set-volume="(value) => call.setParticipantVolume(volumePerson!.identity, value)"
     :moderate="(action, seconds) => moderatePerson(volumePerson!.identity, action, seconds)"
@@ -2774,6 +2796,29 @@ onBeforeUnmount(() => {
 </style>
 
 <style scoped>
+@media (min-width: 801px) {
+  .settings-layout:has(.people-settings) {
+    grid-template-columns: 170px minmax(0, 1fr);
+  }
+}
+.settings-content:has(.people-settings) {
+  container: people-settings / inline-size;
+}
+.people-settings {
+  max-width: 680px;
+}
+@container people-settings (min-width: 1200px) {
+  .people-settings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 36px;
+    max-width: none;
+  }
+  .people-settings-primary, .people-settings-members {
+    min-width: 0;
+  }
+}
 .people-settings-block {
   margin-bottom: 36px;
 }

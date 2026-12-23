@@ -3,6 +3,7 @@ import { uiMessage, t } from '../i18n';
 import ChannelPostingSettings from './ChannelPostingSettings.vue';
 import AppSelect from './AppSelect.vue';
 import ChannelIconPicker from './ChannelIconPicker.vue';
+import ChannelVisibilityMark from './ChannelVisibilityMark.vue';
 import { computed, ref, nextTick, onBeforeUnmount } from 'vue';
 import type { Channel, ChannelSection, Role, PostingPolicy } from '../composables/useWorkspace';
 import AppIcon from './AppIcon.vue';
@@ -12,9 +13,11 @@ const props = defineProps<{
   channels: Channel[];
   sectionOrder: string[];
   voiceChat?: boolean;
+  channelVisibility?: boolean;
   mutate: (path: string, method: string, body?: unknown) => Promise<unknown>;
 }>();
 const posting = ref<PostingPolicy>({ mode: 'everyone', roleIds: [] });
+const viewRoleIds = ref<string[]>([]);
 const editKind = ref<Channel['kind']>('text');
 const icon = ref('hash'),
   targetSection = ref(''),
@@ -60,6 +63,7 @@ const groups = computed(() =>
     return {
       kind: id,
       type: section.kind,
+      name: section.name,
       title: sectionTitle(section),
       channels: (preview.value?.channels || props.channels).filter(
         (c) => (c.section || c.kind) === id,
@@ -84,6 +88,7 @@ function edit(ch: Channel) {
   posting.value = ch.posting
     ? { mode: ch.posting.mode, roleIds: [...ch.posting.roleIds] }
     : { mode: 'everyone', roleIds: [] };
+  viewRoleIds.value = [...(ch.viewRoleIds || [])];
   editing.value = ch.id;
   targetSection.value = ch.section || ch.kind;
   adding.value = '';
@@ -93,6 +98,7 @@ function edit(ch: Channel) {
 }
 function cancel() {
   posting.value = { mode: 'everyone', roleIds: [] };
+  viewRoleIds.value = [];
   editing.value = '';
   adding.value = '';
   name.value = '';
@@ -133,6 +139,7 @@ async function save() {
         description: props.channels.find((c) => c.id === editing.value)?.description || '',
         icon: icon.value,
         ...(props.voiceChat || editKind.value === 'text' ? { posting: posting.value } : {}),
+        ...(props.channelVisibility ? { viewRoleIds: viewRoleIds.value } : {}),
       },
     );
     cancel();
@@ -176,7 +183,7 @@ function movePointer(e: PointerEvent) {
     width: rect.width,
     title:
       item.kind === 'section'
-        ? groups.value.find((s) => s.kind === item.id)?.title || ''
+        ? groups.value.find((s) => s.kind === item.id)?.name || ''
         : props.channels.find((c) => c.id === item.id)?.name || '',
     names:
       item.kind === 'section'
@@ -360,7 +367,7 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
             :aria-label="t('EditSection') + ' ' + group.title"
             @click="editSection(sections.find((s) => s.id === group.kind))"
           >
-            {{ group.title }}</button
+            {{ group.name }}</button
           ><span v-if="!voiceChat" class="section-kind">{{
             group.type === 'voice' ? t('Voice') : t('Text')
           }}</span
@@ -401,11 +408,10 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
               @keydown="keyboard($event, 'channel', ch.id, ch.section || ch.kind)"
             >
               <AppIcon name="drag" :size="20" /></button
-            ><AppIcon
-              v-if="editing !== ch.id"
-              :name="ch.icon || (ch.kind === 'voice' ? 'sound' : 'hash')"
-              :size="18"
-            />
+            ><span v-if="editing !== ch.id" class="channel-settings-icon">
+              <AppIcon :name="ch.icon || (ch.kind === 'voice' ? 'sound' : 'hash')" :size="18" />
+              <ChannelVisibilityMark v-if="channelVisibility && ch.viewRoleIds?.length" />
+            </span>
             <form v-if="editing === ch.id" class="inline-channel-form" @submit.prevent="save">
               <ChannelIconPicker v-model="icon" :disabled="busy" /><input
                 v-model="name"
@@ -431,8 +437,11 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
                   @change="setVoice(($event.target as HTMLInputElement).checked)"
                 />{{ t('ChannelVoiceChat') }}</label
               ><ChannelPostingSettings
-                v-if="voiceChat || editKind === 'text'"
+                v-if="channelVisibility || voiceChat || editKind === 'text'"
                 v-model="posting"
+                v-model:view-role-ids="viewRoleIds"
+                :visibility-enabled="channelVisibility"
+                :posting-enabled="voiceChat || editKind === 'text'"
                 :roles="roles"
                 :disabled="busy"
               /><button
@@ -499,8 +508,11 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
               @change="setVoice(($event.target as HTMLInputElement).checked)"
             />{{ t('ChannelVoiceChat') }}</label
           ><ChannelPostingSettings
-            v-if="voiceChat || editKind === 'text'"
+            v-if="channelVisibility || voiceChat || editKind === 'text'"
             v-model="posting"
+            v-model:view-role-ids="viewRoleIds"
+            :visibility-enabled="channelVisibility"
+            :posting-enabled="voiceChat || editKind === 'text'"
             :roles="roles"
             :disabled="busy"
           /><button class="text-button" :disabled="busy">{{ t('Create') }}</button
@@ -739,6 +751,12 @@ function keyboard(e: KeyboardEvent, kind: 'section' | 'channel', id: string, gro
   border-radius: 12px;
   background: #171717;
   margin: 5px 0;
+}
+.channel-settings-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  --channel-mark-background: #171717;
 }
 .channel-group li > strong {
   flex: 1;

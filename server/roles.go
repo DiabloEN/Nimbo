@@ -239,6 +239,13 @@ func (s *workspaceStore) registerRoles(handle func(string, func(http.ResponseWri
 			if r.Method == "DELETE" {
 				d.Roles = slices.DeleteFunc(definitions, func(role workspaceRole) bool { return role.ID == id })
 				for i := range d.Channels {
+					ch := &d.Channels[i]
+					if len(ch.ViewRoleIDs) > 0 {
+						ch.ViewRoleIDs = slices.DeleteFunc(ch.ViewRoleIDs, func(role string) bool { return role == id })
+						if len(ch.ViewRoleIDs) == 0 {
+							ch.ViewRoleIDs = []string{"owner"}
+						}
+					}
 					if p := d.Channels[i].Posting; p != nil {
 						p.RoleIDs = slices.DeleteFunc(p.RoleIDs, func(role string) bool { return role == id })
 					}

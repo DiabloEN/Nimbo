@@ -14,7 +14,7 @@ import (
 )
 
 func testConfig() config {
-	return config{"127.0.0.1:8090", "https://chat.example.org", "wss://rtc.example.org", "test-key", strings.Repeat("s", 40), "long-test-password"}
+	return config{"127.0.0.1:8090", "https://chat.example.org", "wss://rtc.example.org", "test-key", strings.Repeat("s", 40), "long-test-password", true}
 }
 
 func join(h http.Handler, body, origin string, session ...string) *httptest.ResponseRecorder {

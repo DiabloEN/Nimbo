@@ -12,6 +12,7 @@ const props = defineProps<{
   sections: ChannelSection[];
   view: 'workspace' | 'channels';
   voiceChat?: boolean;
+  channelVisibility?: boolean;
   roles: Role[];
   avatar: string;
   sectionOrder: string[];
@@ -193,6 +194,7 @@ const moderation = ref<{ member: Member; action: 'block' | 'unblock' }>();
         :section-order="sectionOrder"
         :mutate="mutate"
         :voice-chat="voiceChat"
+        :channel-visibility="channelVisibility"
       />
     </template>
     <p

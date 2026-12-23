@@ -59,7 +59,7 @@ function fillLink(raw: string, plainOrigin = false, addressField = false) {
   const link = readServerLink(raw, { plainOrigin });
   if (!link || editing.value !== '') return false;
   const keepSeparateCode =
-    addressField && !raw.includes('#') && (!draftUrl.value || draftUrl.value === link.origin);
+    addressField && !link.code && !raw.includes('#') && (!draftUrl.value || draftUrl.value === link.origin);
   draftUrl.value = link.origin;
   if (!keepSeparateCode) inviteCode.value = link.code;
   return true;

@@ -25,10 +25,8 @@
 }
 .workspace .workspace-badge .network-dot {
   position: absolute;
-  right: -2px;
-  bottom: -2px;
-  width: 9px;
-  height: 9px;
+  right: -1px;
+  bottom: -1px;
   margin: 0;
   border-radius: 50%;
   box-shadow: 0 0 0 2px var(--sidebar);
@@ -80,6 +78,13 @@
   flex: none;
   border-radius: 9px;
 }
+.sidebar .people-toggle[aria-expanded='false']:not(:hover):not(:focus-visible) {
+  color: #888;
+  background: transparent;
+}
+.sidebar .people-toggle:focus-visible {
+  background: #3b4140;
+}
 .people-toggle[aria-expanded='true'] {
   background: #282828;
   color: white;
@@ -90,6 +95,20 @@
 .channel-section:not(:first-child) > .channel-label,
 .channel-scroll > .field-help:not(:first-child) {
   margin-top: 16px;
+}
+@media (pointer: fine) {
+  .channel-scroll,
+  .channel-section > .channels {
+    gap: 3px;
+  }
+  .channel-section:not(:first-child) > .channel-label {
+    margin-top: 11px;
+  }
+  .channels > button,
+  .channels .voice-channel-open {
+    min-height: 37px;
+    padding-block: 8px;
+  }
 }
 .channel-section:has(> .channels:empty):not(:has(> .channel-label)) {
   display: none;
@@ -119,6 +138,29 @@
     pointer-events: auto;
   }
 }
+.channel-visibility-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.channels .voice-channel-open > .channel-visibility-icon {
+  overflow: visible;
+}
+.voice-channel-row.selected,
+.channels > button.selected {
+  --channel-mark-background: #252525;
+}
+.voice-channel-row:is(:hover, :focus-within),
+.channels > button:is(:hover, :focus-visible) {
+  --channel-mark-background: #303030;
+}
+.text-channel-icon.restricted-channel .text-only-mark {
+  left: -5px;
+  right: auto;
+}
+.voice-channel-row:has(.channel-visibility-icon) .voice-unread {
+  top: calc(50% - 12px);
+}
 .text-only-mark {
   position: absolute;
   right: -5px;
@@ -131,10 +173,56 @@
   color: #ccc;
   border-radius: 4px;
 }
-.channels > button.selected .text-only-mark {
+.channels > button.selected .channel-visibility-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.channels .voice-channel-open > .channel-visibility-icon {
+  overflow: visible;
+}
+.voice-channel-row.selected,
+.channels > button.selected {
+  --channel-mark-background: #252525;
+}
+.voice-channel-row:is(:hover, :focus-within),
+.channels > button:is(:hover, :focus-visible) {
+  --channel-mark-background: #303030;
+}
+.text-channel-icon.restricted-channel .text-only-mark {
+  left: -5px;
+  right: auto;
+}
+.voice-channel-row:has(.channel-visibility-icon) .voice-unread {
+  top: calc(50% - 12px);
+}
+.text-only-mark {
   background: #252525;
 }
-.channels > button:is(:hover, :focus-visible) .text-only-mark {
+.channels > button:is(:hover, :focus-visible) .channel-visibility-icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+.channels .voice-channel-open > .channel-visibility-icon {
+  overflow: visible;
+}
+.voice-channel-row.selected,
+.channels > button.selected {
+  --channel-mark-background: #252525;
+}
+.voice-channel-row:is(:hover, :focus-within),
+.channels > button:is(:hover, :focus-visible) {
+  --channel-mark-background: #303030;
+}
+.text-channel-icon.restricted-channel .text-only-mark {
+  left: -5px;
+  right: auto;
+}
+.voice-channel-row:has(.channel-visibility-icon) .voice-unread {
+  top: calc(50% - 12px);
+}
+.text-only-mark {
   background: #303030;
 }
 .text-channel-icon .channel-unread-dot {
@@ -152,7 +240,7 @@
 .voice-channel-row .voice-unread {
   position: absolute;
   left: 22px;
-  top: 28px;
+  top: calc(50% + 5.5px);
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -304,6 +392,8 @@
 }
 .voice-layout > .topbar {
   grid-area: 1/1;
+  height: auto;
+  padding-block: 26px 5px;
   padding-left: 16px;
 }
 .voice-layout > .room-stage,
@@ -353,9 +443,6 @@
   background: #212121;
   padding: 8px;
   gap: 4px;
-}
-.voice-layout .conversation .chat-message {
-  min-width: 0;
 }
 .room-view .room-page > .form-error,
 .voice-status {

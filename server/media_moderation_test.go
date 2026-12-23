@@ -39,7 +39,7 @@ func TestMediaModerationTargetsOnlyMatchingSourceAndIdentity(t *testing.T) {
 	p := newPresence(testConfig(), nil, api.URL)
 	for action, want := range map[string][]string{"mute_mic": {"mic", "mic"}, "mute_camera": {"camera", "camera"}, "mute_screen": {"screen", "screen-audio", "screen", "screen-audio"}} {
 		calls = nil
-		if err := p.muteMemberMedia(context.Background(), "target", action); err != nil {
+		if err := p.muteMemberMedia(context.Background(), "moderator", "target", action); err != nil {
 			t.Fatal(err)
 		}
 		if len(calls) != len(want) {

@@ -35,10 +35,10 @@ func (p *presenceService) pruneControls() {
 }
 
 func voiceMoveAllowed(d *workspaceData, actor, target, from, to string) bool {
-	a, b := findChannel(d, from), findChannel(d, to)
+	a, b := visibleChannel(d, from, actor), visibleChannel(d, to, actor)
 	m := findMember(d, target)
 	return a != nil && b != nil && a.Kind == "voice" && b.Kind == "voice" && from != to &&
-		hasPermission(d, actor, "move_members") && m != nil && !isBlocked(m)
+		hasPermission(d, actor, "move_members") && canViewChannel(d, a, m) && canViewChannel(d, b, m)
 }
 
 func (p *presenceService) voiceControlPoll(w http.ResponseWriter, r *http.Request, id string) {
@@ -49,7 +49,7 @@ func (p *presenceService) voiceControlPoll(w http.ResponseWriter, r *http.Reques
 	if !decodeRequest(w, r, &req) {
 		return
 	}
-	if !strings.HasPrefix(req.Identity, id+".") || len(req.Identity) > 150 || !p.store.voiceAllowed(req.Room) {
+	if !strings.HasPrefix(req.Identity, id+".") || len(req.Identity) > 150 || !p.store.canJoinVoice(req.Room, id) {
 		reject(w, 400, "Некорректное подключение")
 		return
 	}

@@ -38,10 +38,7 @@ func (s *workspaceStore) syncMediaCache(w http.ResponseWriter, r *http.Request, 
 	if s.mediaRevision == "" {
 		s.mediaRevision = randomKey()
 	}
-	if s.mediaChanged == nil {
-		s.mediaChanged = make(chan struct{})
-	}
-	wait := s.mediaChanged
+	wait := s.mediaChangesLocked()
 	if req.Cursor == s.mediaRevision && req.IDs == nil {
 		s.mu.Unlock()
 		timer := time.NewTimer(8 * time.Second)

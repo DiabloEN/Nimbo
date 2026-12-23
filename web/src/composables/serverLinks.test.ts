@@ -39,6 +39,22 @@ it('reads existing multiline invitations and encoded legacy codes', () => {
     readServerLink('Приглашение в Nimbo\nСсылка для входа: ' + url + '\nАдрес сервера: ' + server),
   ).toEqual({ origin: server, code: old });
 });
+it('uses the single-segment form only for an explicitly marked new invite', () => {
+  const short = 'AbCdEf0123456789';
+  const url = server + '/' + short;
+  expect(invitationLink(server, short, true)).toBe(url);
+  expect(invitationLink(server, short)).toBe(server + '/#/invite/' + short);
+  expect(invitationLink(server, code, true)).toBe(server + '/#/invite/' + code);
+  expect(readServerLink(url)).toEqual({ origin: server, code: short });
+  expect(readServerLink(server + '/#/i/' + short)).toEqual({ origin: server, code: short });
+  expect(readServerLink('Приглашение ' + url)).toEqual({ origin: server, code: short });
+  for (const type of ['navigate', 'reload', 'back_forward'] as const) {
+    expect(openedServerLink(url, type)).toEqual({ origin: server, code: short });
+  }
+  for (const raw of [url + '/', url + '?x=1', url + '#/room', server + '/assets/' + short, server + '/' + short + 'X']) {
+    expect(readServerLink(raw)).toBeUndefined();
+  }
+});
 it('does not mistake credentials or malformed addresses for invitations', () => {
   for (const raw of [
     server + '/#/connect/' + code,

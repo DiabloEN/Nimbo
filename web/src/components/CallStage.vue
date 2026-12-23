@@ -532,7 +532,7 @@ onBeforeUnmount(() => {
   font-size: 0.85em;
 }
 .call-person-gallery .with-camera .camera-slot :deep(video) {
-  object-fit: contain;
+  object-fit: cover;
 }
 .call-person-gallery .with-camera .camera-slot {
   position: absolute;

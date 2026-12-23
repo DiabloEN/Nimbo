@@ -9,10 +9,13 @@ import sys
 import tempfile
 import types
 import unittest
+import re
+import copy
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import host
+import prepare_short_invites
 
 spec = importlib.util.spec_from_file_location("installer", Path(__file__).with_name("install.py"))
 installer = importlib.util.module_from_spec(spec)
@@ -21,7 +24,7 @@ GIB = 1024**3
 
 
 class InstallerTests(unittest.TestCase):
-    def config(self):
+    def config(self, web=False):
         argv = [
             "install.py",
             "--domain",
@@ -35,6 +38,8 @@ class InstallerTests(unittest.TestCase):
             "--https-port",
             "8443",
         ]
+        if web:
+            argv.append("--web-preview")
         with patch.object(sys, "argv", argv):
             args = installer.arguments()
         args.project = "nimbo-8443"
@@ -45,6 +50,42 @@ class InstallerTests(unittest.TestCase):
     def test_voice_room_capacity(self):
         _, livekit, _, _, _ = self.config()
         self.assertEqual(livekit['room']['max_participants'], 100)
+
+    def test_sensitive_invitation_urls_are_redacted_in_proxy_logs(self):
+        _, _, caddy, _, _ = self.config()
+        fields = caddy['logging']['logs']['default']['encoder']['fields']
+        uri = fields['request>uri']
+        self.assertEqual(re.sub(uri['regexp'], uri['value'], '/AbCdEf0123456789'), '[redacted]')
+        self.assertEqual(re.sub(uri['regexp'], uri['value'], '/api/link-preview?url=test'), '/api/link-preview[redacted]')
+        self.assertEqual(re.sub(uri['regexp'], uri['value'], '/healthz'), '/healthz')
+        self.assertEqual(fields['request>headers>Referer']['filter'], 'delete')
+
+    def test_short_invite_document_navigation_reaches_application(self):
+        _, _, caddy, _, _ = self.config()
+        match = caddy['apps']['http']['servers']['nimbo']['routes'][0]['match'][0]
+        regexp = match['not'][-1]['path_regexp']['pattern']
+        self.assertTrue(re.fullmatch(regexp, '/AbCdEf0123456789'))
+        self.assertFalse(re.fullmatch(regexp, '/assets/AbCdEf0123456789'))
+        self.assertFalse(re.fullmatch(regexp, '/unrelated-unknown-page'))
+
+    def test_existing_proxy_upgrade_and_api_only_fallback(self):
+        _, _, fresh, _, _ = self.config(web=True)
+        old = copy.deepcopy(fresh)
+        old.pop("logging")
+        routes = old["apps"]["http"]["servers"]["nimbo"]["routes"]
+        routes[0]["match"][0]["not"].pop()
+        routes[1]["handle"][0]["headers"]["request"]["set"].pop("X-Nimbo-Short-Invites")
+        api_port = int(routes[1]["handle"][0]["upstreams"][0]["dial"].split(":")[-1])
+        upgraded, enabled = prepare_short_invites.configure(old, "chat.example.org", api_port)
+        self.assertTrue(enabled)
+        self.assertEqual(upgraded, fresh)
+        self.assertEqual(prepare_short_invites.configure(upgraded, "chat.example.org", api_port), (upgraded, True))
+        self.assertNotIn("logging", old)
+        self.assertEqual(upgraded["apps"]["tls"], old["apps"]["tls"])
+        self.assertEqual(upgraded["apps"]["http"]["servers"]["nimbo"]["routes"][2:], routes[2:])
+        self.assertEqual(upgraded["apps"]["http"]["servers"]["nimbo"]["routes"][0]["handle"], routes[0]["handle"])
+        _, _, api_only, _, _ = self.config()
+        self.assertNotIn("X-Nimbo-Short-Invites", api_only["apps"]["http"]["servers"]["nimbo"]["routes"][1]["handle"][0]["headers"]["request"]["set"])
 
     def test_api_mounts(self):
         _, _, _, compose, _ = self.config()

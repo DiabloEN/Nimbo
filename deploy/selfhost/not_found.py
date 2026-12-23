@@ -4,6 +4,8 @@ from pathlib import Path
 import base64
 import hashlib
 
+SHORT_INVITATION_MATCH = {"path_regexp": {"name": "short_invitation", "pattern": r"^/[A-Za-z0-9_-]{16}$"}}
+
 
 def response():
     body = Path(__file__).with_name("404.html").read_text(encoding="utf-8")
@@ -44,7 +46,8 @@ def document_route(domain):
                             "/assets/*",
                             "/effects/*",
                         ]
-                    }
+                    },
+                    SHORT_INVITATION_MATCH,
                 ],
             }
         ],

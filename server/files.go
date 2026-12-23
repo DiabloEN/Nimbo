@@ -76,7 +76,7 @@ func fileAccess(d *workspaceData, actor, ch string, write bool) error {
 		return fail(401, "Войдите в Nimbo заново")
 	}
 	c := findChannel(d, ch)
-	if !hasChat(c) {
+	if !hasChat(c) || !canViewChannel(d, c, m) {
 		return fail(404, "Текстовый канал недоступен")
 	}
 	if write {
@@ -92,6 +92,40 @@ func fileAccess(d *workspaceData, actor, ch string, write bool) error {
 	}
 	return nil
 }
+
+// Check long-running downloads and range streams again on access changes.
+// Reads take no workspace lock while the current revision is valid.
+type channelStream struct {
+	io.ReadSeeker
+	store          *workspaceStore
+	actor, channel string
+	changed        <-chan struct{}
+}
+
+func (s *workspaceStore) mediaChangesLocked() <-chan struct{} {
+	if s.mediaChanged == nil {
+		s.mediaChanged = make(chan struct{})
+	}
+	return s.mediaChanged
+}
+
+func (f *channelStream) Read(b []byte) (int, error) {
+	select {
+	case <-f.changed:
+		f.store.mu.Lock()
+		err := fileAccess(&f.store.data, f.actor, f.channel, false)
+		if err == nil {
+			f.changed = f.store.mediaChangesLocked()
+		}
+		f.store.mu.Unlock()
+		if err != nil {
+			return 0, err
+		}
+	default:
+	}
+	return f.ReadSeeker.Read(b)
+}
+
 func (s *workspaceStore) registerFiles(handle func(string, func(http.ResponseWriter, *http.Request, string))) {
 	handle("POST /api/media-cache/sync", s.syncMediaCache)
 	handle("GET /api/channels/{id}/files", func(w http.ResponseWriter, r *http.Request, actor string) {
@@ -372,6 +406,7 @@ func (s *workspaceStore) downloadFile(w http.ResponseWriter, r *http.Request, ac
 	}
 	s.mu.Lock()
 	var found *fileAttachment
+	var room string
 	for ch, ms := range s.data.Messages {
 		if fileAccess(&s.data, actor, ch, false) != nil {
 			continue
@@ -381,6 +416,7 @@ func (s *workspaceStore) downloadFile(w http.ResponseWriter, r *http.Request, ac
 				if a.ID == id {
 					value := a
 					found = &value
+					room = ch
 					break
 				}
 			}
@@ -392,6 +428,7 @@ func (s *workspaceStore) downloadFile(w http.ResponseWriter, r *http.Request, ac
 		return
 	}
 	f, err := os.Open(s.filePath(id))
+	stream := &channelStream{f, s, actor, room, s.mediaChangesLocked()}
 	s.mu.Unlock()
 	if err != nil {
 		reject(w, 404, "Файл недоступен")
@@ -404,7 +441,7 @@ func (s *workspaceStore) downloadFile(w http.ResponseWriter, r *http.Request, ac
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	w.Header().Set("Cache-Control", "private, no-store")
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Hour))
-	http.ServeContent(w, r, found.Name, time.Time{}, f)
+	http.ServeContent(w, r, found.Name, time.Time{}, stream)
 }
 
 // Keep disk space for metadata while the two upload slots write temporary files.

@@ -2,6 +2,7 @@
 import { t } from '../i18n';
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue';
 import { readServerLink } from '../composables/serverLinks';
+import { fallbackLinkCard, linkPreviewPolicy, previewImageSource, youtubeVideoId, type LinkCard } from '../composables/linkPreviews';
 const props = defineProps<{
   href: string;
   source: string;
@@ -9,33 +10,22 @@ const props = defineProps<{
   message: string;
   request: (path: string) => Promise<any>;
 }>();
-type Card = {
-  title?: string;
-  description?: string;
-  image?: string;
-  price?: string;
-};
-const localCard = ref<'WebNimboInviteCard' | 'WebNimboServerCard'>();
 const root = ref<HTMLElement>();
-const card = ref<Card>({});
-const linkTitle = computed(() => (localCard.value ? t(localCard.value) : card.value.title));
+const card = ref<LinkCard>({});
+const policy = computed(() => linkPreviewPolicy(props.href));
+const fallback = computed(() => fallbackLinkCard(props.href));
+const localCard = computed(() => {
+  const link = readServerLink(props.href);
+  if (link) return link.code ? 'WebNimboInviteCard' : 'WebNimboServerCard';
+});
 const playing = ref(false);
 const visible = ref(false);
 const url = computed(() => new URL(props.href));
-const youtube = computed(() => {
-  const { hostname, pathname, searchParams } = url.value;
-  const parts = pathname.split('/').filter(Boolean);
-  let id = '';
-  if (hostname === 'youtu.be') id = parts[0] || '';
-  if (['www.youtube.com', 'm.youtube.com', 'youtube.com'].includes(hostname))
-    id =
-      pathname === '/watch'
-        ? searchParams.get('v') || ''
-        : ['embed', 'shorts', 'live'].includes(parts[0] || '')
-          ? parts[1] || ''
-          : '';
-  return /^[\w-]{11}$/.test(id) ? id : '';
-});
+const youtube = computed(() => policy.value === 'fetch' ? youtubeVideoId(url.value) : '');
+const linkTitle = computed(() => localCard.value ? t(localCard.value) :
+  card.value.title || (youtube.value ? t('YoutubeVideo') : fallback.value.title));
+const siteName = computed(() => card.value.siteName || fallback.value.siteName);
+const previewImage = computed(() => localCard.value ? '/favicon.svg' : previewImageSource(card.value.image));
 let observer: IntersectionObserver;
 onMounted(() => {
   observer = new IntersectionObserver(
@@ -58,18 +48,8 @@ watch(
       current = false;
     });
     card.value = {};
-    localCard.value = undefined;
     playing.value = false;
-    if (!visible.value) return;
-    const link = readServerLink(props.href);
-    if (link) {
-      localCard.value = link.code ? 'WebNimboInviteCard' : 'WebNimboServerCard';
-      card.value = {
-        image: '/favicon.svg',
-      };
-      return;
-    }
-    if (/^#\/(?:connect|enroll|invite|i)\//.test(url.value.hash)) return;
+    if (!visible.value || policy.value !== 'fetch') return;
     const q = new URLSearchParams({
       url: props.source,
       channel: props.channel,
@@ -77,7 +57,7 @@ watch(
     });
     try {
       const result = await props.request('/api/link-preview?' + q);
-      if (current) card.value = result;
+      if (current && result && typeof result === 'object') card.value = result;
     } catch {
       /* The original link remains usable when the publisher declines preview requests. */
     }
@@ -86,7 +66,7 @@ watch(
 </script>
 <template>
   <div ref="root" class="preview-anchor">
-    <div v-if="youtube || linkTitle" class="link-card">
+    <div v-if="policy !== 'none'" class="link-card">
       <iframe
         v-if="playing && youtube"
         :src="'https://www.youtube-nocookie.com/embed/' + youtube + '?autoplay=1'"
@@ -102,15 +82,15 @@ watch(
         :aria-label="linkTitle ? t('PlayVideo') + ' ' + linkTitle : t('PlayYoutubeVideo')"
         @click="playing = true"
       >
-        <img v-if="card.image" alt="" :src="card.image" />
+        <img v-if="previewImage" alt="" :src="previewImage" @error="card.image = undefined" />
         <span class="video-title">{{ linkTitle || t('YoutubeVideo') }}</span>
         <span class="video-play" aria-hidden="true">▶</span>
       </button>
-      <a v-else :href="href" target="_blank" rel="noopener noreferrer">
-        <img v-if="card.image" alt="" :src="card.image" />
-        <div>
-          <small>{{ url.hostname }}</small
-          ><strong>{{ linkTitle }}</strong> <span v-if="card.price">{{ card.price }}</span>
+      <a v-else :href="href" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
+        <img v-if="previewImage" alt="" :src="previewImage" @error="card.image = undefined" />
+        <div class="link-card-copy">
+          <small>{{ siteName }}</small>
+          <strong>{{ linkTitle }}</strong> <span v-if="card.price">{{ card.price }}</span>
           <p v-if="card.description">{{ card.description }}</p>
         </div>
       </a>
@@ -136,6 +116,11 @@ watch(
   text-align: left;
   color: inherit;
   text-decoration: none;
+}
+.link-card-copy {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 .video-preview {
   position: relative;
@@ -186,8 +171,9 @@ watch(
   outline-offset: -3px;
 }
 .link-card a img {
-  width: 82px;
-  max-height: 96px;
+  width: 96px;
+  height: 72px;
+  flex: 0 0 96px;
   object-fit: cover;
   border-radius: 8px;
 }
@@ -200,6 +186,18 @@ watch(
 .link-card small {
   margin: 3px 0;
   color: var(--quiet);
+}
+.link-card small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.link-card strong,
+.link-card p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 .link-card iframe {
   width: 100%;

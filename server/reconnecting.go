@@ -39,6 +39,11 @@ func (p *presenceService) voiceState(w http.ResponseWriter, r *http.Request, id 
 		})
 		return
 	}
+	if !canViewChannel(&p.store.data, findChannel(&p.store.data, req.Room), m) {
+		p.store.mu.Unlock()
+		reject(w, 400, "Некорректное состояние звонка")
+		return
+	}
 	name := m.Name
 	p.store.mu.Unlock()
 	p.mu.Lock()

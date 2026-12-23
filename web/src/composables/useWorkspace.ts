@@ -17,6 +17,7 @@ export type ChannelSection = { id: string; name: string; kind: 'voice' | 'text' 
 export type PostingPolicy = { mode: 'everyone' | 'roles'; roleIds: string[] };
 export type Channel = {
   posting?: PostingPolicy;
+  viewRoleIds?: string[];
   section?: string;
   id: string;
   name: string;
@@ -31,6 +32,7 @@ export type Invitation = {
   singleUse: boolean;
   createdAt: number;
   expiresAt?: number;
+  shortLink?: boolean;
 };
 export type Member = {
   id: string;
@@ -112,7 +114,8 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     onlineMembers = ref(new Set<string>()),
     presence = ref<Record<string, VoicePresence>>({}),
     presenceAvailable = ref(false),
-    voiceChat = ref(false);
+    voiceChat = ref(false),
+    channelVisibility = ref(false);
   const error = ref(''),
     messages = ref<Message[]>([]),
     textChannel = ref(''),
@@ -268,6 +271,7 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     description.value = data.description || '';
     networkError.value = false;
     voiceChat.value = data.voiceChat === true;
+    channelVisibility.value = data.channelVisibility === true;
     if (!orderPending) {
       sections.value = data.sections || defaultSections();
       sectionOrder.value = data.sectionOrder || sections.value.map((section) => section.id);
@@ -385,6 +389,7 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     textChannel.value = '';
     presenceAvailable.value = false;
     voiceChat.value = false;
+    channelVisibility.value = false;
     error.value = '';
     draftAttempt = undefined;
     pendingMessages.value = [];
@@ -839,6 +844,7 @@ export function useWorkspace(session: { value: string }, renewSession?: () => Pr
     presence,
     presenceAvailable,
     voiceChat,
+    channelVisibility,
     canManage,
     error,
     messages,

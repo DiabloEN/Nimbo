@@ -404,6 +404,72 @@ export function useCall(
     typeof navigator !== 'undefined' &&
     typeof navigator.mediaDevices?.getDisplayMedia === 'function';
   const sendQuality = ref<SendQuality>('auto');
+  const sendQualityHeight = ref<number>();
+  let readoutTrack: LocalVideoTrack | undefined;
+  let readoutSender: RTCRtpSender | undefined;
+  let readoutMediaTrack: MediaStreamTrack | undefined;
+  let readoutFrames = new Map<string, { frames: number; height?: number }>();
+  let readoutGeneration = 0;
+  let readoutBusy = false;
+  function selectedVideo(): LocalVideoTrack | undefined {
+    if (room?.state !== 'connected' || sendQuality.value !== 'auto') return;
+    const peer = room.localParticipant;
+    if (!peer.isCameraEnabled && !peer.isScreenShareEnabled) return;
+    const publication = peer.getTrackPublication(
+      peer.isCameraEnabled ? Track.Source.Camera : Track.Source.ScreenShare,
+    );
+    if (!publication?.isMuted && publication?.track?.mediaStreamTrack?.readyState === 'live')
+      return publication.track as LocalVideoTrack;
+  }
+  function syncSendReadout() {
+    const track = selectedVideo();
+    if (track === readoutTrack && track?.sender === readoutSender &&
+        track?.mediaStreamTrack === readoutMediaTrack) return;
+    readoutTrack = track;
+    readoutSender = track?.sender;
+    readoutMediaTrack = track?.mediaStreamTrack;
+    readoutFrames.clear();
+    sendQualityHeight.value = undefined;
+    ++readoutGeneration;
+  }
+  async function refreshSendReadout() {
+    syncSendReadout();
+    const sender = readoutSender;
+    if (!sender || readoutBusy) return;
+    const revision = readoutGeneration;
+    readoutBusy = true;
+    try {
+      const stats = await sender.getStats();
+      syncSendReadout();
+      if (revision !== readoutGeneration) return;
+      const next = new Map<string, { frames: number; height?: number }>();
+      let height: number | undefined;
+      let lastHeight: number | undefined;
+      stats.forEach((entry) => {
+        if (entry.type !== 'outbound-rtp' || (entry.kind ?? entry.mediaType) !== 'video' ||
+            entry.active === false || !Number.isFinite(entry.framesSent)) return;
+        const previous = readoutFrames.get(entry.id);
+        const validHeight = Number.isFinite(entry.frameHeight) && entry.frameHeight > 0;
+        const sample: { frames: number; height?: number } = { frames: entry.framesSent };
+        if (previous && validHeight) {
+          if (entry.framesSent > previous.frames) {
+            sample.height = entry.frameHeight;
+            height = Math.max(height ?? 0, entry.frameHeight);
+          } else if (entry.framesSent === previous.frames && entry.frameHeight === previous.height) {
+            sample.height = previous.height;
+            lastHeight = Math.max(lastHeight ?? 0, sample.height!);
+          }
+        }
+        next.set(entry.id, sample);
+      });
+      readoutFrames = next;
+      sendQualityHeight.value = height ?? lastHeight;
+    } catch {
+      if (revision === readoutGeneration) sendQualityHeight.value = undefined;
+    } finally {
+      readoutBusy = false;
+    }
+  }
   const receiveQuality = ref<ReceiveQuality>('auto');
   const qualityNote = ref('');
   const videoCount = ref(0);
@@ -498,6 +564,7 @@ export function useCall(
           : 'Не подключено',
   );
   function sync() {
+    syncSendReadout();
     connected.value = room?.state === 'connected';
     hasRoom.value = !!room;
     mic.value = !!room?.localParticipant.isMicrophoneEnabled;
@@ -1090,6 +1157,7 @@ export function useCall(
       }, viewerHeartbeat);
       qualityTimer = setInterval(() => {
         if (room !== active) return;
+        void refreshSendReadout();
         applyReceive();
         void applySend(active).catch(() => {
           if (room === active)
@@ -1275,6 +1343,7 @@ export function useCall(
     const current = room;
     if (current && current.state !== 'connected') return;
     sendQuality.value = value as SendQuality;
+    syncSendReadout();
     if (!current) return;
     pending.value = 'send-quality';
     try {
@@ -1344,6 +1413,7 @@ export function useCall(
     supportsScreen,
     screenUnavailable,
     sendQuality,
+    sendQualityHeight,
     receiveQuality,
     qualityNote,
     selectSendQuality,

@@ -16,7 +16,7 @@ func isBlocked(m *member) bool {
 
 // Only mute existing publications of the requested source. Never remotely
 // enable devices, change publish permissions, or touch another member's media.
-func (p *presenceService) muteMemberMedia(ctx context.Context, id, action string) error {
+func (p *presenceService) muteMemberMedia(ctx context.Context, actor, id, action string) error {
 	if p == nil {
 		return errors.New("media service unavailable")
 	}
@@ -34,7 +34,7 @@ func (p *presenceService) muteMemberMedia(ctx context.Context, id, action string
 		return err
 	}
 	for _, room := range rooms.Rooms {
-		if p.store != nil && !p.store.voiceAllowed(room.Name) {
+		if p.store != nil && !p.store.canJoinVoice(room.Name, actor) {
 			continue
 		}
 		var people struct {
@@ -73,6 +73,12 @@ func (p *presenceService) muteMemberMedia(ctx context.Context, id, action string
 }
 
 func (p *presenceService) disconnectMember(ctx context.Context, id string) error {
+	return p.disconnectInScope(ctx, id, "")
+}
+
+// Server-wide bans and departures end all connections. A voice moderator
+// can only disconnect participants in rooms they can see.
+func (p *presenceService) disconnectInScope(ctx context.Context, id, actor string) error {
 	if p == nil {
 		return nil
 	}
@@ -85,6 +91,9 @@ func (p *presenceService) disconnectMember(ctx context.Context, id string) error
 		return err
 	}
 	for _, room := range list.Rooms {
+		if actor != "" && !p.store.canJoinVoice(strings.TrimPrefix(room.Name, musicRoomPrefix), actor) {
+			continue
+		}
 		var people struct {
 			Participants []voicePerson `json:"participants"`
 		}
@@ -206,7 +215,7 @@ func (s *workspaceStore) registerModeration(handle func(string, func(http.Respon
 		if req.Action == "mute_mic" || req.Action == "mute_camera" || req.Action == "mute_screen" {
 			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 			defer cancel()
-			if err := presence.muteMemberMedia(ctx, target, req.Action); err != nil {
+			if err := presence.muteMemberMedia(ctx, actor, target, req.Action); err != nil {
 				reject(w, 502, "Не удалось выключить медиа участника. Повторите действие.")
 				return
 			}
@@ -214,7 +223,11 @@ func (s *workspaceStore) registerModeration(handle func(string, func(http.Respon
 		if req.Action == "kick" || req.Action == "block" {
 			ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 			defer cancel()
-			if err := presence.disconnectMember(ctx, target); err != nil {
+			scope := actor
+			if req.Action == "block" {
+				scope = ""
+			}
+			if err := presence.disconnectInScope(ctx, target, scope); err != nil {
 				message := "Не удалось отключить от голосовой. Повторите действие."
 				if req.Action == "block" {
 					message = "Профиль заблокирован, но завершить текущий звонок не удалось. Повторите отключение."

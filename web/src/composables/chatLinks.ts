@@ -16,7 +16,7 @@ export function linkParts(text: string): { text: string; href?: string }[] {
     }
     let url: URL;
     try {
-      url = new URL(value.startsWith('www.') ? 'https://' + value : value);
+      url = new URL(/^www\./i.test(value) ? 'https://' + value : value);
     } catch {
       continue;
     }
@@ -27,4 +27,12 @@ export function linkParts(text: string): { text: string; href?: string }[] {
   }
   if (offset < text.length) parts.push({ text: text.slice(offset) });
   return parts;
+}
+
+// Keep the readable path (including its final ID) and the query/fragment marker.
+// The complete URL remains the link target and part of the message text.
+export function visibleLinkEnd(text: string): number {
+  const tail = text.search(/[?#]/);
+  if (text.length > 100 && tail >= 0 && text.length - tail > 12) return tail + 1;
+  return text.length;
 }

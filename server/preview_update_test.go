@@ -13,7 +13,7 @@ import (
 func TestPreviewCards(t *testing.T) {
 	card, img := parsePreview([]byte(`<meta property="og:title" content="Fallback"><meta property="og:image" content="/p.jpg">
 <script type="application/ld+json">{"@graph":[{"@type":["Product"],"name":"Чай","offers":{"price":150,"priceCurrency":"RUB"}}]}</script>`))
-	if card.Title != "Чай" || card.Price != "150 RUB" || img != "/p.jpg" {
+	if card.Title != "Чай" || card.Price != "150 RUB" || len(img) != 1 || img[0] != "/p.jpg" {
 		t.Fatal(card, img)
 	}
 	card, _ = parsePreview([]byte(`<meta property="og:title" content="A &amp; B">`))

@@ -100,6 +100,15 @@ const emit = defineEmits<{ strength: [value: number]; select: [value: boolean] }
   background-size: 200% 100%;
   background-position: left center;
 }
+@supports (background-image: image-set(url('data:,') 1x)) {
+  .effect-photo {
+    background-image: image-set(
+      url('../assets/effects/room-preview-1x.webp') 1x,
+      url('../assets/effects/room-preview-2x.webp') 2x,
+      url('../assets/effects/room-preview-3x.webp') 3x
+    );
+  }
+}
 .effect-photo.blur {
   background-position: right center;
 }

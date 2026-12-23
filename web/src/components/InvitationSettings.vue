@@ -54,7 +54,7 @@ onBeforeUnmount(() => {
   clearTimeout(clearMarker);
 });
 function link(item: Invitation) {
-  return invitationLink(activeServer.value, item.code);
+  return invitationLink(activeServer.value, item.code, item.shortLink);
 }
 async function createInvitation() {
   const item = (await props.request('/api/invitations', 'POST', {

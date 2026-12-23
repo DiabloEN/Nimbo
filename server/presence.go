@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -164,31 +165,43 @@ func (p *presenceService) poll(ctx context.Context) error {
 	if err := p.rpc(ctx, "ListRooms", "", &list); err != nil {
 		return err
 	}
+	// Include archived or converted rooms so old admissions are also removed,
+	// but never act on rooms outside this workspace.
+	known := make(map[string]bool)
+	p.store.mu.Lock()
+	for _, ch := range p.store.data.Channels {
+		known[ch.ID] = true
+	}
+	p.store.mu.Unlock()
 	next := map[string]voicePresence{}
+	var rosterErr error
+	remove := func(room, identity string) {
+		var removed map[string]any
+		if err := p.rpc(ctx, "RemoveParticipant", room, &removed, identity); err != nil {
+			log.Print("CHANNEL_VOICE_REMOVE_FAILED: LiveKit did not confirm removal, retrying on next poll")
+		}
+	}
 	for _, room := range list.Rooms {
-		if !p.store.voiceAllowed(room.Name) {
+		if !known[room.Name] {
 			continue
 		}
 		var result struct {
 			Participants []voicePerson `json:"participants"`
 		}
 		if err := p.rpc(ctx, "ListParticipants", room.Name, &result); err != nil {
-			return err
+			rosterErr = err
+			continue
 		}
 		active := result.Participants[:0]
 		for _, person := range result.Participants {
 			memberID, _, _ := strings.Cut(person.Identity, ".")
-			p.store.mu.Lock()
-			m := findMember(&p.store.data, memberID)
-			exists := m != nil && !isBlocked(m)
-			p.store.mu.Unlock()
+			allowed := p.store.canJoinVoice(room.Name, memberID)
 			p.mu.Lock()
 			hint, hinted := p.hints[person.Identity]
 			left := hinted && hint.Left && hint.Room == room.Name && time.Now().Before(hint.Until)
 			p.mu.Unlock()
-			if !exists || left {
-				var removed map[string]any
-				_ = p.rpc(ctx, "RemoveParticipant", room.Name, &removed, person.Identity)
+			if !allowed || left {
+				remove(room.Name, person.Identity)
 				continue
 			}
 			active = append(active, person)
@@ -207,8 +220,8 @@ func (p *presenceService) poll(ctx context.Context) error {
 	}
 	for _, room := range list.Rooms {
 		voiceRoom, music := strings.CutPrefix(room.Name, musicRoomPrefix)
-		voice, active := next[voiceRoom]
-		if !music || !active {
+		voice := next[voiceRoom]
+		if !music || !known[voiceRoom] {
 			continue
 		}
 		var musicRoom struct {
@@ -226,6 +239,11 @@ func (p *presenceService) poll(ctx context.Context) error {
 		}
 		sending := map[string]bool{}
 		for _, person := range musicRoom.Participants {
+			memberID, _, _ := strings.Cut(person.Identity, ".")
+			if !p.store.canJoinVoice(voiceRoom, memberID) {
+				remove(room.Name, person.Identity)
+				continue
+			}
 			for _, track := range person.Tracks {
 				source := strings.Trim(string(track.Source), `"`)
 				if track.Name == "nimbo-music" && !track.Muted && (source == "4" || source == "SCREEN_SHARE_AUDIO") {
@@ -237,6 +255,9 @@ func (p *presenceService) poll(ctx context.Context) error {
 		for i := range voice.People {
 			voice.People[i].Music = sending[voice.People[i].Identity]
 		}
+	}
+	if rosterErr != nil {
+		return rosterErr
 	}
 	// Persist the beginning of each observed non-empty interval. The browser's
 	// clock and reloads cannot reset it. Polling resolution is three seconds.
@@ -287,6 +308,7 @@ func (p *presenceService) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+		case <-p.store.accessChanged:
 		}
 	}
 }

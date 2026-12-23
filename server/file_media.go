@@ -47,6 +47,7 @@ func (s *workspaceStore) registerFileMedia(mux *http.ServeMux, c config) {
 			return
 		}
 		var found *fileAttachment
+		var room string
 		for ch, ms := range s.data.Messages {
 			if fileAccess(&s.data, member.ID, ch, false) != nil {
 				continue
@@ -56,6 +57,7 @@ func (s *workspaceStore) registerFileMedia(mux *http.ServeMux, c config) {
 					if a.ID == id {
 						value := a
 						found = &value
+						room = ch
 					}
 				}
 			}
@@ -66,6 +68,7 @@ func (s *workspaceStore) registerFileMedia(mux *http.ServeMux, c config) {
 			return
 		}
 		f, err := os.Open(s.filePath(id))
+		stream := &channelStream{f, s, member.ID, room, s.mediaChangesLocked()}
 		s.mu.Unlock()
 		if err != nil {
 			reject(w, 404, "Файл недоступен")
@@ -96,7 +99,7 @@ func (s *workspaceStore) registerFileMedia(mux *http.ServeMux, c config) {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Cache-Control", "private, no-store")
 		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(time.Hour))
-		http.ServeContent(w, r, found.Name, time.Time{}, f)
+		http.ServeContent(w, r, found.Name, time.Time{}, stream)
 	})
 }
 

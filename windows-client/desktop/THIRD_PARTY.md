@@ -9,7 +9,9 @@ Windows distribution retain their respective licenses and copyright notices.
   [Upstream source](https://github.com/cisco/openh264/tree/v2.6.0).
 
 - **Qt 6.8.3**: dynamically linked Core, Gui, Widgets, Network, Sql and Multimedia
-  with the plugins selected by windeployqt. Qt is used under LGPLv3; applicable
+  with the plugins selected by windeployqt and the WebP plugin from Qt Image
+  Formats. The plugin includes libwebp 1.5.0, with its BSD license and patent grant
+  in `licenses/qt`. Qt is used under LGPLv3; applicable
   license texts are in `licenses/qt`. Users may replace the shared Qt libraries
   with compatible modified builds. Nimbo does not restrict reverse engineering
   for debugging modifications to these LGPL components.

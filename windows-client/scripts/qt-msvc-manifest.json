@@ -16,5 +16,11 @@
     "name": "qtmultimedia-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64.7z",
     "sha1": "78ed66303d98ba070547662734d1a0290feac9c2",
     "sha256": "607afd11b22079bc8d6bb1b6df08a9b44f5d15d1b87089a1cb00902dfa0a4340"
+  },
+  {
+    "path": "online/qtsdkrepository/windows_x86/desktop/qt6_683/qt6_683/qt.qt6.683.addons.qtimageformats.win64_msvc2022_64/6.8.3-0-202503201308qtimageformats-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64.7z",
+    "name": "qtimageformats-Windows-Windows_11_23H2-MSVC2022-Windows-Windows_11_23H2-X86_64.7z",
+    "sha1": "be84857911c1d2af02e1699dcf66b57aa4a3c8f6",
+    "sha256": "55f4d6aeb3270da0d3f88318e704aadf73dbd4c64b6dd17811cc5988062a5cd0"
   }
 ]

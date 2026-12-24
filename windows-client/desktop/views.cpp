@@ -1,4 +1,5 @@
 #include "interface_text.h"
+#include "chat_attachment.h"
 #include "window.h"
 #include "ui.h"
 #include "message_text.h"
@@ -586,6 +587,7 @@ void DesktopWindow::updateMessageRows(){
                 if(!card)card=new LinkCard(api,selected,id,link,[this]{relayoutChat();});
                 card->setProperty("messageLink",key);
                 b->addSpacing(7);card->attach(b);
+                row->actionsUnderContent=true;
             }
         }
         auto files=m.value("attachments").toArray();if(files.isEmpty()&&m.value("attachment").isObject())files.append(m.value("attachment"));
@@ -593,21 +595,20 @@ void DesktopWindow::updateMessageRows(){
         QJsonArray visuals,others;
         for(auto file:files){
             const QString ext=QFileInfo(file.toObject()["name"].toString()).suffix().toLower();
-            if(QStringList{"jpg","jpeg","png","gif","webp","mp4","webm","ogv"}.contains(ext))visuals.append(file);
+            if(ChatAttachment::isImage(ext)||ChatAttachment::isVideo(ext))visuals.append(file);
             else others.append(file);
         }
         if(!visuals.isEmpty()){
-            auto* gallery=new QWidget;auto* wrap=new WrapLayout(gallery);wrap->setSpacing(8);
-            for(auto file:visuals){
-                auto* cell=new QWidget;cell->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
-                auto* inner=new QVBoxLayout(cell);inner->setContentsMargins(0,0,0,0);
-                attachmentActions(inner,file.toObject(),visuals);wrap->addWidget(cell);
-            }
-            b->addSpacing(4);b->addWidget(gallery);
+            auto* wrap=new WrapLayout;wrap->setSpacing(8);
+            b->addSpacing(4);b->addLayout(wrap);
+            for(auto file:visuals)attachmentActions(*row,wrap,file.toObject(),visuals);
         }
-        for(auto file:others){b->addSpacing(4);attachmentActions(b,file.toObject());}
-        if(!files.isEmpty())b->addSpacing(8);
+        for(auto file:others){b->addSpacing(4);attachmentActions(*row,b,file.toObject());}
+        if(files.size()>1)row->actionsUnderContent=true;
         if(!deleted){
+            const bool writable=compose->isEnabled(), own=author==selfId, removable=own||allowed("manage_chat");
+            row->reserveActions((restricted?0:1+(writable?1+int(own):0))+int(removable));
+            if(!files.isEmpty())b->addSpacing(8);
             const auto reacts=m["reactions"].toObject();
             if(!reacts.isEmpty()){
                 auto* chips=new QHBoxLayout;chips->setSpacing(6);
@@ -627,7 +628,6 @@ void DesktopWindow::updateMessageRows(){
                 }
                 chips->addStretch();b->addLayout(chips);
             }
-            const bool writable=compose->isEnabled(), own=author==selfId, removable=own||allowed("manage_chat");
             row->createActions=[this,row,restricted,writable,own,removable,id,m,name]{
                 if(!restricted){
                     auto* react=row->actionButton("reaction-solid",UiText::AddReaction(),UiText::AddReaction());
@@ -681,6 +681,7 @@ void DesktopWindow::updateMessageRows(){
     }
     sizeMessageRows();
     messages->doItemsLayout();
+    scheduleChatAnimations();
     if(bottom){messages->scrollToBottom();return;}
     for(int i=0;!firstId.isEmpty()&&i<messages->count();++i){
         auto* item=messages->item(i);

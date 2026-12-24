@@ -3,6 +3,9 @@
 #include "ui.h"
 #include "key_binding.h"
 #include <QMediaPlayer>
+#include <QMovie>
+#include <QScrollBar>
+#include <QWindow>
 
 using namespace KeyBinding;
 
@@ -55,6 +58,22 @@ void DesktopWindow::shortcutAction(int i){
 }
 bool DesktopWindow::nativeEvent(const QByteArray& type,void* message,qintptr* result){
     auto* msg=static_cast<MSG*>(message);
+    if(msg->message==WM_APP+220 && generatedMedia && qEnvironmentVariableIsSet("NIMBO_QA_CHAT_POINTER")){
+        const QPoint point(short(LOWORD(msg->lParam)),short(HIWORD(msg->lParam)));
+        auto* window=windowHandle();
+        const auto global=window->mapToGlobal(point);
+        if(msg->wParam==0){
+            QMouseEvent move(QEvent::MouseMove,point,global,Qt::NoButton,Qt::NoButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&move);
+        }else if(msg->wParam==1){
+            for(auto action:{QEvent::MouseButtonPress,QEvent::MouseButtonRelease}){
+                const auto held=action==QEvent::MouseButtonPress?Qt::LeftButton:Qt::NoButton;
+                QMouseEvent button(action,point,global,Qt::LeftButton,held,Qt::NoModifier);
+                QCoreApplication::sendEvent(window,&button);
+            }
+        }
+        *result=messages->verticalScrollBar()->value()+1;return true;
+    }
     if(msg->message==WM_THEMECHANGED || (msg->message==WM_SETTINGCHANGE && msg->wParam==SPI_SETHIGHCONTRAST))
         QTimer::singleShot(0,this,[this]{styleCaption();});
     // The physical capture fixture needs the same counters while using real devices.
@@ -77,6 +96,15 @@ bool DesktopWindow::nativeEvent(const QByteArray& type,void* message,qintptr* re
         };
         const auto decoders=findChildren<QMediaPlayer*>("attachmentPlayback");
         sample.insert("attachmentDecoders",decoders.size());
+        const auto webp=findChildren<QMovie*>("chatWebpMovie");
+        qint64 frameKiB=0;
+        for(const auto* decoder:webp){
+            const auto frame=decoder->currentPixmap();
+            frameKiB+=qint64(frame.width())*frame.height()*4/1024;
+        }
+        sample.insert("animatedChatImages",webp.size());
+        sample.insert("animatedChatFrameKiB",frameKiB);
+        sample.insert("chatScrollPx",messages->verticalScrollBar()->value());
         const auto embeds=findChildren<QWidget*>("youtubeSurface");
         sample.insert("youtubeSurfaces",embeds.size());
         sample.insert("youtubePlaying",std::any_of(embeds.begin(),embeds.end(),[](const auto* w){

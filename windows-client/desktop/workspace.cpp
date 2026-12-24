@@ -8,10 +8,12 @@
 #include "message_text.h"
 #include "message_input.h"
 #include "message_row.h"
+#include "call_chat_splitter.h"
 #include "profile.h"
 #include "ui.h"
 #include "voice_card.h"
 #include "call_gallery.h"
+#include "call_gallery_board.h"
 #include "music_listeners.h"
 #include "voice_channel_list.h"
 #include "stream_viewer.h"
@@ -364,9 +366,12 @@ void DesktopWindow::buildWorkspace() {
     notifyButton=action("sound-off",UiText::ChannelNotifications(),26);headerLayout->addWidget(notifyButton);headerLayout->addStretch();
     backButton=new QPushButton(UiText::BackToRoom());backButton->setIcon(icon("back"));backButton->setContentsMargins(0,0,32,0);backButton->setStyleSheet("QPushButton{background:transparent;border:0;font-size:12px;padding:8px} QPushButton:hover,QPushButton:focus{background:#202020}");headerLayout->addWidget(backButton);backButton->hide();
     column->addWidget(header);content=new QStackedWidget;column->addWidget(content,1);
-    roomPage=new QWidget;roomColumns=new QHBoxLayout(roomPage);roomColumns->setContentsMargins(0,0,0,0);roomColumns->setSpacing(CallGallery::gutter);content->addWidget(roomPage);
+    roomPage=new QWidget;roomPage->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
+    roomColumns=new QHBoxLayout(roomPage);roomColumns->setContentsMargins(0,0,0,0);roomColumns->setSpacing(0);content->addWidget(roomPage);
     callPane=new QWidget(roomPage);callLayout=new QVBoxLayout(callPane);callLayout->setContentsMargins(0,0,0,0);callLayout->setSpacing(6);roomColumns->addWidget(callPane,1);
     chatPane=new QWidget(roomPage);chatPane->setObjectName("roomChatPane");roomLayout=new QVBoxLayout(chatPane);roomLayout->setContentsMargins(0,0,0,0);roomLayout->setSpacing(6);roomColumns->addWidget(chatPane,1);
+    chatSplitter=new CallChatSplitter(roomPage,roomColumns,callPane,chatPane,dataPath);
+    roomColumns->insertWidget(1,chatSplitter);
     chatHeader=new QWidget(chatPane);chatHeader->setObjectName("roomChatHeader");chatHeader->setStyleSheet("QWidget#roomChatHeader{background:transparent}");auto* chatHeading=new QHBoxLayout(chatHeader);chatHeading->setContentsMargins(6,0,0,0);chatHeading->setSpacing(9);
     auto* chatIcon=text("");chatIcon->setPixmap(icon("chat").pixmap(16,16));chatIcon->setFixedSize(16,16);chatHeading->addWidget(chatIcon);
     chatHeading->addWidget(text(UiText::RoomChat(),"font-size:14px;font-weight:600"));chatHeader->setFixedHeight(54);
@@ -375,13 +380,14 @@ void DesktopWindow::buildWorkspace() {
     messages=new QListWidget;messages->setObjectName("messages");messages->setWordWrap(true);messages->setSelectionMode(QAbstractItemView::NoSelection);
     messages->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     messages->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);messages->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    connect(messages->verticalScrollBar(),&QScrollBar::valueChanged,this,&DesktopWindow::scheduleChatAnimations);
     roomLayout->addWidget(messages,1);messages->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(messages,&QListWidget::customContextMenuRequested,this,&DesktopWindow::messageMenu);
     stage=new QScrollArea;auto* scroll=static_cast<QScrollArea*>(stage);scroll->setWidgetResizable(true);
     auto* stageInner=new QWidget;auto* stageLayout=new QVBoxLayout(stageInner);stageLayout->setContentsMargins(32,2,0,16);stageLayout->setSpacing(0);scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);scroll->viewport()->setObjectName("callViewport");stageLayout->setSizeConstraint(QLayout::SetNoConstraint);
     emptyRoom=new QPushButton(UiText::JoinTheConversation());emptyRoom->setFixedHeight(240);emptyRoom->setObjectName("joinRoomArea");
     emptyRoom->setStyleSheet("QPushButton{background:transparent;border:1px dashed #3b3b3b;border-radius:18px;font-size:16px;font-weight:400;color:#aaa} QPushButton:hover,QPushButton:focus{border-color:#777;background:#101010}");
-    stageLayout->addWidget(emptyRoom);stageCards=new QWidget;cardLayout=new QVBoxLayout(stageCards);cardLayout->setContentsMargins(0,0,0,0);cardLayout->setAlignment(Qt::AlignCenter);cardLayout->setSpacing(0);cardLayout->setSizeConstraint(QLayout::SetNoConstraint);
+    stageLayout->addWidget(emptyRoom);stageCards=new QWidget;cardLayout=new QVBoxLayout(stageCards);cardLayout->setContentsMargins(0,0,0,0);cardLayout->setSpacing(0);cardLayout->setSizeConstraint(QLayout::SetNoConstraint);
     stageLayout->addWidget(stageCards,1);video=text("");video->setMaximumHeight(460);video->setAlignment(Qt::AlignCenter);stageLayout->addWidget(video);video->hide();
     scroll->setWidget(stageInner);callLayout->addWidget(stage,1);
     dock=new QWidget;dock->setObjectName("dock");auto* controls=new QHBoxLayout(dock);controls->setContentsMargins(12,6,12,6);controls->setSpacing(7);
@@ -416,7 +422,9 @@ void DesktopWindow::buildWorkspace() {
     connect(sendQuality,&QComboBox::currentIndexChanged,this,[this]{if(media)media->setVideoHeight(sendQuality->currentData().toInt());refreshSendQuality();});controls->addStretch();controls->addWidget(joinButton);callLayout->addWidget(dock);
     buildMessageBanners();
     chatFileError=text("","font-size:12px;color:#aaa");roomLayout->addWidget(chatFileError);chatFileError->hide();
-    draftPanel=new QWidget;auto* draftFiles=new WrapLayout(draftPanel);draftFiles->setSpacing(6);
+    draftPanel=new QWidget;draftPanel->setObjectName("fileDrafts");
+    draftPanel->setStyleSheet("QWidget#fileDrafts{background:transparent}");
+    auto* draftFiles=new WrapLayout(draftPanel);draftFiles->setSpacing(6);
     roomLayout->addWidget(draftPanel);draftPanel->hide();
     roomPage->setAcceptDrops(true);
     dropOverlay=new QLabel(UiText::AttachAFileNupTo10Files(),roomPage);
@@ -1095,7 +1103,7 @@ void DesktopWindow::refreshStage(){
     auto* viewport=static_cast<QScrollArea*>(stage)->viewport();
     const auto margins=emptyRoom->parentWidget()->layout()->contentsMargins();
     const QSize available(qMax(1,viewport->width()-margins.left()-margins.right()),qMax(1,viewport->height()-margins.top()-margins.bottom()));
-    auto signature=QString::number(available.width())+":"+QString::number(available.height())+":"+QString::fromUtf8(QJsonDocument(people).toJson(QJsonDocument::Compact))+selected+QString::number(local)+QString::number(connecting)+QString::number(muted);
+    auto signature=QString::fromUtf8(QJsonDocument(people).toJson(QJsonDocument::Compact))+selected+QString::number(local)+QString::number(connecting)+QString::number(muted);
     int screenCount=0;
     if(local)for(const auto& value:people){
         const auto identity=value.toObject()["identity"].toString();
@@ -1125,39 +1133,9 @@ void DesktopWindow::refreshStage(){
         const int scrollbar=stage->style()->pixelMetric(QStyle::PM_ScrollBarExtent);
         screenFit=CallGallery::fit(QSize(qMax(1,areas.screens.width()-scrollbar),areas.screens.height()),screenCount,true);
     }
-    auto* board=new QWidget(stageCards);
-    board->setObjectName("callGallery");board->setFixedSize(available);
-    auto* lanes=new QBoxLayout(areas.stacked?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight,board);
-    lanes->setContentsMargins(0,0,0,0);lanes->setSpacing(areas.gap);
-    struct Lane {
-        QVBoxLayout* layout=nullptr;
-        QHBoxLayout* row=nullptr;
-        CallGallery::Fit fit;
-        int count=0;
-        void append(QWidget* tile){
-            if(!(count++%fit.columns)){
-                row=new QHBoxLayout;row->setContentsMargins(0,0,0,0);row->setSpacing(fit.gap);
-                row->setAlignment(Qt::AlignHCenter);layout->addLayout(row);
-            }
-            row->addWidget(tile,0,Qt::AlignVCenter);
-        }
-    };
-    const auto makeLane=[&](QSize size,CallGallery::Fit fit,bool screens){
-        auto* content=new QWidget;content->setObjectName(screens?"callScreenGallery":"callPersonGallery");
-        auto* layout=new QVBoxLayout(content);layout->setContentsMargins(0,0,0,0);layout->setSpacing(fit.gap);layout->setAlignment(Qt::AlignCenter);
-        if(screens && fit.rows*fit.tile.height()+(fit.rows-1)*fit.gap>size.height()){
-            auto* scroller=new QScrollArea(board);scroller->setWidgetResizable(true);scroller->setFrameShape(QFrame::NoFrame);
-            scroller->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);scroller->setFixedSize(size);
-            content->setMinimumHeight(fit.rows*fit.tile.height()+(fit.rows-1)*fit.gap);scroller->setWidget(content);lanes->addWidget(scroller);
-        }else{
-            content->setFixedSize(size);lanes->addWidget(content);
-        }
-        return Lane{layout,nullptr,fit,0};
-    };
-    Lane screenLane;
-    if(screenCount)screenLane=makeLane(areas.screens,screenFit,true);
-    auto peopleLane=makeLane(areas.people,peopleFit,false);
-    cardLayout->addWidget(board,0,Qt::AlignCenter);
+    auto* board=new CallGallery::Board(stageCards,screenCount);
+    auto& peopleLane=board->people;
+    auto& screenLane=board->screens;
     for(auto v:people){
         const auto person=v.toObject();
         const auto identity=person["identity"].toString();
@@ -1167,7 +1145,7 @@ void DesktopWindow::refreshStage(){
         const bool mine=local && identity==callIdentity;
         const bool speak=person["speaking"].toBool() && person["mic"].toBool();
         QString camera=identity+"/camera",screen=identity+"/screen";bool cam=local&&trackFrames.contains(camera),share=local&&trackFrames.contains(screen);
-        auto* tile=new VoiceCard(peopleFit.tileAt(peopleLane.count),name,id==selfId,speak,person["micKnown"].toBool()&&!person["mic"].toBool(),avatars.value(id),cam);
+        auto* tile=new VoiceCard(peopleFit.tileAt(peopleLane.cards.size()),name,id==selfId,speak,person["micKnown"].toBool()&&!person["mic"].toBool(),avatars.value(id),cam);
         tile->setProperty("connectionIdentity",identity);
         if(cam)tile->setFrame(trackFrames.value(camera));frameHosts[camera]=tile;
         if(cam && !mine){
@@ -1179,11 +1157,11 @@ void DesktopWindow::refreshStage(){
             tile->addExpand(expand);
             connect(expand,&QPushButton::clicked,tile,[this,camera,name]{viewTrack(camera,name);});
         }
-        if(local){auto* act=action(mine?"exit":"headphones",mine?QString(UiText::LeaveVoiceChannel()):UiText::Volume2()+name,32);
-            if(mine){act->setIcon(tintedIcon("exit",QColor("#efaaaa")));act->setStyleSheet("QPushButton{background:#302124;border:0;border-radius:9px;padding:0} QPushButton:hover{background:#452a2e}");}
-            else act->setIconSize({15,15});
+        if(local && !mine){
+            auto* act=action("headphones",UiText::Volume2()+name,32);act->setIconSize({15,15});
             tile->addOverlay(act);
-            connect(act,&QPushButton::clicked,tile,[this,mine,id,act]{if(mine)leaveCall();else memberMenu(id,act->mapToGlobal(QPoint(0,32)));});}
+            connect(act,&QPushButton::clicked,tile,[this,id,act]{memberMenu(id,act->mapToGlobal(QPoint(0,32)));});
+        }
         tile->setContextMenuPolicy(Qt::CustomContextMenu);connect(tile,&QWidget::customContextMenuRequested,tile,[this,tile,id](QPoint p){memberMenu(id,tile->mapToGlobal(p));});
         const bool canModerate=local && allowed("kick_members") && !member.isEmpty() && id!=selfId && member["role"]!="owner"
             && (self["role"]=="owner" || !member["permissions"].toArray().contains("manage_roles"));
@@ -1251,10 +1229,35 @@ void DesktopWindow::refreshStage(){
         }
     }
     refreshStreamSound();
-    if(!local&&!people.isEmpty()){auto* enter=new QPushButton(showProgress?UiText::ConnectingToTheConversation():UiText::Join());enter->setEnabled(!connecting);enter->setIcon(icon("plus"));enter->setFixedSize(peopleFit.tileAt(peopleLane.count));peopleLane.append(enter);connect(enter,&QPushButton::clicked,this,&DesktopWindow::join);}
+    if(!local&&!people.isEmpty()){auto* enter=new QPushButton(showProgress?UiText::ConnectingToTheConversation():UiText::Join());enter->setEnabled(!connecting);enter->setIcon(icon("plus"));enter->setFixedSize(peopleFit.tileAt(peopleLane.cards.size()));peopleLane.append(enter);connect(enter,&QPushButton::clicked,this,&DesktopWindow::join);}
+    if(screenViewersStrip)board->viewersResized=[this]{syncScreenViewers();};
+    cardLayout->addWidget(board,1);
+    cardLayout->activate();
+    board->arrange();
+    board->show();
 }
 bool DesktopWindow::eventFilter(QObject* o,QEvent* event){
     if(o==content && event->type()==QEvent::Resize && !status->isHidden())positionNotice();
+    if(event->type()==QEvent::FocusIn || event->type()==QEvent::MouseButtonPress){
+        auto* target=qobject_cast<QWidget*>(o);
+        if(target && target->window()==this){
+            MessageRow* next=nullptr;
+            if(event->type()==QEvent::FocusIn){
+                for(auto* part=target;part && part!=messages;part=part->parentWidget()){
+                    if((next=dynamic_cast<MessageRow*>(part)))break;
+                }
+                const auto reason=static_cast<QFocusEvent*>(event)->reason();
+                if(reason!=Qt::TabFocusReason && reason!=Qt::BacktabFocusReason && reason!=Qt::ShortcutFocusReason){
+                    if(reason==Qt::MouseFocusReason || next!=keyboardMessageRow)next=nullptr;
+                }
+            }
+            if(keyboardMessageRow!=next){
+                if(keyboardMessageRow)keyboardMessageRow->setKeyboardFocused(false);
+                keyboardMessageRow=next;
+                if(next)next->setKeyboardFocused(true);
+            }
+        }
+    }
     if((event->type()==QEvent::DragEnter || event->type()==QEvent::DragMove || event->type()==QEvent::Drop) && conversationAvailable() && view=="room"){
         auto* target=qobject_cast<QWidget*>(o);
         auto* drop=static_cast<QDropEvent*>(event);
@@ -1273,10 +1276,16 @@ bool DesktopWindow::eventFilter(QObject* o,QEvent* event){
     }
     if(event->type()==QEvent::DragLeave && dropOverlay->isVisible())dropOverlay->hide();
     if(shortcutEvent(o,event))return true;
-    if(event->type()==QEvent::Resize&&o->objectName()=="callViewport"&&kind=="voice"&&view=="room")QTimer::singleShot(0,this,[this]{refreshStage();});
-    if(event->type()==QEvent::Resize&&messages&&o==messages->viewport()&&
-       static_cast<QResizeEvent*>(event)->oldSize().width()!=static_cast<QResizeEvent*>(event)->size().width())
-        QTimer::singleShot(0,this,[this]{if(messages->count())relayoutChat();});
+    if(event->type()==QEvent::Resize && o==roomPage && inCall && kind=="voice" &&
+       dock->property("narrowSplit").toBool()!=needsNarrowDock())refreshDock();
+    if(messages && ((o==messages->viewport() && (event->type()==QEvent::Resize || event->type()==QEvent::Show || event->type()==QEvent::Hide)) ||
+                    (o==this && event->type()==QEvent::WindowStateChange)))scheduleChatAnimations();
+    if(event->type()==QEvent::Resize && messages && o==messages->viewport() && !chatResizeQueued &&
+       (static_cast<QResizeEvent*>(event)->oldSize().width()!=static_cast<QResizeEvent*>(event)->size().width()
+        || (chatSplitter && chatSplitter->isVisible()))){
+        chatResizeQueued=true;
+        QTimer::singleShot(0,this,[this]{chatResizeQueued=false;if(messages->count())relayoutChat();});
+    }
     return QMainWindow::eventFilter(o,event);
 }
 void DesktopWindow::frameArrived(QString id,bool screen,const QImage& frame){
@@ -1394,6 +1403,7 @@ void DesktopWindow::relayoutChat(){
     messages->doItemsLayout();
     if(bottom)messages->scrollToBottom();
     else if(first)scroll->setValue(scroll->value()+messages->visualItemRect(first).top()-top);
+    scheduleChatAnimations();
 }
 void DesktopWindow::sizeMessageRows(){
     const int w=messages->viewport()->width();
@@ -1404,7 +1414,12 @@ void DesktopWindow::sizeMessageRows(){
             if(message){message->setLast(i+1==messages->count());message->fitMessage(w);}
             auto* layout=row->layout();
             auto invalidate=[](auto&& self,QLayout* l)->void{
-                for(int j=0;j<l->count();++j)if(auto* nested=l->itemAt(j)->layout())self(self,nested);
+                for(int j=0;j<l->count();++j){
+                    auto* child=l->itemAt(j);
+                    auto* nested=child->layout();
+                    if(auto* widget=child->widget())nested=widget->layout();
+                    if(nested)self(self,nested);
+                }
                 l->invalidate();
             };
             invalidate(invalidate,layout);row->ensurePolished();
@@ -1430,10 +1445,7 @@ void DesktopWindow::layoutForWidth(){
     callLayout->setSpacing(headerInCall?CallGallery::gutter:6);
     if(headerInCall && header->parentWidget()!=callPane){callLayout->insertWidget(0,header);header->show();}
     if(!headerInCall && header->parentWidget()==callPane){shellColumn->insertWidget(0,header);header->show();}
-    const bool vertical=split && width()<=800;
-    roomColumns->setDirection(vertical?QBoxLayout::TopToBottom:QBoxLayout::LeftToRight);
-    chatPane->setMinimumWidth(split&&!vertical?304:0);
-    chatPane->setMaximumWidth(split&&!vertical?qBound(304,qRound(width()*.24),410)-8:QWIDGETSIZE_MAX);
+    chatSplitter->configure(split);
     if(chatPane->property("splitChat").toBool()!=split){
         chatPane->setProperty("splitChat",split);
         chatPane->setStyleSheet(split?"QWidget#roomChatPane{background:#101010;border-radius:14px}":QString{});
@@ -1445,7 +1457,6 @@ void DesktopWindow::layoutForWidth(){
         roomLayout->setSpacing(split?0:6);
         if(messages->count())QTimer::singleShot(0,this,&DesktopWindow::relayoutChat);
     }
-    roomColumns->setStretch(0,split?3:1);roomColumns->setStretch(1,split?2:1);
     const int chatInset=split?2:width()<=800?12:32;
     if(messages->property("contentInset").toInt()!=chatInset){
         messages->setProperty("contentInset",chatInset);
@@ -1494,6 +1505,14 @@ void DesktopWindow::refreshSendQuality(){
     if(!suffix.isEmpty())description+=" · "+QString(cameraMode?UiText::Camera():UiText::ScreenSharing())+" "+suffix;
     sendQuality->setToolTip(description);sendQuality->setAccessibleDescription(description);
 }
+bool DesktopWindow::needsNarrowDock() const{
+    if(kind!="voice" || !conversationAvailable() || !(cameraMode || screenMode))return false;
+    const int available=roomPage->width()-(width()<=800?0:CallGallery::gutter+CallChatSplitter::minChat);
+    // Preserve the full controls where they fit. Count only actions in this call.
+    const int icons=3+int(musicSupported)+int(cameraMode!=0)+int(screenMode!=0);
+    const int regular=24+icons*48+108+92+(icons+2)*10;
+    return available<regular;
+}
 void DesktopWindow::refreshDock(){
     syncViewer();
     const bool foreign=inCall && callOrigin!=api.server.toString();
@@ -1507,11 +1526,15 @@ void DesktopWindow::refreshDock(){
     quickEffects->setVisible(inCall&&cameraMode!=0);
     screenSoundButton->setVisible(inCall&&screenMode!=0);
     refreshStreamSound();
-    sendQuality->setFixedSize(compact?54:108,42);
+    const bool narrow=!compact && needsNarrowDock();
+    dock->setProperty("narrowSplit",narrow);
+    sendQuality->setFixedSize(compact?54:narrow?78:108,42);
     refreshSendQuality();
     auto* layout=static_cast<QHBoxLayout*>(dock->layout());
     const bool split=kind=="voice"&&conversationAvailable();
-    layout->setContentsMargins(compact?10:split?12:24,compact||split?10:14,compact?10:split?12:24,compact||split?10:14);layout->setSpacing(compact?8:10);
+    const int horizontalMargin=narrow?8:compact?10:split?12:24;
+    layout->setContentsMargins(horizontalMargin,compact||split?10:14,horizontalMargin,compact||split?10:14);
+    layout->setSpacing(narrow?5:compact?8:10);
     // Only the full-width footer pushes the leave button to the far side.
     layout->itemAt(layout->count()-2)->spacerItem()->changeSize(0,0,compact?QSizePolicy::Fixed:QSizePolicy::Expanding,QSizePolicy::Minimum);
     dock->setSizePolicy(compact?QSizePolicy::Fixed:QSizePolicy::Expanding,QSizePolicy::Fixed);
@@ -1525,9 +1548,10 @@ void DesktopWindow::refreshDock(){
         callReturn->setAccessibleName(caption);callReturn->setToolTip(caption);
         callReturn->setFixedWidth(16+qMax(callServer->sizeHint().width(),callLabel->sizeHint().width()));
     }
-    auto style=[compact](QPushButton* button,QString glyph,bool active,QString label){
+    const auto buttonSize=narrow?QSize(38,46):compact?QSize(42,42):QSize(48,46);
+    auto style=[compact,buttonSize](QPushButton* button,QString glyph,bool active,QString label){
         button->setText({});button->setIcon(active?tintedIcon(glyph,QColor("#111")):icon(glyph));button->setIconSize(QSize(22,22));
-        button->setAccessibleName(label);button->setToolTip(label);button->setFixedSize(compact?42:48,compact?42:46);
+        button->setAccessibleName(label);button->setToolTip(label);button->setFixedSize(buttonSize);
         button->setStyleSheet(QString("QPushButton{padding:0;background:%1;border:0;border-radius:%2px} QPushButton:hover{background:%3}")
           .arg(active?"#dedede":"#242424").arg(compact?12:13).arg(active?"#fff":"#303030"));
     };
@@ -1538,8 +1562,8 @@ void DesktopWindow::refreshDock(){
     style(musicSourceButton,"music",musicSending,musicSending?UiText::MusicSwitchSource():UiText::MusicChooseSource());
     style(quickEffects,"sparkles",true,UiText::CameraEffects());
     style(screenButton,"screen",screenMode!=0,screenMode!=0?UiText::StopScreenSharing2():UiText::ShareScreen());
-    joinButton->setAccessibleName(UiText::LeaveVoiceChannel());joinButton->setToolTip(UiText::LeaveRoom2());joinButton->setText(compact?"":UiText::Leave2());
-    joinButton->setFixedSize(compact?42:92,compact?42:46);joinButton->setIconSize(QSize(22,22));
+    joinButton->setAccessibleName(UiText::LeaveVoiceChannel());joinButton->setToolTip(UiText::LeaveRoom2());joinButton->setText(compact||narrow?"":UiText::Leave2());
+    joinButton->setFixedSize(compact||narrow?buttonSize:QSize(92,46));joinButton->setIconSize(QSize(22,22));
     joinButton->setIcon(tintedIcon("exit",QColor("#efaaaa")));
     joinButton->setStyleSheet("QPushButton{padding:0;background:#302124;color:#efaaaa;border:0;border-radius:12px;font-size:12px} QPushButton:hover{background:#452a2e}");
 

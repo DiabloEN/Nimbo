@@ -20,20 +20,22 @@ public:
         :api(api),route(std::move(route)),name(std::move(name)),compact(compact),expanded(expanded) {
         setObjectName("videoAttachment");setAccessibleName(this->name);setFocusPolicy(Qt::StrongFocus);
         setMouseTracking(true);setAttribute(Qt::WA_Hover);
-        if(!expanded)setFixedSize(targetSize({16,9}));
         controls=new QWidget(this);controls->setStyleSheet("background:#202020;color:white");
         auto* actions=new QHBoxLayout(controls);actions->setContentsMargins(5,2,5,2);actions->setSpacing(5);
         play=new QPushButton("▶");play->setAccessibleName(UiText::Play2());play->setFixedSize(30,28);play->setStyleSheet("border:0;padding:0");
         actions->addWidget(play);position=Ui::text("0:00","font-size:11px");actions->addWidget(position);
-        seek=new QSlider(Qt::Horizontal);seek->setAccessibleName(UiText::VideoPosition());seek->setRange(0,0);actions->addWidget(seek,1);
+        seek=new QSlider(Qt::Horizontal);seek->setAccessibleName(UiText::VideoPosition());seek->setRange(0,0);
+        seek->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);actions->addWidget(seek,3);
         mute=Ui::action("sound",UiText::Mute(),28);actions->addWidget(mute);
-        volume=new QSlider(Qt::Horizontal);volume->setRange(0,100);volume->setValue(100);volume->setFixedWidth(45);volume->setAccessibleName(UiText::Volume());actions->addWidget(volume);
+        volume=new QSlider(Qt::Horizontal);volume->setRange(0,100);volume->setValue(100);volume->setMaximumWidth(45);
+        volume->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);volume->setAccessibleName(UiText::Volume());actions->addWidget(volume,1);
         if(!compact){
             auto* save=Ui::action("download",UiText::DownloadVideo(),28);
             actions->addWidget(save);
             connect(save,&QPushButton::clicked,this,[this]{if(download)download();});
         }
         controls->setVisible(!compact);
+        fitBounds(compact?QSize(240,120):QSize(480,280));
         if(!compact&&!expanded){expand=Ui::action("expand",UiText::ExpandVideo(),32);expand->setParent(this);expand->hide();connect(expand,&QPushButton::clicked,this,[this]{open();});}
         connect(play,&QPushButton::clicked,this,[this]{toggle();});
         connect(seek,&QSlider::sliderMoved,this,[this](int value){resumePosition=value;if(player)player->setPosition(value);});
@@ -48,12 +50,16 @@ public:
     }
     QString key;bool largeOriginal=false;
     std::function<void()> enlarge,geometryChanged,download;
+    void fitBounds(QSize limit){
+        bounds=limit;
+        if(!expanded)resizeToFrame();
+    }
     void pause(){
         if(!userPlayback)return;
         if(player)resumePosition=player->position();
         userPlayback=false;
         releaseDecoder();
-        if(!expanded && !frame.isNull())frame=frame.scaled(targetSize(frame.size()),Qt::KeepAspectRatio,Qt::SmoothTransformation);
+        if(!expanded && !frame.isNull())frame=frame.scaled(bounds.boundedTo(frame.size()),Qt::KeepAspectRatio,Qt::SmoothTransformation);
         showPlaying(false);
     }
     void open(){pause();if(enlarge)enlarge();}
@@ -63,13 +69,14 @@ protected:
         QPainter painter(this);painter.setRenderHints(QPainter::Antialiasing|QPainter::SmoothPixmapTransform);
         QPainterPath clip;clip.addRoundedRect(rect(),expanded?0:12,expanded?0:12);painter.setClipPath(clip);
         painter.fillRect(rect(),QColor("#111"));
+        const auto picture=rect().adjusted(0,0,0,compact || controls->isHidden()?0:-controlHeight);
         if(!frame.isNull()){
-            const auto size=frame.size().scaled(this->size(),Qt::KeepAspectRatio);
-            QRect area(QPoint(),size);area.moveCenter(rect().center());painter.drawImage(area,frame);
+            const auto size=frame.size().scaled(picture.size(),Qt::KeepAspectRatio);
+            QRect area(QPoint(),size);area.moveCenter(picture.center());painter.drawImage(area,frame);
         }
-        if(!error.isEmpty()){painter.setPen(Qt::white);painter.drawText(rect().adjusted(8,4,-8,-4),Qt::AlignCenter|Qt::TextWordWrap,error);}
+        if(!error.isEmpty()){painter.setPen(Qt::white);painter.drawText(picture.adjusted(8,4,-8,-4),Qt::AlignCenter|Qt::TextWordWrap,error);}
         else if(userPlayback && !player){
-            painter.setPen(Qt::white);painter.drawText(rect(),Qt::AlignCenter,UiText::LoadingVideo());
+            painter.setPen(Qt::white);painter.drawText(picture,Qt::AlignCenter,UiText::LoadingVideo());
         }else if(compact){
             painter.translate(rect().center());painter.setPen(Qt::NoPen);painter.setBrush(QColor(0,0,0,150));painter.drawEllipse(QPointF(),19,19);
             painter.setBrush(Qt::white);QPolygonF triangle{{-5,-8},{-5,8},{8,0}};painter.drawPolygon(triangle);
@@ -77,7 +84,7 @@ protected:
         if(!started){started=true;QTimer::singleShot(0,this,[this]{if(!files && frame.isNull())load();});}
     }
     void resizeEvent(QResizeEvent*) override {
-        controls->setGeometry(0,qMax(0,height()-32),width(),32);
+        controls->setGeometry(0,qMax(0,height()-controlHeight),width(),controlHeight);
         if(expand)expand->move(width()-40,8);
     }
     void enterEvent(QEnterEvent*) override{if(expand)expand->show();}
@@ -95,9 +102,18 @@ protected:
         else QWidget::keyPressEvent(e);
     }
 private:
-    QSize targetSize(QSize aspect)const{
-        const QSize bounds=compact?QSize(240,120):QSize(480,280);
-        return aspect.scaled(bounds,Qt::KeepAspectRatio).expandedTo(QSize(1,1));
+    static constexpr int controlHeight=32;
+    QSize bounds{480,280};
+    bool resizeToFrame(){
+        const auto aspect=frame.isNull()?QSize(16,9):frame.size();
+        auto card=aspect.scaled(bounds,Qt::KeepAspectRatio).expandedTo(QSize(1,1));
+        if(!compact){
+            card.setWidth(qMin(bounds.width(),qMax(card.width(),210)));
+            card.rheight()+=controlHeight;
+        }
+        if(size()==card && minimumSize()==card && maximumSize()==card)return false;
+        setFixedSize(card);
+        return true;
     }
     void toggle(){
         if(userPlayback){pause();return;}
@@ -136,8 +152,8 @@ private:
             if(!valid){fail(UiText::CouldNotOpenThePreviewYouCan());return;}
             localFile=path;
             if(userPlayback){openDecoder();return;}
-            const auto bounds=compact?QSize(240,120):QSize(480,280);
-            MediaPreviewQueue::request(this,path,bounds*devicePixelRatioF(),[this](qint64 duration,QImage poster){
+            const auto resolution=bounds.height()>280?QSize(1280,720):(compact?QSize(240,120):QSize(480,280))*devicePixelRatioF();
+            MediaPreviewQueue::request(this,path,resolution,[this](qint64 duration,QImage poster){
                 if(userPlayback || player || !frame.isNull())return;
                 if(poster.isNull())return;
                 const auto target=api.posterPath(route);
@@ -153,16 +169,14 @@ private:
     void showPoster(qint64 duration,QImage image){
         frame=std::move(image);setProperty("posterReady",true);
         seek->setRange(0,int(std::clamp<qint64>(duration,0,INT_MAX)));
-        if(!expanded){setFixedSize(targetSize(frame.size()));if(geometryChanged)geometryChanged();}
+        if(!expanded && resizeToFrame() && geometryChanged)geometryChanged();
         update();
     }
     void openDecoder(){
         player=std::make_unique<AttachmentPlayback>(this);
         player->frame=[this](QImage image){
             frame=std::move(image);setProperty("posterReady",true);
-            if(!expanded && size()!=targetSize(frame.size())){
-                setFixedSize(targetSize(frame.size()));if(geometryChanged)geometryChanged();
-            }
+            if(!expanded && resizeToFrame() && geometryChanged)geometryChanged();
             update();
         };
         player->progress=[this](int ms,int duration){
@@ -174,8 +188,8 @@ private:
             pause();resumePosition=0;seek->setValue(0);position->setText("0:00");
             if(error)fail(UiText::CouldNotOpenThePreviewYouCan());
         };
-        const QSize bounds=expanded?QSize(1920,1080):QSize(480,280)*qBound(1.,devicePixelRatioF(),3.);
-        player->start(localFile,bounds,int(resumePosition),muted?0:volume->value());
+        const QSize resolution=expanded?QSize(1920,1080):bounds.height()>280?QSize(1280,720):QSize(480,280)*qBound(1.,devicePixelRatioF(),3.);
+        player->start(localFile,resolution,int(resumePosition),muted?0:volume->value());
         showPlaying(true);
     }
     ServerApi& api;QString route,name,error;bool compact,expanded,started=false,userPlayback=false;

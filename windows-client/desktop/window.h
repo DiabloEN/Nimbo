@@ -16,6 +16,9 @@
 #include <memory>
 
 class DesktopUpdates;
+class MessageRow;
+class CallChatSplitter;
+class QLayout;
 class MemberServerLink;
 class PresenterInk;
 class QSoundEffect;
@@ -153,8 +156,13 @@ private:
     static QString selectAvatar(QWidget*,bool square=false);
     void resizeEvent(QResizeEvent*) override;
     void layoutForWidth();
+    bool needsNarrowDock() const;
     void sizeMessageRows();
     void relayoutChat();
+    void scheduleChatAnimations();
+    QList<QPointer<QWidget>> animatedChatImages;
+    bool chatAnimationUpdatePending=false;
+    QPointer<MessageRow> keyboardMessageRow;
     void renderAdmin(QVBoxLayout*, const QString& section);
     void renderKeys(QVBoxLayout*);
     void setMemberPanel(bool expanded, bool animate);
@@ -230,7 +238,7 @@ private:
     void memberMenu(QString id, QPoint position, bool allowSelf=false);
     void closeParticipantMenu();
     QPointer<QWidget> participantCard;
-    void updateMessageRows();void attachmentActions(QVBoxLayout*,const QJsonObject&,const QJsonArray& gallery={});
+    void updateMessageRows();void attachmentActions(MessageRow&,QLayout*,const QJsonObject&,const QJsonArray& gallery={});
     void viewAttachments(QJsonArray files,int index);
     QCache<QString,QPixmap> thumbnails{24*1024};
     struct CachedImageFile : QFile {
@@ -240,7 +248,7 @@ private:
     QCache<QString,std::shared_ptr<CachedImageFile>> imageFiles{64*1024};
     QString downloadDirectory=QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
     void downloadVideo(const QString& route,const QString& name);
-    using ImageReady=std::function<void(const QString& localPath)>;
+    using ImageReady=std::function<void(const std::shared_ptr<CachedImageFile>&)>;
     QHash<QString,QList<ImageReady>> imageRequests;
     void loadImage(const QString& route,ImageReady ready={});
     void loadOlder();
@@ -277,6 +285,8 @@ private:
     QVBoxLayout *detailLayout, *roomLayout;
     QVBoxLayout *callLayout, *shellColumn;
     QBoxLayout *roomColumns;
+    CallChatSplitter* chatSplitter=nullptr;
+    bool chatResizeQueued=false;
     QHBoxLayout *headerLayout;
     QVBoxLayout *cardLayout;
     QCompleter *mentions;

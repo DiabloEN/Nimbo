@@ -1,23 +1,34 @@
 #pragma once
 #include "ui.h"
 #include "message_body.h"
+#include <QPointer>
 
 class MessageRow final : public QWidget {
 public:
     static constexpr int avatarSize=34;
     static constexpr int minimumHeight=47;
     MessageBody* messageBody=nullptr;
+    QPointer<QWidget> actionAnchor;
+    bool actionsUnderContent=false;
+    QList<std::function<void(int)>> fitAttachments;
     void fitMessage(int rowWidth){
-        if(!messageBody)return;
         const auto margins=layout()->contentsMargins();
-        messageBody->fitWidth(rowWidth-margins.left()-margins.right()-avatarSize-layout()->spacing());
+        const int available=qMax(1,rowWidth-margins.left()-margins.right()-avatarSize-layout()->spacing());
+        if(messageBody)messageBody->fitWidth(available);
+        for(const auto& fit:fitAttachments)fit(available);
+        const int end=actionAnchor?actionAnchor->width():messageBody?messageBody->inlineEnd():-1;
+        const bool below=actionSlot && (actionsUnderContent || end<0 || end+actionGap+actionWidth>available);
+        if(actionSlot && below!=actionsBelow){
+            actionsBelow=below;
+            actionSlot->changeSize(0,below?26:0,QSizePolicy::Ignored,QSizePolicy::Fixed);
+            body->invalidate();
+        }
     }
     MessageRow() {
         setFocusPolicy(Qt::TabFocus);
         setObjectName("chatMessage");
         setAttribute(Qt::WA_StyledBackground);
-        setStyleSheet("QWidget#chatMessage{background:transparent;border-radius:12px}"
-                      "QWidget#chatMessage:hover,QWidget#chatMessage[focused=true]{background:#111}");
+        setStyleSheet("QWidget#chatMessage{background:transparent}");
         auto* line=new QHBoxLayout(this);
         line->setContentsMargins(6,6,6,7);line->setSpacing(12);
         portrait=Ui::text("");portrait->setObjectName("messageAvatar");portrait->setFixedSize(avatarSize,avatarSize);
@@ -27,14 +38,12 @@ public:
         heading=new QHBoxLayout;heading->setContentsMargins(0,0,0,0);heading->setSpacing(12);
         heading->addItem(new QSpacerItem(0,16,QSizePolicy::Fixed,QSizePolicy::Minimum));
         body->addLayout(heading);
-        connect(qApp,&QApplication::focusChanged,this,[this](QWidget*,QWidget* now){
-            const bool active=now && (now==this || isAncestorOf(now)) && now->testAttribute(Qt::WA_KeyboardFocusChange);
-            if(active==focused) return;
-            focused=active;
-            setProperty("focused",active);
-            style()->unpolish(this);style()->polish(this);
-            positionActions();
-        });
+    }
+    void setKeyboardFocused(bool active){
+        if(active==focused)return;
+        focused=active;
+        positionActions();
+        update();
     }
 
     std::function<void()> createActions;
@@ -44,6 +53,12 @@ public:
     void setLast(bool last) {
         layout()->setContentsMargins(6,6,6,last?12:7);
     }
+    void reserveActions(int count){
+        if(!count)return;
+        actionWidth=4+24*count;
+        actionSlot=new QSpacerItem(0,0,QSizePolicy::Ignored,QSizePolicy::Fixed);
+        body->addItem(actionSlot);
+    }
     Ui::IconButton* actionButton(QString glyph,QString name,QString tip) {
         if(!bar) {
             bar=new QWidget(this);
@@ -52,6 +67,7 @@ public:
             bar->setStyleSheet("QWidget#messageActions{background:#262626;border-radius:10px}"
                 "QPushButton{border:0;background:transparent;border-radius:8px;padding:0}"
                 "QPushButton:hover,QPushButton:focus{background:#3b3b3b}");
+            bar->setFixedSize(actionWidth,22);
             buttons=new QHBoxLayout(bar);
             buttons->setContentsMargins(3,0,3,0);buttons->setSpacing(2);
         }
@@ -62,9 +78,17 @@ public:
         return button;
     }
 protected:
-    void enterEvent(QEnterEvent* e) override { QWidget::enterEvent(e);hover=true;positionActions(); }
-    void leaveEvent(QEvent* e) override { QWidget::leaveEvent(e);hover=false;positionActions(); }
+    void enterEvent(QEnterEvent* e) override { QWidget::enterEvent(e);hover=true;positionActions();update(); }
+    void leaveEvent(QEvent* e) override { QWidget::leaveEvent(e);hover=false;positionActions();update(); }
     void resizeEvent(QResizeEvent* e) override { QWidget::resizeEvent(e);positionActions(); }
+    void paintEvent(QPaintEvent*) override {
+        if(!hover && !focused)return;
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor("#111"));
+        painter.drawRoundedRect(rect(),12,12);
+    }
 private:
     void positionActions() {
         if((hover || focused) && createActions){
@@ -72,12 +96,26 @@ private:
             create();
         }
         if(!bar) return;
-        bar->adjustSize();
-        bar->move(qMax(0,width()-bar->width()-8),0);
+        const int left=body->geometry().left();
+        const int right=qMax(left,body->geometry().right()+1-bar->width());
+        QPoint at(left,actionSlot?actionSlot->geometry().top()+4:0);
+        if(actionAnchor){
+            const auto content=QRect(actionAnchor->mapTo(this,QPoint()),actionAnchor->size());
+            if(actionsBelow)at.setX(content.right()+1-bar->width());
+            else at=QPoint(content.right()+1+actionGap,content.bottom()+1-bar->height());
+        }else if(messageBody && !actionsBelow){
+            at=QPoint(messageBody->x()+messageBody->inlineEnd()+actionGap,
+                      messageBody->y()+(messageBody->height()-bar->height())/2);
+        }
+        bar->move(qBound(left,at.x(),right),qBound(0,at.y(),qMax(0,height()-bar->height())));
         bar->setVisible(hover || focused);
         bar->raise();
     }
     QWidget* bar=nullptr;
     QHBoxLayout* buttons=nullptr;
+    QSpacerItem* actionSlot=nullptr;
+    static constexpr int actionGap=8;
+    int actionWidth=0;
+    bool actionsBelow=false;
     bool hover=false,focused=false;
 };

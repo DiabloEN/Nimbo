@@ -214,6 +214,9 @@ def main():
         shutil.copy2(runtime/"NimboDesktop.exe",stage/"Nimbo.exe")
         subprocess.run([ROOT/".tools/qt-msvc/bin/windeployqt.exe","--release","--no-translations","--no-compiler-runtime",
                         "--no-opengl-sw","--no-system-d3d-compiler","--dir",stage,stage/"Nimbo.exe"],check=True)
+        image_plugins=stage/"imageformats"
+        image_plugins.mkdir(exist_ok=True)
+        shutil.copy2(ROOT/".tools/qt-msvc/plugins/imageformats/qwebp.dll",image_plugins)
         shutil.copy2(ROOT/".tools/media/mediapipe/libmediapipe.dll",stage/"libmediapipe.dll")
         for pattern in ["livekit*.dll","msvcp*.dll","vcruntime*.dll","concrt*.dll","vccorlib*.dll","dxcompiler.dll","dxil.dll"]:
             for library in runtime.glob(pattern): shutil.copy2(library,stage)

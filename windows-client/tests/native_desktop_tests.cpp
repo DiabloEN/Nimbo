@@ -30,6 +30,7 @@
 #include <QtWidgets>
 #include <QtTest>
 #include <QMediaPlayer>
+#include <QMovie>
 #include <QVideoSink>
 #include <QVideoFrame>
 #include <QSoundEffect>
@@ -247,7 +248,7 @@ private:
             const auto route="/api/files/"+uploaded[i].toObject()["id"].toString();
             QFile file(imagePaths[i]);QVERIFY(file.open(QIODevice::ReadOnly));const auto expected=file.readAll();
             int completed=0;
-            auto check=[&](const QString& path){QFile cached(path);QVERIFY(cached.open(QIODevice::ReadOnly));QCOMPARE(cached.readAll(),expected);++completed;};
+            auto check=[&](const auto& file){QVERIFY(file);QFile cached(file->fileName());QVERIFY(cached.open(QIODevice::ReadOnly));QCOMPARE(cached.readAll(),expected);++completed;};
             win.loadImage(route,check);win.loadImage(route,check);
             QTRY_COMPARE_WITH_TIMEOUT(completed,2,5000);
             win.loadImage(route,check);QCOMPARE(completed,3);
@@ -719,6 +720,499 @@ public:
         return true;
     }
 private slots:
+    void callGalleryLiveResize(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(QUrl(url).host()!="127.0.0.1")QSKIP("Temporary local workspace required");
+        QTemporaryDir folder;QVERIFY(folder.isValid());
+        DesktopWindow w(folder.path(),true);w.setAttribute(Qt::WA_DontShowOnScreen);
+        w.resize(1152,640);w.show();w.address->setText(url);w.nickname->setText("Stage QA");
+        w.password->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));w.loginButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.rooms.isEmpty(),11000);w.openView("room");
+        for(int i=0;i<w.channels->count();++i){
+            if(w.channels->item(i)->data(Qt::UserRole).toJsonObject()["kind"]!="voice")continue;
+            w.channels->setCurrentRow(i);break;
+        }
+        w.join();QTRY_VERIFY_WITH_TIMEOUT(w.inCall,14000);
+        bool ready=false;QString problem;
+        w.api.request("PATCH","/api/channels/"+w.selected+"/files",{{"enabled",true}},
+            [&](auto,QString error){problem=error;ready=true;});
+        QTRY_VERIFY(ready);QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        w.attachFiles({QDir(qEnvironmentVariable("NIMBO_QA_CHAT_FIXTURES")).filePath("animation.webp")});
+        QTRY_COMPARE(w.fileDrafts[w.selected].size(),1);w.sendButton->click();
+        QTRY_VERIFY_WITH_TIMEOUT(!w.sending && w.outbox.isEmpty() && w.messages->findChild<QWidget*>("attachmentImage"),10000);
+        w.messages->scrollToBottom();w.grab();
+        QTRY_VERIFY_WITH_TIMEOUT(w.messages->findChild<QMovie*>("chatWebpMovie"),6000);
+        const bool before=qEnvironmentVariableIsSet("NIMBO_QA_STAGE_BASELINE");
+        const auto dir=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        auto card=[&]()->QWidget*{return w.frameHosts.value(w.callIdentity+"/camera").data();};
+        QTRY_VERIFY(card() && card()->isVisible());
+        const auto corner=QPoint(43,43);
+        auto hover=[&](QWidget* surface){
+            const QPointF point=corner;
+            QEnterEvent enter(point,point,surface->mapToGlobal(corner));QApplication::sendEvent(surface,&enter);
+            QTest::mouseMove(surface,corner);QTest::qWait(180);
+        };
+        hover(card());
+        auto countExit=[&]{
+            int count=0;
+            for(auto* b:card()->findChildren<QAbstractButton*>())
+                if(b->accessibleName()==UiText::LeaveVoiceChannel())++count;
+            return count;
+        };
+        qInfo()<<"self leave buttons"<<countExit()<<"focusable"<<card()->findChildren<QAbstractButton*>().size();
+        QVERIFY(w.grab().save(dir+"/self-hover.png"));
+        if(!before){
+            QCOMPARE(countExit(),0);QVERIFY(!card()->childAt(corner));
+            QTest::mouseClick(card(),Qt::LeftButton,Qt::NoModifier,corner);
+            QTest::qWait(150);QVERIFY(w.inCall && !w.leavingVoice);
+            for(auto* control:card()->findChildren<QWidget*>())QVERIFY(!(control->focusPolicy() & Qt::TabFocus));
+        }
+        struct Probe final : QObject {
+            int hides=0,resizes=0,created=0;
+            bool eventFilter(QObject* object,QEvent* event) override {
+                if(object->objectName()=="voiceCard"){
+                    if(event->type()==QEvent::Hide)++hides;
+                    if(event->type()==QEvent::Resize)++resizes;
+                    if(event->type()==QEvent::Show)++created;
+                }
+                return false;
+            }
+        } probe;
+        qApp->installEventFilter(&probe);
+        auto* original=card();
+        int invalid=0,replaced=0;
+        QSet<QRgb> frames;
+        for(int leg=0;leg<6;++leg)for(int i=0;i<=28;++i){
+            const int f=(leg%2?28-i:i);
+            w.resize(1152-qRound(162.*f/28),640-qRound(85.*f/28));
+            QTest::qWait(8);
+            auto* tile=card();
+            if(tile!=original)++replaced;
+            if(!tile || !tile->isVisible() || tile->visibleRegion().isEmpty())++invalid;
+            if(auto* frame=w.messages->findChild<QMovie*>("chatWebpMovie"))
+                frames.insert(frame->currentPixmap().toImage().pixel(15,15));
+        }
+        qApp->removeEventFilter(&probe);
+        qInfo()<<"174 sizes, hides / shows / tile resizes / changed pointer / missing / WebP colors"
+               <<probe.hides<<probe.created<<probe.resizes<<replaced<<invalid<<frames.size();
+        if(before){QVERIFY(probe.hides>0);w.leaveCall();QTRY_VERIFY(!w.inCall);return;}
+        QCOMPARE(probe.hides,0);QCOMPARE(probe.created,0);QCOMPARE(replaced,0);QCOMPARE(invalid,0);
+        QVERIFY(probe.resizes>120);QVERIFY(frames.size()>1);
+        QVERIFY(w.joinButton->isVisible());QVERIFY(w.joinButton->isEnabled());
+        QTest::mouseClick(w.joinButton,Qt::LeftButton);QTRY_VERIFY_WITH_TIMEOUT(!w.inCall,10000);
+        QTRY_VERIFY(!w.leavingVoice);
+        w.join();QTRY_VERIFY_WITH_TIMEOUT(w.inCall,14000);
+        auto channelLeave=[&]()->QPushButton*{
+            auto* row=w.channels->itemWidget(w.channels->currentItem());
+            if(!row)return nullptr;
+            if(row->objectName()=="channelLeave")return qobject_cast<QPushButton*>(row);
+            return row->findChild<QPushButton*>("channelLeave");
+        };
+        QTRY_VERIFY(channelLeave() && channelLeave()->isEnabled());
+        channelLeave()->click();QTRY_VERIFY_WITH_TIMEOUT(!w.inCall,10000);
+    }
+
+    void callChatSplitter(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        if(QUrl(url).host()!="127.0.0.1")QSKIP("Requires disposable chat server");
+        const QDir fixtures(qEnvironmentVariable("NIMBO_QA_CHAT_FIXTURES"));
+        const QDir shots(qEnvironmentVariable("NIMBO_SCREEN_SHOTS"));
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        DesktopWindow w(dir.path(),true);
+        w.setAttribute(Qt::WA_DontShowOnScreen);w.resize(1152,780);w.show();
+        w.address->setText(url);w.nickname->setText("Call QA");w.password->setText(qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        w.loginButton->click();QTRY_VERIFY_WITH_TIMEOUT(!w.rooms.isEmpty(),10000);
+        w.openView("room");
+        QString textRoom,voice;
+        for(const auto& entry:w.rooms){
+            const auto channel=entry.toObject();
+            if(channel["kind"]=="text")textRoom=channel["id"].toString();
+            if(channel["kind"]=="voice" && voice.isEmpty())voice=channel["id"].toString();
+        }
+        QVERIFY(!textRoom.isEmpty() && !voice.isEmpty());
+        w.openChannelChat(voice);w.join();QTRY_VERIFY_WITH_TIMEOUT(w.inCall,15000);
+        auto* grip=w.findChild<QWidget*>("callChatSplitter");QVERIFY(grip);
+        auto settle=[](){QCoreApplication::processEvents();QTest::qWait(85);};
+        auto capture=[&](const QString& label){
+            const auto room=w.roomPage->size();
+            qInfo()<<label<<w.size()<<"room"<<room<<"stage"<<w.callPane->width()<<"chat"<<w.chatPane->width()
+                   <<"handle"<<grip->geometry()<<"dock minimum"<<w.dock->minimumSizeHint().width();
+            return shots.path().isEmpty() || w.grab().save(shots.filePath(label+".png"));
+        };
+        auto change=[&](int dx){
+            const auto center=grip->rect().center();
+            const auto end=grip->mapToGlobal(center)+QPoint(dx,0);
+            QTest::mousePress(grip,Qt::LeftButton,Qt::NoModifier,center);
+            QMouseEvent move(QEvent::MouseMove,grip->mapFromGlobal(end),end,Qt::NoButton,Qt::LeftButton,Qt::NoModifier);
+            QCoreApplication::sendEvent(grip,&move);
+            QCoreApplication::processEvents();
+            QTest::mouseRelease(grip,Qt::LeftButton,Qt::NoModifier,grip->mapFromGlobal(end));settle();
+        };
+        auto reset=[&]{QTest::mouseDClick(grip,Qt::LeftButton);settle();};
+        auto fits=[&]{
+            QVERIFY(grip->isVisible());QCOMPARE(grip->width(),8);
+            QCOMPARE(w.chatPane->x()-w.callPane->geometry().right()-1,8);
+            QVERIFY(w.callPane->width()>=360);
+            QVERIFY(w.chatPane->width()>=280);
+            for(auto* button:w.dock->findChildren<QPushButton*>(QString(),Qt::FindDirectChildrenOnly))
+                if(button->isVisible())QVERIFY(w.dock->rect().contains(button->geometry()));
+        };
+        settle();QVERIFY(capture("default-1152"));fits();QCOMPARE(w.chatPane->width(),304);
+        QCOMPARE(grip->cursor().shape(),Qt::SplitHCursor);
+        change(1400);QCOMPARE(w.chatPane->width(),280);fits();
+        change(-1400);fits();QCOMPARE(w.callPane->width(),qMax(360,w.callPane->minimumSizeHint().width()));
+        const auto high=w.chatPane->width();QVERIFY(high>400);
+        QTest::keyClick(grip,Qt::Key_Right);settle();QCOMPARE(w.chatPane->width(),high-16);
+        QTest::keyClick(grip,Qt::Key_Left);settle();QCOMPARE(w.chatPane->width(),high);
+        reset();QCOMPARE(w.chatPane->width(),304);
+        bool policyReady=false;QString problem;
+        w.api.request("PATCH","/api/channels/"+voice+"/files",{{"enabled",true}},
+            [&](auto,QString error){problem=error;policyReady=true;});
+        QTRY_VERIFY(policyReady);QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        const QStringList names{"static.avif","animation.webp","last-photo.png","clip.mp4"};
+        auto attachment=[&](const QString& name)->QWidget*{
+            for(int i=0;i<w.messages->count();++i){
+                auto* row=w.messages->itemWidget(w.messages->item(i));if(!row)continue;
+                for(auto* child:row->findChildren<QWidget*>())
+                    if((child->objectName()=="attachmentImage" || child->objectName()=="videoAttachment") &&
+                       child->accessibleName().endsWith(name))return child;
+            }
+            return nullptr;
+        };
+        auto* scroll=w.messages->verticalScrollBar();
+        auto pinned=[&]{return scroll->value()==scroll->maximum();};
+        for(const auto& name:names){
+            w.attachFiles({fixtures.filePath(name)});
+            QTRY_COMPARE(w.fileDrafts[w.selected].size(),1);
+            w.sendButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(w.outbox.isEmpty() && !w.sending && attachment(name),12000);
+            w.messages->scrollToBottom();
+            QTRY_VERIFY_WITH_TIMEOUT(attachment(name)->property("posterReady").toBool(),10500);
+            QTRY_VERIFY(pinned());settle();
+        }
+        QList<QSize> original;
+        for(const auto& name:names)original.append(attachment(name)->size());
+        auto* video=attachment("clip.mp4");
+        QTest::mouseClick(video,Qt::LeftButton);
+        auto* player=video->findChild<QMediaPlayer*>("attachmentPlayback");
+        QTRY_VERIFY_WITH_TIMEOUT((player=video->findChild<QMediaPlayer*>("attachmentPlayback")) && player->position()>65,6500);
+        const auto time=player->position();
+        const auto stableCard=w.frameHosts.value(w.callIdentity+"/camera");
+        QVERIFY(stableCard && stableCard->isVisible());
+        change(-135);QCOMPARE(w.chatPane->width(),439);
+        QVERIFY(stableCard && stableCard->isVisible());
+        QCOMPARE(w.frameHosts.value(w.callIdentity+"/camera").data(),stableCard.data());
+        QTRY_VERIFY(pinned());
+        QVERIFY(capture("video-1152-439"));
+        QCOMPARE(video->findChild<QMediaPlayer*>("attachmentPlayback"),player);
+        QTRY_VERIFY(player->position()>time+60);QCOMPARE(player->playbackState(),QMediaPlayer::PlayingState);
+        QTest::mouseClick(video,Qt::LeftButton);
+        change(-1100);fits();QVERIFY(pinned());
+        for(int i=0;i<names.size();++i){
+            auto* media=attachment(names[i]);QVERIFY(media);
+            const auto before=original[i],after=media->size();const int controls=i==3?32:0;
+            qInfo()<<"media"<<names[i]<<before<<"to"<<after;
+            QVERIFY(after.width()>before.width()*1.4);
+            QVERIFY(qAbs(double(before.width())/(before.height()-controls)-double(after.width())/(after.height()-controls))<.025);
+            QVERIFY(media->width()<w.messages->viewport()->width());
+        }
+        auto* anchor=w.messages->item(1);w.messages->scrollToItem(anchor,QAbstractItemView::PositionAtTop);
+        settle();QTRY_VERIFY(w.messages->findChild<QMovie*>("chatWebpMovie"));
+        auto* movie=w.messages->findChild<QMovie*>("chatWebpMovie");
+        const int start=w.messages->visualItemRect(anchor).top();
+        const auto color=movie->currentPixmap().toImage().pixelColor(24,24);
+        change(60);QCOMPARE(w.messages->visualItemRect(anchor).top(),start);
+        QTRY_COMPARE(w.messages->findChild<QMovie*>("chatWebpMovie"),movie);
+        QTRY_VERIFY(movie->currentPixmap().toImage().pixelColor(24,24)!=color);
+        QVERIFY(capture("webp-1152"));
+        w.resize(1808,960);settle();reset();QCOMPARE(w.chatPane->width(),402);
+        change(-514);QCOMPARE(w.chatPane->width(),916);
+        w.messages->scrollToBottom();settle();fits();
+        QVERIFY(capture("wide-1808-916"));
+        auto* portrait=attachment("last-photo.png");QVERIFY(portrait);
+        auto* row=portrait->parentWidget();
+        const auto cursor=QPointF(row->rect().center());
+        QEnterEvent enterRow(cursor,cursor,row->mapToGlobal(cursor.toPoint()));
+        QCoreApplication::sendEvent(row,&enterRow);
+        auto* actions=row->findChild<QWidget*>("messageActions");QVERIFY(actions && actions->isVisible());
+        QCOMPARE(actions->x()-portrait->geometry().right()-1,8);
+        QCOMPARE(actions->geometry().bottom(),portrait->geometry().bottom());
+        QTest::mouseMove(actions,actions->rect().center());QVERIFY(actions->isVisible());
+        QVERIFY(capture("wide-actions-1808"));
+        QEvent leave(QEvent::Leave);QCoreApplication::sendEvent(row,&leave);
+        w.messages->scrollToItem(w.messages->item(2),QAbstractItemView::PositionAtTop);
+        settle();scroll->setValue(scroll->value()+51);
+        const int offset=w.messages->visualItemRect(w.messages->item(2)).top();
+        QCOMPARE(offset,-51);
+        change(180);QCOMPARE(w.messages->visualItemRect(w.messages->item(2)).top(),offset);
+        change(-180);QCOMPARE(w.messages->visualItemRect(w.messages->item(2)).top(),offset);
+        qInfo()<<"Reading anchor / resized twice"<<offset<<"width"<<w.chatPane->width();
+        w.messages->scrollToBottom();settle();
+        const auto preference=[&]{return QSettings(dir.path()+"/desktop.ini",QSettings::IniFormat).value("voiceChatWidth").toInt();};
+        QCOMPARE(preference(),916);
+        w.resize(1152,780);settle();fits();QVERIFY(w.chatPane->width()<916);QCOMPARE(preference(),916);
+        w.setMemberPanel(true,false);settle();QVERIFY(capture("roster-1152"));fits();QCOMPARE(preference(),916);
+        w.setMemberPanel(false,false);w.resize(1808,960);settle();QCOMPARE(w.chatPane->width(),916);
+        w.media->changeVideo(false,1,{},{},{});QTRY_COMPARE_WITH_TIMEOUT(w.cameraMode,1,10000);
+        w.media->changeVideo(true,1,{},{},{});QTRY_COMPARE_WITH_TIMEOUT(w.screenMode,1,10000);
+        settle();change(-1800);fits();QVERIFY(capture("two-sources-1808"));
+        w.setMemberPanel(true,false);settle();fits();QVERIFY(capture("two-sources-members-1808"));
+        w.resize(1152,780);settle();QVERIFY(capture("two-sources-members-1152"));fits();
+        w.setMemberPanel(false,false);settle();fits();
+        w.media->changeVideo(true,0,{},{},{});QTRY_COMPARE(w.screenMode,0);
+        w.media->changeVideo(false,0,{},{},{});QTRY_COMPARE(w.cameraMode,0);
+        w.resize(780,730);settle();QVERIFY(!grip->isVisible());QVERIFY(w.chatPane->isVisible());
+        QVERIFY(w.chatPane->y()>w.callPane->geometry().bottom());QVERIFY(capture("stacked-780"));
+        w.resize(1808,960);settle();fits();reset();QCOMPARE(preference(),0);
+        w.openChannelChat(textRoom);settle();QVERIFY(!grip->isVisible());QCOMPARE(w.chatPane->width(),w.roomPage->width());
+        w.openChannelChat(voice);settle();fits();QCOMPARE(w.chatPane->width(),402);
+        w.leaveCall();QTRY_VERIFY_WITH_TIMEOUT(!w.inCall,10000);settle();
+        QVERIFY(!grip->isVisible());QCOMPARE(w.chatPane->width(),w.roomPage->width());
+        QTRY_COMPARE(w.messages->count(),names.size());
+        QTRY_VERIFY(attachment("clip.mp4") && attachment("clip.mp4")->width()<=480);
+        QVERIFY(capture("after-exit-1808"));
+    }
+
+    void chatAttachmentGeometry(){
+        const auto url=qEnvironmentVariable("NIMBO_NATIVE_TEST_URL");
+        const QDir fixtures(qEnvironmentVariable("NIMBO_QA_CHAT_FIXTURES"));
+        const auto shots=qEnvironmentVariable("NIMBO_SCREEN_SHOTS");
+        if(QUrl(url).host()!="127.0.0.1" || !fixtures.exists("static.avif"))QSKIP("Requires local attachment fixtures");
+        QTemporaryDir ownerDir,guestDir,downloads;
+        DesktopWindow owner(ownerDir.path(),true),guest(guestDir.path(),true);
+        auto enter=[&](DesktopWindow& client,const QString& nick,const QString& invite){
+            client.resize(1152,780);client.show();
+            client.address->setText(url);client.nickname->setText(nick);client.password->setText(invite);
+            client.loginButton->click();QTRY_VERIFY(!client.rooms.isEmpty());client.openView("room");
+            for(int i=0;i<client.channels->count();++i){
+                if(client.channels->item(i)->data(Qt::UserRole).toJsonObject()["kind"]!="voice")continue;
+                client.channels->setCurrentRow(i);break;
+            }
+            client.join();QTRY_VERIFY_WITH_TIMEOUT(client.inCall,12000);
+        };
+        enter(owner,"Attachment QA",qEnvironmentVariable("NIMBO_NATIVE_TEST_CODE"));
+        QVERIFY(owner.inCall);
+        bool policyReady=false;QString problem,invite;
+        owner.api.request("PATCH","/api/channels/"+owner.selected+"/files",{{"enabled",true}},
+            [&](auto,QString error){problem=error;policyReady=true;});
+        QTRY_VERIFY(policyReady);QVERIFY2(problem.isEmpty(),qPrintable(problem));
+        owner.api.request("POST","/api/invitations",{{"seconds",3600},{"singleUse",false}},
+            [&](QJsonObject result,QString){invite=result["code"].toString();});
+        QTRY_VERIFY(!invite.isEmpty());
+        enter(guest,"Chat QA",invite);QVERIFY(guest.inCall);
+        auto snap=[&](QWidget* widget,const QString& name){
+            return shots.isEmpty() || widget->grab().save(shots+"/"+name+".png");
+        };
+        auto submit=[&](QString name){
+            const auto path=fixtures.filePath(name);
+            QVERIFY(QFileInfo::exists(path));owner.attachFiles({path});
+            QTRY_COMPARE(owner.fileDrafts[owner.selected].size(),1);
+            owner.sendButton->click();
+            QTRY_VERIFY_WITH_TIMEOUT(!owner.sending && owner.outbox.isEmpty(),12000);
+            QTRY_VERIFY_WITH_TIMEOUT(std::any_of(guest.lastMessages.begin(),guest.lastMessages.end(),[&](const QJsonValue& value){
+                const auto msg=value.toObject();
+                if(msg["attachment"].toObject()["name"]==name)return true;
+                for(const auto& file:msg["attachments"].toArray())if(file.toObject()["name"]==name)return true;
+                return false;
+            }),12000);
+        };
+        owner.attachFiles({fixtures.filePath("clip.mp4")});
+        QTRY_VERIFY(owner.draftPanel->findChild<QWidget*>("fileDraft"));
+        auto* chip=owner.draftPanel->findChild<QWidget*>("fileDraft");QVERIFY(chip);
+        auto* remove=chip->findChild<QPushButton*>();QVERIFY(remove);
+        QVERIFY(owner.draftPanel->width()>chip->width());
+        const auto panel=owner.chatPane->grab().toImage();
+        const QPoint clear=owner.draftPanel->mapTo(owner.chatPane,QPoint(owner.draftPanel->width()-18,chip->geometry().center().y()));
+        QCOMPARE(panel.pixelColor((clear*panel.devicePixelRatio())),QColor("#101010"));
+        QVERIFY(snap(&owner,"50-draft"));
+        QTest::mouseClick(remove,Qt::LeftButton);QTRY_VERIFY(owner.fileDrafts[owner.selected].isEmpty());
+        owner.compose->setPlainText("Synthetic attachment QA");
+        submit("clip.mp4");
+        auto* video=guest.messages->findChild<QWidget*>("videoAttachment");QVERIFY(video);
+        QTRY_VERIFY_WITH_TIMEOUT(video->property("posterReady").toBool(),8000);
+        auto inside=[&](QWidget* card){
+            const auto* viewport=guest.messages->viewport();
+            const auto x=card->mapToGlobal(QPoint()).x()-viewport->mapToGlobal(QPoint()).x();
+            return x>=0 && x+card->width()<=viewport->width();
+        };
+        QVERIFY(inside(video));
+        for(auto* control:video->findChildren<QWidget*>()){
+            if(qobject_cast<QSlider*>(control) || (qobject_cast<QPushButton*>(control) && control->isVisible())){
+                const int x=control->mapTo(video,QPoint()).x();
+                QVERIFY(x>=0 && x+control->width()<=video->width());
+                QVERIFY(control->width()>0);
+            }
+        }
+        qInfo()<<"narrow video / viewport"<<video->size()<<guest.messages->viewport()->size();
+        QVERIFY(snap(&guest,"51-video-narrow"));
+        for(auto* button:video->findChildren<QPushButton*>()){
+            if(button->text()!="▶")continue;
+            QTest::mouseClick(button,Qt::LeftButton);
+            QTRY_VERIFY_WITH_TIMEOUT(video->findChild<QMediaPlayer*>() && video->findChild<QMediaPlayer*>()->position()>120,6000);
+            QTest::mouseClick(button,Qt::LeftButton);QTRY_VERIFY(!video->findChild<QMediaPlayer*>());
+        }
+        guest.downloadDirectory=downloads.path();
+        for(auto* button:video->findChildren<QPushButton*>()){
+            if(button->accessibleName()=="Скачать видео")QTest::mouseClick(button,Qt::LeftButton);
+        }
+        QTRY_VERIFY(QFileInfo::exists(downloads.filePath("clip.mp4")));
+        auto verifyDownload=[&](const QString& name){
+            QFile original(fixtures.filePath(name)),saved(downloads.filePath(name));
+            QVERIFY(original.open(QIODevice::ReadOnly));QVERIFY(saved.open(QIODevice::ReadOnly));
+            QCOMPARE(saved.readAll(),original.readAll());
+        };
+        verifyDownload("clip.mp4");
+        auto image=[&](const QString& name)->QPushButton*{
+            for(auto* card:guest.messages->findChildren<QPushButton*>("attachmentImage"))
+                if(card->accessibleName().endsWith(name))return card;
+            return nullptr;
+        };
+        auto visibleBottom=[&](QWidget* card){
+            if(!card)return false;
+            auto* viewport=guest.messages->viewport();
+            const auto bottom=card->mapToGlobal(QPoint(0,card->height())).y()-viewport->mapToGlobal(QPoint()).y();
+            return bottom<=viewport->height();
+        };
+        for(const auto& name:QStringList{"static.webp","animation.webp","static.avif","last-photo.png"}){
+            guest.messages->scrollToBottom();
+            submit(name);
+            QTRY_VERIFY_WITH_TIMEOUT(image(name) && image(name)->isVisible() && image(name)->property("posterReady").toBool(),12000);
+            QVERIFY(inside(image(name)));
+            if(!visibleBottom(image(name))){
+                auto* item=guest.messages->item(guest.messages->count()-1);
+                const auto* latest=guest.messages->itemWidget(item);
+                qInfo()<<name<<image(name)->geometry()<<latest->geometry()<<item->sizeHint()
+                    <<guest.messages->visualItemRect(item)<<guest.messages->viewport()->size()
+                    <<guest.messages->verticalScrollBar()->value()<<guest.messages->verticalScrollBar()->maximum();
+            }
+            QTRY_VERIFY(visibleBottom(image(name)));
+            QCOMPARE(guest.messages->verticalScrollBar()->value(),guest.messages->verticalScrollBar()->maximum());
+            if(name=="static.webp")QVERIFY(snap(&guest,"52-webp-static"));
+            if(name=="static.avif")QVERIFY(snap(&guest,"54-avif"));
+        }
+        qInfo()<<"last image and scroll"<<image("last-photo.png")->geometry()<<guest.messages->verticalScrollBar()->value();
+        QVERIFY(snap(&guest,"53-last-photo"));
+        auto* animated=image("animation.webp");QVERIFY(animated);
+        QTest::mouseClick(animated,Qt::LeftButton);
+        QTRY_VERIFY(guest.attachmentViewer);
+        QLabel* frames=nullptr;
+        for(auto* candidate:guest.attachmentViewer->findChildren<QLabel*>())
+            if(!candidate->pixmap().isNull()){frames=candidate;break;}
+        QVERIFY(frames);
+        const auto first=frames->pixmap().toImage();
+        QTRY_VERIFY_WITH_TIMEOUT(frames->pixmap().toImage()!=first,3000);
+        QVERIFY(snap(guest.attachmentViewer,"52-webp-animation"));
+        QTest::keyClick(guest.attachmentViewer,Qt::Key_Escape);QTRY_VERIFY(!guest.attachmentViewer);
+        auto* avif=image("static.avif");QVERIFY(avif);
+        QTest::mouseClick(avif,Qt::LeftButton);
+        QTRY_VERIFY(guest.attachmentViewer);
+        auto avifFull=[&]{
+            for(auto* label:guest.attachmentViewer->findChildren<QLabel*>())
+                if(label->pixmap().width()>480)return true;
+            return false;
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(avifFull(),8000);
+        QVERIFY(snap(guest.attachmentViewer,"54-avif-open"));
+        QTest::keyClick(guest.attachmentViewer,Qt::Key_Escape);QTRY_VERIFY(!guest.attachmentViewer);
+        const auto before=guest.lastMessages.size();
+        guest.leaveCall();QTRY_VERIFY(!guest.inCall);
+        QTRY_COMPARE(guest.lastMessages.size(),before);
+        guest.resize(2048,900);
+        QTRY_VERIFY(guest.messages->viewport()->width()>510);
+        video=guest.messages->findChild<QWidget*>("videoAttachment");QVERIFY(video);
+        guest.messages->scrollToTop();
+        QTRY_VERIFY(inside(video) && video->width()>220);
+        qInfo()<<"wide video / viewport"<<video->size()<<guest.messages->viewport()->size();
+        QVERIFY(snap(&guest,"51-video-wide"));
+        guest.messages->scrollToBottom();
+        auto* photo=image("last-photo.png");QVERIFY(photo && inside(photo));
+        QTRY_VERIFY(visibleBottom(photo));
+        auto* tool=photo->findChild<QPushButton*>("attachmentImageDownload");QVERIFY(tool);
+        const auto hover=QPointF(photo->rect().center());
+        QEnterEvent enterPhoto(hover,hover,photo->mapToGlobal(hover.toPoint()));
+        QCoreApplication::sendEvent(photo,&enterPhoto);
+        QVERIFY(tool->isVisible());
+        QCOMPARE(tool->geometry().topRight()+QPoint(1,0),QPoint(photo->width()-8,8));
+        const auto icon=tool->grab().toImage();
+        QRect mark;
+        for(int y=0;y<icon.height();++y)for(int x=0;x<icon.width();++x)
+            if(icon.pixelColor(x,y).lightness()>130)mark|=QRect(x,y,1,1);
+        QVERIFY(!mark.isEmpty());QVERIFY(qAbs(mark.center().x()-icon.rect().center().x())<=2);
+        auto hoverRow=[&](QWidget* row){
+            const auto point=QPointF(row->rect().center());
+            QEnterEvent enterRow(point,point,row->mapToGlobal(point.toPoint()));
+            QCoreApplication::sendEvent(row,&enterRow);
+            return row->findChild<QWidget*>("messageActions");
+        };
+        auto* row=photo->parentWidget();
+        const auto geometry=row->geometry();
+        auto* actions=hoverRow(row);QVERIFY(actions && actions->isVisible());
+        const auto wide=row->grab().toImage();
+        const QPoint edge=row->mapFromGlobal(photo->mapToGlobal(QPoint(photo->width()+12,photo->height()/2)));
+        const auto scale=wide.devicePixelRatio();
+        QCOMPARE(wide.pixelColor(edge*scale),wide.pixelColor(QPoint(row->width()-18,edge.y())*scale));
+        QCOMPARE(row->geometry(),geometry);
+        const auto photoBounds=QRect(photo->mapTo(row,QPoint()),photo->size());
+        QCOMPARE(actions->geometry().left()-photoBounds.right()-1,8);
+        QCOMPARE(actions->geometry().bottom(),photoBounds.bottom());
+        qInfo()<<"wide photo / actions / width"<<photoBounds<<actions->geometry()<<guest.width();
+        QVERIFY(snap(&guest,"54-wide-hover"));
+        const bool oldDialogMode=QApplication::testAttribute(Qt::AA_DontUseNativeDialogs);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        auto restoreDialog=qScopeGuard([&]{QApplication::setAttribute(Qt::AA_DontUseNativeDialogs,oldDialogMode);});
+        QTimer::singleShot(100,&guest,[&]{
+            for(auto* widget:QApplication::topLevelWidgets())if(auto* dialog=qobject_cast<QFileDialog*>(widget)){
+                dialog->selectFile(downloads.filePath("last-photo.png"));
+                static_cast<QDialog*>(dialog)->accept();
+            }
+        });
+        QTest::mouseClick(tool,Qt::LeftButton);
+        QTRY_VERIFY(QFileInfo::exists(downloads.filePath("last-photo.png")));
+        verifyDownload("last-photo.png");
+        auto actionWith=[&](QWidget* bar,const QString& name)->QPushButton*{
+            for(auto* button:bar->findChildren<QPushButton*>())if(button->accessibleName()==name)return button;
+            return nullptr;
+        };
+        auto* reply=actionWith(actions,"Ответить на сообщение");QVERIFY(reply);
+        QTest::mouseMove(actions,actions->rect().center());
+        QVERIFY(reply->isVisible());QTest::mouseClick(reply,Qt::LeftButton);
+        QTRY_VERIFY(guest.replyBanner->isVisible());
+        guest.compose->setPlainText("Short reply");
+        guest.sendButton->click();
+        QTRY_COMPARE(guest.lastMessages.last().toObject()["text"].toString(),QString("Short reply"));
+        auto lastRow=[&]{return guest.messages->itemWidget(guest.messages->item(guest.messages->count()-1));};
+        row=lastRow();QVERIFY(row);
+        auto* body=dynamic_cast<MessageBody*>(row->findChild<QTextBrowser*>("messageBody"));QVERIFY(body && body->inlineEnd()>0);
+        actions=hoverRow(row);QVERIFY(actions && actions->isVisible());
+        QCOMPARE(actions->x()-body->x()-body->inlineEnd(),8);
+        qInfo()<<"wide text / actions"<<body->inlineEnd()<<actions->geometry();
+        QVERIFY(snap(&guest,"55-short-wide"));
+        auto* edit=actionWith(actions,"Редактировать сообщение");QVERIFY(edit);QTest::mouseClick(edit,Qt::LeftButton);
+        QTRY_VERIFY(guest.messages->findChild<QPlainTextEdit*>("editMessageText"));
+        auto* editor=guest.messages->findChild<QPlainTextEdit*>("editMessageText");
+        const auto longText=QString("Long wrapped message ").repeated(18).trimmed();
+        editor->setPlainText(longText);QTest::keyClick(editor,Qt::Key_Return,Qt::ControlModifier);
+        QTRY_COMPARE(guest.lastMessages.last().toObject()["text"].toString(),longText);
+        guest.resize(1152,780);guest.join();QTRY_VERIFY_WITH_TIMEOUT(guest.inCall,12000);
+        guest.messages->scrollToBottom();
+        row=lastRow();QVERIFY(row);body=dynamic_cast<MessageBody*>(row->findChild<QTextBrowser*>("messageBody"));QVERIFY(body);
+        QTRY_VERIFY(body->inlineEnd()<0);
+        actions=hoverRow(row);QVERIFY(actions && actions->isVisible());
+        QVERIFY(actions->geometry().top()>body->geometry().bottom());
+        QVERIFY(guest.messages->viewport()->rect().contains(actions->mapTo(guest.messages->viewport(),actions->rect().bottomRight())));
+        QVERIFY(snap(&guest,"55-long-narrow"));
+        guest.activateWindow();
+        auto* keyboardReply=actionWith(actions,"Ответить на сообщение");QVERIFY(keyboardReply);
+        keyboardReply->setAttribute(Qt::WA_KeyboardFocusChange);
+        keyboardReply->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY(keyboardReply->hasFocus());
+        QEvent leaveRow(QEvent::Leave);QCoreApplication::sendEvent(row,&leaveRow);
+        QVERIFY(actions->isVisible());
+        QTest::keyClick(keyboardReply,Qt::Key_Space);
+        QTRY_VERIFY(guest.replyBanner->isVisible());
+        guest.leaveCall();
+        owner.leaveCall();QTRY_VERIFY(!owner.inCall);
+    }
     void authRestoration(){
         QTemporaryDir dir;QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost));
         const QString origin=QString("http://127.0.0.1:%1").arg(server.serverPort());
@@ -3568,7 +4062,7 @@ private slots:
             QVERIFY(original.open(QIODevice::ReadOnly));QCOMPARE(actual.readAll(),original.readAll());
         }
         const auto renderLabels=[&](QJsonObject file){
-            QWidget row;auto* layout=new QVBoxLayout(&row);win.attachmentActions(layout,file,{file});
+            MessageRow row;win.attachmentActions(row,row.body,file,{file});
             QStringList labels;for(auto* label:row.findChildren<QLabel*>())labels.append(label->text());
             return labels;
         };
@@ -4992,6 +5486,14 @@ private slots:
                     w.stageSignature.clear();w.refreshStage();QTest::qWait(160);w.refreshStage();QTest::qWait(60);
                     QCOMPARE(w.frameHosts.size(),count);
                     QCOMPARE(w.size(),size);
+                    if(count>=2){
+                        auto* peer=w.frameHosts.value("luna.demo/camera").data();QVERIFY(peer);
+                        QVERIFY(peer->findChild<QPushButton*>("mediaModeration"));
+                        bool hasVolume=false;
+                        for(auto* button:peer->findChildren<QPushButton*>())
+                            if(button->accessibleName()==UiText::Volume2()+luna["name"].toString())hasVolume=true;
+                        QVERIFY(hasVolume);
+                    }
                     const auto shot=w.grab().toImage().convertToFormat(QImage::Format_RGB32);
                     QCOMPARE(shot.size(),size);
                     const auto title=rect(w.title),dock=rect(w.dock),chat=rect(w.chatPane);
@@ -5042,6 +5544,18 @@ private slots:
                             verifyFrame(camera);if(QTest::currentTestFailed())return;
                             verifyFrame(screen);if(QTest::currentTestFailed())return;
                             if(!dir.isEmpty())QVERIFY(w.grab().save(dir+"/"+name+"-share.png"));
+                            const auto heldCamera=w.frameHosts.value(cameraKey),heldScreen=w.frameHosts.value(screenKey);
+                            for(int step=0;step<=8;++step){
+                                const int offset=4-qAbs(4-step);
+                                w.resize(size-QSize(offset*35,offset*20));
+                                QTest::qWait(12);
+                                QVERIFY(heldCamera && heldScreen && camera->isVisible() && screen->isVisible());
+                                QCOMPARE(w.frameHosts.value(cameraKey).data(),heldCamera.data());
+                                QCOMPARE(w.frameHosts.value(screenKey).data(),heldScreen.data());
+                                QVERIFY(!rect(camera).intersects(rect(screen)));
+                                verifyFrame(camera);if(QTest::currentTestFailed())return;
+                                verifyFrame(screen);if(QTest::currentTestFailed())return;
+                            }
                             w.trackFrames.clear();w.stageSignature.clear();w.refreshStage();QTest::qWait(80);
                         }
                     }

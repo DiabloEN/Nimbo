@@ -53,18 +53,26 @@ public:
         // QTextEdit owns the live document width and can reset it during a
         // scrollbar/layout update. Measure a different width in a temporary
         // document instead of changing the live viewport during size negotiation.
-        if(qFuzzyCompare(doc->textWidth(),qreal(textWidth))&&doc->defaultFont()==font())measuredHeight=qCeil(doc->size().height());
+        auto measure=[this](const QTextDocument& layout){
+            measuredHeight=qCeil(layout.size().height());
+            singleLineEnd=-1;
+            const auto* block=layout.firstBlock().layout();
+            if(layout.blockCount()==1 && block->lineCount()==1)
+                singleLineEnd=qCeil(block->lineAt(0).naturalTextRect().right());
+        };
+        if(qFuzzyCompare(doc->textWidth(),qreal(textWidth))&&doc->defaultFont()==font())measure(*doc);
         else{
             std::unique_ptr<QTextDocument> layout(doc->clone());
             layout->setDefaultFont(font());layout->setDefaultTextOption(doc->defaultTextOption());
             layout->setDocumentMargin(0);layout->setTextWidth(textWidth);
-            measuredHeight=qCeil(layout->size().height());
+            measure(*layout);
         }
         measuredWidth=textWidth;measuredRevision=doc->revision();measuredFont=font();
         setFixedHeight(qMax(1,measuredHeight));
     }
     QSize sizeHint() const override {return QSize(0,qMax(1,measuredHeight));}
     QSize minimumSizeHint() const override {return sizeHint();}
+    int inlineEnd() const {return singleLineEnd;}
 
 protected:
     void wheelEvent(QWheelEvent* event) override {
@@ -144,6 +152,7 @@ protected:
         return QTextBrowser::createMimeDataFromSelection();
     }
 private:
+    int singleLineEnd=-1;
     void fitStandaloneLink(int width) {
         QFont measureFont=font();
         // The widest style in the message gives a safe bound for a formatted URL.

@@ -11,7 +11,7 @@ public:
         setAutoFillBackground(false);setStyleSheet("QWidget#screenCard,QWidget#cameraCard,QWidget#voiceCard{background:transparent}");
         setObjectName(screen?"screenCard":visual?"cameraCard":"voiceCard");
         setFixedSize(size);setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
-        if(!visual)portrait=Ui::avatar(this->name,photo,avatarSize(),false,true);
+        if(!visual){originalPortrait=std::move(photo);updatePortrait();}
         setAccessibleName(this->name+(mine?UiText::You():""));setMouseTracking(true);
         state=new QLabel(this);state->setAttribute(Qt::WA_TransparentForMouseEvents);state->setStyleSheet("background:transparent");
         if(quiet)state->setPixmap(Ui::icon("mic-off").pixmap(indicatorSize(),indicatorSize()));
@@ -36,11 +36,13 @@ public:
             button->move(qMax(0,width()-button->width()-captionMargin()),height()-(screenCaptionHeight()+button->height())/2);
             screenSound=button;
         }else{
+            audioButton=button;
             scaleControl(button);button->move(inset(),inset());
         }
         if(always)button->show();else addHover(button,140);
     }
     void addExpand(QPushButton* button){
+        expandButton=button;
         button->setParent(this);scaleControl(button);const int margin=screen?inset():qMin(10,inset());
         button->move(qMax(0,width()-button->width()-margin),margin);button->show();
         if(!screen){
@@ -68,7 +70,28 @@ public:
         tools->move(screen?inset():qMax(0,width()-inset()-tools->width()),qMax(0,height()-tools->height()-(screen?screenCaptionHeight():labelHeight()+musicHeight())));
     }
 protected:
-    void resizeEvent(QResizeEvent*)override{positionMusicControls();}
+    void resizeEvent(QResizeEvent*)override{
+        if(!visual)updatePortrait();
+        if(quiet && state->width()!=indicatorSize())
+            state->setPixmap(Ui::icon("mic-off").pixmap(indicatorSize(),indicatorSize()));
+        if(audioButton){scaleControl(audioButton);audioButton->move(inset(),inset());}
+        if(expandButton){
+            scaleControl(expandButton);
+            const int margin=screen?inset():qMin(10,inset());
+            expandButton->move(qMax(0,width()-expandButton->width()-margin),margin);
+            if(!screen)indicatorOffset=expandButton->width()+5;
+        }
+        if(screenSound)screenSound->move(qMax(0,width()-screenSound->width()-captionMargin()),
+                                        height()-(screenCaptionHeight()+screenSound->height())/2);
+        positionIndicator();
+        positionMusicControls();
+        if(tools){
+            for(auto* button:tools->findChildren<QPushButton*>())scaleControl(button);
+            tools->adjustSize();
+            tools->move(screen?inset():qMax(0,width()-inset()-tools->width()),
+                        qMax(0,height()-tools->height()-(screen?screenCaptionHeight():labelHeight()+musicHeight())));
+        }
+    }
     void enterEvent(QEnterEvent* e)override{QWidget::enterEvent(e);updateOverlays();}
     void leaveEvent(QEvent* e)override{QWidget::leaveEvent(e);updateOverlays();}
     void paintEvent(QPaintEvent*)override{
@@ -130,16 +153,26 @@ private:
     int captionPadding() const{return qBound(3,qRound(scale()*.025),12);}
     int screenCaptionHeight() const{return qMin(height(),qBound(30,qRound(width()*.1),48));}
     int musicHeight() const{return musicControls?qMin(height()/2,44):0;}
+    void updatePortrait(){
+        if(portraitSize==avatarSize())return;
+        portraitSize=avatarSize();
+        portrait=Ui::avatar(name,originalPortrait,portraitSize,false,true);
+    }
     void positionIndicator(){state->setGeometry(qMax(0,width()-inset()-indicatorSize()-indicatorOffset),inset(),indicatorSize(),indicatorSize());}
     void scaleControl(QPushButton* button){
-        if(scale()>=114)return;
-        const int size=controlSize();button->setFixedSize(size,size);button->setIconSize({qRound(size*.7),qRound(size*.7)});
+        const int size=controlSize();
+        if(button->width()==size && button->height()==size)return;
+        button->setFixedSize(size,size);
+        const int image=size==32?(button==audioButton?15:18):qRound(size*.7);
+        button->setIconSize({image,image});
     }
     void positionMusicControls(){
         if(musicControls)musicControls->setGeometry(captionMargin(),height()-musicHeight(),qMax(0,width()-captionMargin()*2),qMax(0,musicHeight()-4));
     }
     QString name;QPixmap portrait;QImage frame;bool mine,speaks,quiet,visual,screen;QLabel* state;QWidget* tools=nullptr;
-    QPushButton* screenSound=nullptr;
+    QPixmap originalPortrait;
+    int portraitSize=0;
+    QPushButton *screenSound=nullptr,*audioButton=nullptr,*expandButton=nullptr;
     QWidget* musicControls=nullptr;
     int indicatorOffset=0;
     QList<QPropertyAnimation*> fades;

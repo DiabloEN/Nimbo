@@ -222,18 +222,24 @@ function closeDelete(restoreFocus = false) {
   if (restoreFocus) deleteTrigger?.focus({ preventScroll: true });
   deleteTrigger = undefined;
 }
-function toggleDelete(message: Message, event: MouseEvent) {
+async function toggleDelete(message: Message, event: MouseEvent) {
   if (deleteBusy.value) return;
   if (deleting.value?.id === message.id) return closeDelete();
   deleteTrigger = event.currentTarget as HTMLButtonElement;
   const rect = deleteTrigger.getBoundingClientRect();
-  deletePosition.value = {
-    top: rect.bottom + 6 + 'px',
-    right: document.documentElement.clientWidth - rect.right + 'px',
-  };
   deleteError.value = '';
   deleting.value = message;
-  nextTick(() => deletePopover.value?.focus({ preventScroll: true }));
+  await nextTick();
+  const popover = deletePopover.value;
+  if (!popover || deleting.value?.id !== message.id) return;
+  const { clientWidth, clientHeight } = document.documentElement;
+  const below = rect.bottom + 6;
+  const above = rect.top - popover.offsetHeight - 6;
+  deletePosition.value = {
+    top: (below + popover.offsetHeight <= clientHeight - 6 ? below : Math.max(6, above)) + 'px',
+    right: Math.max(6, Math.min(clientWidth - rect.right, clientWidth - popover.offsetWidth - 6)) + 'px',
+  };
+  popover.focus({ preventScroll: true });
 }
 watch(deleting, (message, _, onCleanup) => {
   if (!message) return;
@@ -390,10 +396,27 @@ const input = ref<InstanceType<typeof ChatEditor>>(),
   loading = ref(false);
 const historyContent = ref<HTMLElement>();
 let followBottom = true;
+let historyWidth = 0;
+let readingAnchor: { row: HTMLElement; offset: number; height: number } | undefined;
 function updateScrollPosition() {
   const el = list.value;
-  if (el && el.clientHeight && !loading.value)
-    followBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 3;
+  if (!el?.clientHeight || loading.value || (historyWidth && historyWidth !== el.clientWidth)) return;
+  followBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 3;
+  if (followBottom) {
+    readingAnchor = undefined;
+    return;
+  }
+  const { top, left } = el.getBoundingClientRect();
+  // scrollTop rounds to pixels. Don't accumulate that rounding over a drag.
+  if (
+    readingAnchor && el.contains(readingAnchor.row) &&
+    Math.abs(readingAnchor.row.getBoundingClientRect().top - top - readingAnchor.offset) <= 1
+  ) return;
+  const row = document.elementFromPoint(left + 12, top + 1)?.closest<HTMLElement>('[data-message-id]');
+  if (row && el.contains(row)) {
+    const rect = row.getBoundingClientRect();
+    readingAnchor = { row, offset: rect.top - top, height: rect.height };
+  } else readingAnchor = undefined;
 }
 function scrollToBottom() {
   if (followBottom && props.active && !loading.value && list.value)
@@ -422,6 +445,7 @@ watch(
   () => [props.channel, props.scrollRequest, props.active],
   async () => {
     followBottom = true;
+    readingAnchor = undefined;
     await nextTick();
     scrollToBottom();
   },
@@ -436,7 +460,20 @@ watch(
   },
 );
 onMounted(() => {
-  const historyObserver = new ResizeObserver(scrollToBottom);
+  const historyObserver = new ResizeObserver(() => {
+    const el = list.value;
+    if (!el?.clientWidth || !props.active || loading.value) return;
+    const resized = historyWidth !== el.clientWidth;
+    historyWidth = el.clientWidth;
+    if (followBottom) scrollToBottom();
+    else if (resized && readingAnchor && el.contains(readingAnchor.row)) {
+      const { row, offset, height } = readingAnchor;
+      const rect = row.getBoundingClientRect();
+      // Keep the point inside a tall attachment visible when its height changes.
+      const target = height && offset < -24 ? (offset / height) * rect.height : offset;
+      el.scrollTop += rect.top - el.getBoundingClientRect().top - Math.max(target, 1 - rect.height);
+    }
+  });
   if (historyContent.value) historyObserver.observe(historyContent.value);
   if (list.value) historyObserver.observe(list.value);
   onBeforeUnmount(() => historyObserver.disconnect());
@@ -628,85 +665,134 @@ const messageTime = computed(
                 quote(message)?.deleted ? t('MessageDeleted') : quote(message)?.text
               }}</span>
             </div>
-            <form v-if="editing?.id === message.id" class="message-edit" @submit.prevent="saveEdit">
-              <ChatEditor
-                ref="editInput"
-                editing
-                :draft="editDraft"
-                :label="t('EditMessage')"
-                :disabled="editBusy"
-                @change="editDraft = $event"
-                @cancel="editing = undefined"
-                @submit="saveEdit"
-              />
-              <div>
-                <button class="soft-button" :disabled="editBusy" type="submit">
-                  {{ t('Save') }}</button
-                ><button
-                  class="text-button"
-                  type="button"
-                  :disabled="editBusy"
-                  @click="editing = undefined"
-                >
-                  {{ t('Cancel') }}</button
-                ><small>{{ t('CtrlEnterToSave') }}</small>
+            <div class="message-flow">
+              <div class="message-content">
+                <form v-if="editing?.id === message.id" class="message-edit" @submit.prevent="saveEdit">
+                  <ChatEditor
+                    ref="editInput"
+                    editing
+                    :draft="editDraft"
+                    :label="t('EditMessage')"
+                    :disabled="editBusy"
+                    @change="editDraft = $event"
+                    @cancel="editing = undefined"
+                    @submit="saveEdit"
+                  />
+                  <div>
+                    <button class="soft-button" :disabled="editBusy" type="submit">
+                      {{ t('Save') }}</button
+                    ><button
+                      class="text-button"
+                      type="button"
+                      :disabled="editBusy"
+                      @click="editing = undefined"
+                    >
+                      {{ t('Cancel') }}</button
+                    ><small>{{ t('CtrlEnterToSave') }}</small>
+                  </div>
+                  <small v-if="editError" role="alert">{{ uiMessage(editError) }}</small>
+                </form>
+                <p v-else-if="message.deleted" class="deleted-message">{{ t('MessageDeleted') }}</p>
+                <FormattedMessage
+                  v-else
+                  :text="message.text"
+                  :format="message.format"
+                  :mentions="message.mentions"
+                  :self="members?.find((m) => m.id === selfId)"
+                />
+                <template v-if="!message.deleted && editing?.id !== message.id">
+                  <LinkPreview
+                    v-for="part in messagePreviewLinks(message.text)"
+                    :key="part.href"
+                    :href="part.href!"
+                    :source="part.text"
+                    :message="message.id"
+                    :channel="channel"
+                    :request="request"
+                  />
+                </template>
+                <div v-if="visualAttachments(message).length" class="message-attachments">
+                  <AttachmentPreview
+                    v-for="(file, index) in visualAttachments(message)"
+                    :gallery="
+                      visualAttachments(message).map((f) => ({
+                        name: f.name,
+                        size: f.size,
+                        src: remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(f.id),
+                        load: loadFile ? () => loadFile!(f) : undefined,
+                      }))
+                    "
+                    :gallery-index="index"
+                    :compact="visualCount(message) > 1"
+                    :key="file.id"
+                    :src="remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(file.id)"
+                    :name="file.name"
+                    :size="file.size"
+                    :load="loadFile ? () => loadFile!(file) : undefined"
+                    :downloading="downloading === file.id"
+                    @download="
+                      download($event === undefined ? file : visualAttachments(message)[$event]!)
+                    "
+                  />
+                </div>
+                <div v-if="otherAttachments(message).length" class="other-attachments">
+                  <AttachmentPreview
+                    v-for="file in otherAttachments(message)"
+                    :key="file.id"
+                    :src="remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(file.id)"
+                    :name="file.name"
+                    :size="file.size"
+                    :load="loadFile ? () => loadFile!(file) : undefined"
+                    :downloading="downloading === file.id"
+                    @download="download(file)"
+                  />
+                </div>
               </div>
-              <small v-if="editError" role="alert">{{ uiMessage(editError) }}</small>
-            </form>
-            <p v-else-if="message.deleted" class="deleted-message">{{ t('MessageDeleted') }}</p>
-            <FormattedMessage
-              v-else
-              :text="message.text"
-              :format="message.format"
-              :mentions="message.mentions"
-              :self="members?.find((m) => m.id === selfId)"
-            />
-            <template v-if="!message.deleted && editing?.id !== message.id">
-              <LinkPreview
-                v-for="part in messagePreviewLinks(message.text)"
-                :key="part.href"
-                :href="part.href!"
-                :source="part.text"
-                :message="message.id"
-                :channel="channel"
-                :request="request"
-              />
-            </template>
-            <div v-if="visualAttachments(message).length" class="message-attachments">
-              <AttachmentPreview
-                v-for="(file, index) in visualAttachments(message)"
-                :gallery="
-                  visualAttachments(message).map((f) => ({
-                    name: f.name,
-                    size: f.size,
-                    src: remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(f.id),
-                    load: loadFile ? () => loadFile!(f) : undefined,
-                  }))
-                "
-                :gallery-index="index"
-                :compact="visualCount(message) > 1"
-                :key="file.id"
-                :src="remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(file.id)"
-                :name="file.name"
-                :size="file.size"
-                :load="loadFile ? () => loadFile!(file) : undefined"
-                :downloading="downloading === file.id"
-                @download="
-                  download($event === undefined ? file : visualAttachments(message)[$event]!)
-                "
-              />
-            </div>
-            <div v-if="otherAttachments(message).length" class="other-attachments">
-              <AttachmentPreview
-                v-for="file in otherAttachments(message)"
-                :key="file.id"
-                :src="remoteServer() ? '' : '/api/session/media/' + encodeURIComponent(file.id)"
-                :name="file.name"
-                :size="file.size"
-                :load="loadFile ? () => loadFile!(file) : undefined"
-                :downloading="downloading === file.id"
-                @download="download(file)"
-              />
+              <div v-if="!message.deleted" class="message-actions">
+                <EmojiPicker
+                  v-if="!mutedUntil"
+                  icon="reaction-solid"
+                  :label="t('AddReaction')"
+                  @select="emit('react', message, $event)"
+                /><button
+                  v-if="!mutedUntil && canWrite !== false"
+                  type="button"
+                  class="icon-button"
+                  :aria-label="t('ReplyToMessage')"
+                  :title="t('Reply2')"
+                  @click="reply(message)"
+                >
+                  <AppIcon name="reply-solid" :size="18" /></button
+                ><button
+                  v-if="
+                    editMessage && message.authorId === selfId && !mutedUntil && canWrite !== false
+                  "
+                  class="icon-button"
+                  type="button"
+                  :aria-label="t('EditMessage')"
+                  :title="t('Edit3')"
+                  @click="beginEdit(message)"
+                >
+                  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                    <path
+                      d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15v5Z"
+                      stroke="currentColor"
+                      stroke-width="1.5"
+                      stroke-linejoin="round"
+                    />
+                  </svg></button
+                ><button
+                  v-if="canModerate || message.authorId === selfId"
+                  type="button"
+                  class="icon-button"
+                  :aria-label="t('DeleteMessageFrom') + ' ' + message.name"
+                  :aria-expanded="deleting?.id === message.id"
+                  :title="t('Delete3')"
+                  @click="toggleDelete(message, $event)"
+                >
+                  <AppIcon name="trash-solid" :size="18" />
+                </button>
+              </div>
             </div>
             <div v-if="Object.keys(message.reactions || {}).length" class="message-reactions">
               <ReactionButton
@@ -719,51 +805,6 @@ const messageTime = computed(
                 :disabled="!!mutedUntil || reactionBusy[message.id + emoji]"
                 @toggle="emit('react', message, emoji)"
               />
-            </div>
-            <div v-if="!message.deleted" class="message-actions">
-              <EmojiPicker
-                v-if="!mutedUntil"
-                icon="reaction-solid"
-                :label="t('AddReaction')"
-                @select="emit('react', message, $event)"
-              /><button
-                v-if="!mutedUntil && canWrite !== false"
-                type="button"
-                class="icon-button"
-                :aria-label="t('ReplyToMessage')"
-                :title="t('Reply2')"
-                @click="reply(message)"
-              >
-                <AppIcon name="reply-solid" :size="18" /></button
-              ><button
-                v-if="
-                  editMessage && message.authorId === selfId && !mutedUntil && canWrite !== false
-                "
-                class="icon-button"
-                type="button"
-                :aria-label="t('EditMessage')"
-                :title="t('Edit3')"
-                @click="beginEdit(message)"
-              >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path
-                    d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15v5Z"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linejoin="round"
-                  />
-                </svg></button
-              ><button
-                v-if="canModerate || message.authorId === selfId"
-                type="button"
-                class="icon-button"
-                :aria-label="t('DeleteMessageFrom') + ' ' + message.name"
-                :aria-expanded="deleting?.id === message.id"
-                :title="t('Delete3')"
-                @click="toggleDelete(message, $event)"
-              >
-                <AppIcon name="trash-solid" :size="18" />
-              </button>
             </div>
           </div>
         </article>
@@ -1169,6 +1210,19 @@ const messageTime = computed(
   min-width: 0;
   flex: 1;
 }
+.message-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 8px;
+}
+.message-content {
+  min-width: 0;
+  max-width: 100%;
+}
+.message-content:has(.message-edit) {
+  flex-basis: 100%;
+}
 .message-body p,
 .message-body :deep(.formatted-message :is(p, ul, ol)) {
   white-space: pre-wrap;
@@ -1284,20 +1338,23 @@ const messageTime = computed(
   background: #111;
 }
 .message-actions {
-  position: absolute;
-  right: 8px;
-  top: 5px;
   display: flex;
+  flex-wrap: wrap;
+  flex: none;
   align-items: center;
   gap: 2px;
   margin: 0;
-  height: 34px;
+  max-width: 100%;
+  min-height: 34px;
   padding: 2px 3px;
   background: #262626;
   border-radius: 10px;
   box-shadow: 0 4px 12px #0004;
   opacity: 0;
   pointer-events: none;
+}
+.message-actions:empty {
+  display: none;
 }
 .message-actions > :deep(button) {
   display: grid;
@@ -1330,16 +1387,9 @@ const messageTime = computed(
     pointer-events: auto;
   }
 }
-@media (max-width: 600px) {
-  .message-actions {
-    top: -13px;
-    right: 4px;
-  }
-}
 @media (pointer: fine) {
   .message-actions {
-    top: 0;
-    height: 22px;
+    min-height: 22px;
     padding: 0 3px;
   }
   .message-actions > :deep(button) {
@@ -1594,7 +1644,7 @@ const messageTime = computed(
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
-  margin: 8px 0;
+  margin: 8px 0 0;
   max-width: 100%;
   min-width: 0;
 }
@@ -1602,7 +1652,7 @@ const messageTime = computed(
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin: 8px 0;
+  margin: 8px 0 0;
 }
 .other-attachments > * {
   margin: 0;

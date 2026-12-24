@@ -22,7 +22,9 @@ const viewer = ref<HTMLDialogElement>(),
   inlineVideo = ref<HTMLVideoElement>();
 const aspect = ref(16 / 9);
 const frameStyle = computed(() => ({
-  width: Math.min(props.compact ? 240 : 480, (props.compact ? 120 : 280) * aspect.value) + 'px',
+  width: props.compact
+    ? `min(var(--gallery-preview-width, 240px), calc(var(--gallery-preview-height, 120px) * ${aspect.value}))`
+    : `min(var(--chat-preview-width, 480px), calc(var(--chat-preview-height, 280px) * ${aspect.value}))`,
   aspectRatio: String(aspect.value),
 }));
 function measured(e: Event) {
@@ -353,10 +355,16 @@ function failed() {
           <AppIcon name="close" :size="22" />
         </button>
       </header>
-      <p v-if="!viewItem.src" class="viewer-loading" role="status">
+      <p v-if="!viewItem.src || viewError" class="viewer-loading" role="status">
         {{ uiMessage(viewError) || t('Loading') }}
       </p>
-      <img v-else-if="viewKind === 'image'" :src="viewItem.src" :alt="viewItem.name" /><video
+      <img
+        v-else-if="viewKind === 'image'"
+        :key="viewItem.src"
+        :src="viewItem.src"
+        :alt="viewItem.name"
+        @error="viewError = 'Этот формат не удалось показать. Файл можно скачать.'"
+      /><video
         v-else
         :key="viewItem.src"
         ref="viewVideo"
@@ -427,7 +435,7 @@ function failed() {
 }
 .attachment-preview {
   width: fit-content;
-  max-width: 480px;
+  max-width: var(--chat-preview-width, 480px);
   margin: 8px 0;
 }
 .media-frame {
@@ -442,7 +450,7 @@ function failed() {
 .media-frame video {
   display: block;
   max-width: 100%;
-  max-height: 300px;
+  max-height: var(--chat-preview-height, 300px);
   object-fit: contain;
 }
 .image-open {

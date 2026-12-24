@@ -2922,8 +2922,7 @@ textarea:focus-visible {
   border-radius: 8px;
 }
 .voice-channel-exit svg,
-.dock-leave svg,
-.person-leave svg {
+.dock-leave svg {
   display: block;
   transform: translateX(-0.5px);
 }

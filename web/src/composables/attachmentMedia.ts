@@ -20,6 +20,55 @@ export function attachmentMedia(name: string) {
   return formats[name.split('.').at(-1)?.toLowerCase() || ''];
 }
 
+function validAvifHeader(view: DataView, dimensions: (w: number, h: number) => boolean) {
+  const box = (start: number, end: number) => {
+    if (end - start < 8) return;
+    let size = view.getUint32(start);
+    let header = 8;
+    if (size === 1) {
+      if (end - start < 16 || view.getUint32(start + 8) !== 0) return;
+      size = view.getUint32(start + 12);
+      header = 16;
+    }
+    if (size < header || size > end - start) return;
+    return { start: start + header, end: start + size, type: view.getUint32(start + 4) };
+  };
+  const child = (start: number, end: number, kind: number) => {
+    for (let offset = start; offset < end; ) {
+      const item = box(offset, end);
+      if (!item || item.type === kind) return item;
+      offset = item.end;
+    }
+  };
+  const ftyp = box(0, view.byteLength);
+  if (ftyp?.type !== 0x66747970 || ftyp.end - ftyp.start < 8 || (ftyp.end - ftyp.start) % 4)
+    return false;
+  const brands = new Set([view.getUint32(ftyp.start)]);
+  for (let i = ftyp.start + 8; i < ftyp.end; i += 4) brands.add(view.getUint32(i));
+  if (!brands.has(0x61766966) || brands.has(0x61766973)) return false; // avif, avis
+  const meta = child(ftyp.end, view.byteLength, 0x6d657461); // meta
+  if (!meta || meta.end - meta.start < 4 || view.getUint32(meta.start) !== 0) return false;
+  const iprp = child(meta.start + 4, meta.end, 0x69707270); // iprp
+  const ipco = iprp && child(iprp.start, iprp.end, 0x6970636f); // ipco
+  if (!ipco) return false;
+  let hasExtent = false;
+  for (let offset = ipco.start; offset < ipco.end; ) {
+    const property = box(offset, ipco.end);
+    if (!property) return false;
+    if (property.type === 0x69737065) { // ispe
+      const start = property.start;
+      if (
+        property.end - start !== 12 ||
+        view.getUint32(start) !== 0 ||
+        !dimensions(view.getUint32(start + 4), view.getUint32(start + 8))
+      ) return false;
+      hasExtent = true;
+    }
+    offset = property.end;
+  }
+  return hasExtent;
+}
+
 export async function validMediaHeader(blob: Blob, name: string): Promise<boolean> {
   const media = attachmentMedia(name);
   if (!media) return false;
@@ -79,9 +128,8 @@ export async function validMediaHeader(blob: Blob, name: string): Promise<boolea
         );
       return false;
     }
-    // AVIF needs a full container parser; keep it downloadable without automatic decoding.
     case 'image/avif':
-      return false;
+      return validAvifHeader(view, dimensions);
     case 'audio/mpeg':
       return s(0, 3) === 'ID3' || (b[0] === 255 && (b[1]! & 224) === 224);
     case 'audio/wav':

@@ -383,7 +383,7 @@
 }
 .main-column.room-view.voice-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(304px, 24vw, 410px);
+  grid-template-columns: minmax(0, 1fr) var(--call-chat-track, clamp(304px, 24vw, 410px));
   grid-template-rows: auto minmax(0, 1fr) auto;
   height: 100dvh;
   min-height: 0;
@@ -422,7 +422,47 @@
 .voice-layout > .call-dock {
   grid-area: 3/1;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 10px clamp(8px, calc(50% - 180px), 12px);
+  container: stage-dock / inline-size;
+}
+/* A large chat can leave a compact stage even on a wide monitor. */
+@container stage-dock (max-width: 490px) {
+  .call-dock .dock-leave span {
+    display: none;
+  }
+  .call-dock .dock-leave {
+    width: 42px;
+    padding: 0;
+  }
+  .voice-layout .call-dock .controls-row,
+  .voice-layout .call-dock .control-group {
+    gap: 4px;
+  }
+  .call-dock .icon-controls > button,
+  .call-dock .quick-effects > button {
+    width: 42px;
+    min-width: 42px;
+    padding-inline: 8px;
+  }
+  .call-dock .dock-quality {
+    margin-left: 0;
+  }
+  .call-dock .quick-effects {
+    position: static;
+  }
+  .call-dock .quick-effects-panel {
+    width: min(380px, 100cqw);
+    left: 8px;
+    right: auto;
+  }
+  .call-dock .dock-notice-slot:not(:empty) {
+    position: absolute;
+    bottom: calc(100% + 4px);
+    right: 0;
+    width: 100%;
+    background: var(--sidebar);
+    border-radius: 12px;
+  }
 }
 .voice-layout .conversation {
   grid-area: 1/2/-1/3;
@@ -438,6 +478,13 @@
   margin: 0;
   min-height: 0;
   padding: 0 2px;
+}
+.voice-layout:not(.call-stacked) .conversation .message-flow:has(.message-attachments) {
+  container-type: inline-size;
+  --chat-preview-width: 100cqw;
+  --chat-preview-height: max(480px, 75dvh);
+  --gallery-preview-width: max(240px, calc((100cqw - 8px) / 2));
+  --gallery-preview-height: max(120px, 36dvh);
 }
 .voice-layout .conversation .chat-compose {
   background: #212121;
@@ -553,23 +600,21 @@
     max-width: 100%;
   }
 }
-@media (max-width: 690px), (min-width: 801px) and (max-width: 930px) {
-  .main-column.room-view.voice-layout {
+.main-column.room-view.voice-layout.call-stacked {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 36dvh) minmax(0, 1fr) auto;
   }
-  .voice-layout .conversation {
+  .voice-layout.call-stacked .conversation {
     grid-area: 3/1;
     margin: 0 8px 8px;
   }
-  .voice-layout .conversation-title {
+  .voice-layout.call-stacked .conversation-title {
     height: 34px;
     font-size: 13px;
   }
-  .voice-layout > .call-dock {
+  .voice-layout.call-stacked > .call-dock {
     grid-area: 4/1;
   }
-}
 @media (prefers-reduced-motion: reduce) {
   .app-shell.has-member-panel,
   .app-shell.has-member-panel .members-panel {

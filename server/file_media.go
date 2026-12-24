@@ -142,6 +142,10 @@ func safeMediaType(name string, b []byte) string {
 		if dimensions(w, h) {
 			return "image/webp"
 		}
+	case ".avif":
+		if validAVIFHeader(b, dimensions) {
+			return "image/avif"
+		}
 	case ".mp3":
 		if bytes.HasPrefix(b, []byte("ID3")) || (len(b) >= 2 && b[0] == 255 && b[1]&224 == 224) {
 			return "audio/mpeg"
@@ -174,4 +178,76 @@ func safeMediaType(name string, b []byte) string {
 		}
 	}
 	return ""
+}
+
+// Walk only the ISO BMFF boxes needed to bound AVIF still-image dimensions.
+// The caller supplies at most the same 64 KiB read used for the other formats.
+func validAVIFHeader(b []byte, dimensions func(int, int) bool) bool {
+	ftyp, rest, kind := mediaBox(b)
+	if kind != "ftyp" || len(ftyp) < 8 || len(ftyp)%4 != 0 {
+		return false
+	}
+	brand := func(name string) bool {
+		if string(ftyp[:4]) == name {
+			return true
+		}
+		for i := 8; i < len(ftyp); i += 4 {
+			if string(ftyp[i:i+4]) == name {
+				return true
+			}
+		}
+		return false
+	}
+	if !brand("avif") || brand("avis") {
+		return false
+	}
+	meta := findMediaBox(rest, "meta")
+	if len(meta) < 4 || binary.BigEndian.Uint32(meta[:4]) != 0 {
+		return false
+	}
+	properties := findMediaBox(findMediaBox(meta[4:], "iprp"), "ipco")
+	hasExtent := false
+	for len(properties) > 0 {
+		property, remaining, kind := mediaBox(properties)
+		if kind == "" {
+			return false
+		}
+		if kind == "ispe" {
+			if len(property) != 12 || binary.BigEndian.Uint32(property[:4]) != 0 ||
+				!dimensions(int(binary.BigEndian.Uint32(property[4:8])), int(binary.BigEndian.Uint32(property[8:12]))) {
+				return false
+			}
+			hasExtent = true
+		}
+		properties = remaining
+	}
+	return hasExtent
+}
+
+func findMediaBox(b []byte, want string) []byte {
+	for len(b) > 0 {
+		payload, rest, kind := mediaBox(b)
+		if kind == want {
+			return payload
+		}
+		b = rest
+	}
+	return nil
+}
+
+func mediaBox(b []byte) (payload, rest []byte, kind string) {
+	if len(b) < 8 {
+		return nil, nil, ""
+	}
+	size, header := uint64(binary.BigEndian.Uint32(b[:4])), uint64(8)
+	if size == 1 {
+		if len(b) < 16 {
+			return nil, nil, ""
+		}
+		size, header = binary.BigEndian.Uint64(b[8:16]), 16
+	}
+	if size < header || size > uint64(len(b)) {
+		return nil, nil, ""
+	}
+	return b[header:size], b[size:], string(b[4:8])
 }

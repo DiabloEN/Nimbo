@@ -1,4 +1,9 @@
 {
+  "CallChatWidth": ["Ширина чата звонка", "Call chat width"],
+  "CallChatResizeHint": [
+    "Перетащите или нажмите ← и →. Двойной щелчок или Enter вернёт обычную ширину.",
+    "Drag or press ← and →. Double-click or press Enter to reset the width."
+  ],
   "WebSavingAttachment": [
     "Сохранение…",
     "Saving…"

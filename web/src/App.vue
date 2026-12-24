@@ -44,6 +44,7 @@ import AppIcon from './components/AppIcon.vue';
 import { firstSidebarChannel } from './composables/firstChannel';
 import type { ChatDraft } from './composables/chatFormat';
 import ChatPanel from './components/ChatPanel.vue';
+import CallChatDivider from './components/CallChatDivider.vue';
 import ChatNotificationToggle from './components/ChatNotificationToggle.vue';
 import { useMentionAlerts } from './composables/useMentionAlerts';
 import { useUnreadChannels } from './composables/useUnreadChannels';
@@ -342,6 +343,7 @@ const voiceChat = computed(
 );
 const showConversation = computed(() => isText.value || voiceChat.value);
 const splitCall = computed(() => voiceChat.value && viewingCall.value);
+const chatTrack = ref<number | null>();
 const chatOnly = computed(() => showConversation.value && !splitCall.value);
 const compactDock = computed(
   () => page.value === '/room' && (chatOnly.value || foreignVoice.value),
@@ -2084,7 +2086,9 @@ onBeforeUnmount(() => {
         'room-view': page === '/room',
         'chat-view': page === '/room' && chatOnly,
         'voice-layout': page === '/room' && splitCall,
+        'call-stacked': splitCall && chatTrack === null,
       }"
+      :style="splitCall && chatTrack ? { '--call-chat-track': chatTrack + 'px' } : undefined"
     >
       <header class="topbar">
         <div class="topbar-leading">
@@ -2191,7 +2195,6 @@ onBeforeUnmount(() => {
               <div class="live-gallery" v-show="connected && viewingCall">
                 <CallStage
                   :follow-remote-screen="foreignVoice"
-                  @leave="leaveRoom"
                   :muted-screens="call.mutedScreens.value"
                   :audible-screens="call.audibleScreens.value"
                   @toggle-screen-playback="call.toggleScreenPlayback"
@@ -2233,7 +2236,7 @@ onBeforeUnmount(() => {
               </p>
             </section>
           </div>
-          <section v-show="showConversation" class="conversation">
+          <section v-show="showConversation" id="room-conversation" class="conversation">
             <h2 v-if="splitCall" class="conversation-title">
               <AppIcon name="chat" :size="17" />{{ t('ChannelChatTitle') }}
               <ChatNotificationToggle
@@ -2523,6 +2526,7 @@ onBeforeUnmount(() => {
       <!-- Audio is deliberately outside all page visibility containers. -->
       <div ref="audio" class="call-audio-host"></div>
       <div ref="videos" class="media-parking" hidden aria-hidden="true"></div>
+      <CallChatDivider v-if="page === '/room' && splitCall" @layout="chatTrack = $event" />
       <Teleport defer to="#chat-call-controls" :disabled="!compactDock"
         ><footer v-show="locked" class="call-dock" :class="{ 'call-dock-compact': compactDock }">
           <div class="controls-row">

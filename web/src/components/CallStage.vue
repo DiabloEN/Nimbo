@@ -21,7 +21,6 @@ type Person = {
   canModerateMedia?: boolean;
 };
 const emit = defineEmits<{
-  leave: [];
   'toggle-screen-audio': [];
   'toggle-screen-playback': [string];
   'person-menu': [Person, MouseEvent?];
@@ -227,15 +226,7 @@ onBeforeUnmount(() => {
           :aria-label="person.name"
           @contextmenu.prevent="emit('person-menu', person, $event)"
         >
-          <button
-            v-if="person.local"
-            class="person-leave"
-            :aria-label="t('LeaveVoiceChannel')"
-            :title="t('LeaveRoom2')"
-            @click="emit('leave')"
-          >
-            <AppIcon name="exit" :size="18" /></button
-          ><span v-if="person.reconnecting || person.speaking || !person.mic" class="person-state"
+          <span v-if="person.reconnecting || person.speaking || !person.mic" class="person-state"
             ><span
               v-if="person.reconnecting"
               class="reconnecting-dot"
@@ -571,7 +562,6 @@ onBeforeUnmount(() => {
   width: clamp(8px, calc(var(--gallery-scale) * 0.09), 14px);
   height: auto;
 }
-.call-person-gallery .person-leave,
 .call-person-gallery .participant-volume {
   top: 5%;
   left: 5%;
@@ -579,14 +569,12 @@ onBeforeUnmount(() => {
 .call-person-gallery.tiny .person-state {
   padding: 1px;
 }
-.call-person-gallery.tiny .person-leave,
 .call-person-gallery.tiny .participant-volume,
 .call-person-gallery.tiny .media-admin-actions button {
   width: clamp(13px, calc(var(--gallery-scale) * 0.23), 26px);
   height: clamp(13px, calc(var(--gallery-scale) * 0.23), 26px);
   border-radius: 5px;
 }
-.call-person-gallery.tiny .person-leave :deep(svg),
 .call-person-gallery.tiny .participant-volume :deep(svg),
 .call-person-gallery.tiny .media-admin-actions :deep(svg) {
   width: 70%;
@@ -650,34 +638,6 @@ onBeforeUnmount(() => {
 }
 .call-screen-gallery .screen-admin-actions {
   bottom: var(--screen-caption-height);
-}
-.person-leave {
-  position: absolute;
-  top: 10px;
-  left: 10px;
-  z-index: 5;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 9px;
-  background: #302124;
-  color: #efaaaa;
-  opacity: 0;
-  transition: opacity 140ms;
-}
-.person-card:hover .person-leave,
-.person-card:focus-within .person-leave {
-  opacity: 1;
-}
-.person-leave:hover {
-  background: #452a2e;
-}
-@media (hover: none) {
-  .person-leave {
-    opacity: 1;
-  }
 }
 
 .capture-paused {

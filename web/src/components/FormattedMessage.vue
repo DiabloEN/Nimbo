@@ -121,7 +121,6 @@ onBeforeUnmount(hideUrl);
 .formatted-message {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  padding-right: 10px;
 }
 p,
 ul,

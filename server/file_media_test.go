@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"image"
 	"image/png"
@@ -99,7 +100,7 @@ func TestMediaStreamingSessionRangeAndRevocation(t *testing.T) {
 }
 
 func TestMediaSignaturesNeverRenderActiveContent(t *testing.T) {
-	for _, name := range []string{"a.html", "a.svg", "a.pdf", "a.png", "a.mp4", "a.mp3", "a.webp"} {
+	for _, name := range []string{"a.html", "a.svg", "a.pdf", "a.png", "a.mp4", "a.mp3", "a.webp", "a.avif"} {
 		if safeMediaType(name, []byte("<html><script>alert(1)</script>")) != "" {
 			t.Fatal(name)
 		}
@@ -118,5 +119,40 @@ func TestMediaSignaturesNeverRenderActiveContent(t *testing.T) {
 	b[26] = 0
 	if safeMediaType("small.webp", b) != "image/webp" {
 		t.Fatal("small webp rejected")
+	}
+}
+
+func TestAVIFMediaHeader(t *testing.T) {
+	box := func(kind string, payload []byte) []byte {
+		result := make([]byte, 8+len(payload))
+		binary.BigEndian.PutUint32(result[:4], uint32(len(result)))
+		copy(result[4:8], kind)
+		copy(result[8:], payload)
+		return result
+	}
+	header := func(brands string, width, height uint32) []byte {
+		extent := make([]byte, 12)
+		binary.BigEndian.PutUint32(extent[4:8], width)
+		binary.BigEndian.PutUint32(extent[8:12], height)
+		properties := box("iprp", box("ipco", box("ispe", extent)))
+		return append(box("ftyp", []byte(brands)), box("meta", append(make([]byte, 4), properties...))...)
+	}
+	valid := header("mif1\x00\x00\x00\x00avif", 320, 180)
+	if safeMediaType("still.AVIF", valid) != "image/avif" {
+		t.Fatal("AVIF compatible brand and bounded image should be recognized")
+	}
+	for name, data := range map[string][]byte{
+		"missing AVIF brand": header("mif1\x00\x00\x00\x00miaf", 320, 180),
+		"sequence":           header("avif\x00\x00\x00\x00avis", 320, 180),
+		"oversized side":     header("avif\x00\x00\x00\x00", 8193, 180),
+		"oversized area":     header("avif\x00\x00\x00\x00", 8000, 8000),
+		"truncated box":      valid[:len(valid)-1],
+		"brand only":         valid[:20],
+	} {
+		t.Run(name, func(t *testing.T) {
+			if safeMediaType("still.avif", data) != "" {
+				t.Fatal("unsafe AVIF header accepted")
+			}
+		})
 	}
 }
